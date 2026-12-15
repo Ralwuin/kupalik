@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Ana pencere ve bildirim penceresi için izinler",
+  "windows": ["main", "toast"],
+  "permissions": [
+    "core:default",
+    "opener:default"
+  ]
+}
