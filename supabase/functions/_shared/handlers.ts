@@ -7,6 +7,7 @@ import { createSupabaseRepo } from './repo-supabase.ts';
 import { createSessionForSteamUser } from './session.ts';
 import { createSteamApi, SteamApiError } from './steam-api.ts';
 import { syncGamesBatch, syncLibrary } from './sync.ts';
+import { recordUnlocks, registerLocalGames, UnlockError, MAX_LOCAL_GAMES } from './unlocks.ts';
 
 export interface FnConfig {
   supabaseUrl: string;
@@ -125,6 +126,60 @@ export async function handleSyncGames(req: Request, cfg: FnConfig, fetchFn: type
     const steam = createSteamApi({ apiKey: cfg.steamApiKey, fetch: fetchFn });
     const deps = { steam, repo: createSupabaseRepo(admin), now: () => new Date() };
     return json(200, await syncGamesBatch(deps, who.userId, who.steamId));
+  } catch (e) {
+    return steamErrorResponse(e);
+  }
+}
+
+const isAppId = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 2 ** 31;
+const MAX_API_NAMES = 200;
+
+async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const b = await req.json();
+    return b && typeof b === 'object' && !Array.isArray(b) ? b as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+/** POST /record-unlock {app_id, api_names} → kayıt sonucu */
+export async function handleRecordUnlock(req: Request, cfg: FnConfig, fetchFn: typeof fetch): Promise<Response> {
+  if (req.method !== 'POST') return json(405, { error: 'METHOD' });
+  const body = await readJson(req);
+  const names = body?.api_names;
+  if (!body || !isAppId(body.app_id) || !Array.isArray(names) || names.length === 0 || names.length > MAX_API_NAMES
+    || !names.every((n) => typeof n === 'string' && n.length > 0 && n.length <= 200)) {
+    return json(400, { error: 'BAD_REQUEST' });
+  }
+  const admin = createClient(cfg.supabaseUrl, cfg.serviceKey, noSession);
+  const who = await currentUser(req, admin);
+  if (who instanceof Response) return who;
+  try {
+    const steam = createSteamApi({ apiKey: cfg.steamApiKey, fetch: fetchFn });
+    const deps = { steam, repo: createSupabaseRepo(admin), now: () => new Date() };
+    return json(200, await recordUnlocks(deps, who.userId, who.steamId, body.app_id, [...new Set(names as string[])]));
+  } catch (e) {
+    if (e instanceof UnlockError) return json(409, { error: e.code });
+    return steamErrorResponse(e);
+  }
+}
+
+/** POST /register-local-games {app_ids} → { added, skipped } */
+export async function handleRegisterLocalGames(req: Request, cfg: FnConfig, fetchFn: typeof fetch): Promise<Response> {
+  if (req.method !== 'POST') return json(405, { error: 'METHOD' });
+  const body = await readJson(req);
+  const ids = body?.app_ids;
+  if (!body || !Array.isArray(ids) || ids.length > MAX_LOCAL_GAMES || !ids.every(isAppId)) {
+    return json(400, { error: 'BAD_REQUEST' });
+  }
+  const admin = createClient(cfg.supabaseUrl, cfg.serviceKey, noSession);
+  const who = await currentUser(req, admin);
+  if (who instanceof Response) return who;
+  try {
+    const steam = createSteamApi({ apiKey: cfg.steamApiKey, fetch: fetchFn });
+    const deps = { steam, repo: createSupabaseRepo(admin), now: () => new Date() };
+    return json(200, await registerLocalGames(deps, who.userId, who.steamId, ids as number[]));
   } catch (e) {
     return steamErrorResponse(e);
   }
