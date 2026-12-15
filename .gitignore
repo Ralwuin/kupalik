@@ -1,0 +1,23 @@
+# Tasarım taslak sunucusu (geçici dosyalar, oturum anahtarı)
+.superpowers/
+
+# Gizli anahtarlar ve ortam dosyaları: asla depoya girmez
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Bağımlılıklar ve derleme çıktıları
+node_modules/
+dist/
+build/
+.next/
+out/
+target/
+
+# Editör ve sistem
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
