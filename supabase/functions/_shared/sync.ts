@@ -1,0 +1,94 @@
+// Steam kütüphanesini ve başarımları aktarır. Oyun oyun, küçük partiler hâlinde çalışır;
+// yarıda kesilirse kalan oyunlar 'pending' kalır ve bir sonraki çağrı kaldığı yerden devam eder.
+
+import type { Repo, UnlockRow } from './repo.ts';
+import { FORMULA_VERSION, platinumPoints, pointsFor, tierFor } from './scoring.ts';
+import { SteamApiError } from './steam-api.ts';
+import type { SteamApi } from './steam-api.ts';
+
+export const BATCH_SIZE = 10;
+export const RARITY_MAX_AGE_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+export async function syncLibrary(
+  deps: { steam: SteamApi; repo: Repo },
+  userId: string,
+  steamId: string,
+): Promise<{ pending: number }> {
+  const games = await deps.steam.getOwnedGames(steamId); // gizliyse burada fırlar, hiçbir şey yazılmaz
+  await deps.repo.upsertOwnedGames(userId, games);
+  return { pending: await deps.repo.countPending(userId) };
+}
+
+export async function syncGamesBatch(
+  deps: { steam: SteamApi; repo: Repo; now: () => Date },
+  userId: string,
+  steamId: string,
+  batchSize: number = BATCH_SIZE,
+): Promise<{ processed: number; remaining: number; rateLimited: boolean }> {
+  const { steam, repo } = deps;
+  const pending = await repo.takePending(userId, batchSize);
+  let processed = 0;
+  let rateLimited = false;
+
+  for (const pg of pending) {
+    try {
+      await syncOneGame(deps, userId, steamId, pg.gameId, pg.appId, pg.isPlatinum);
+      processed++;
+    } catch (e) {
+      if (e instanceof SteamApiError && e.code === 'RATE_LIMITED') {
+        rateLimited = true;
+        break; // bu oyun ve kalanlar 'pending' kalır
+      }
+      const state = e instanceof SteamApiError && e.code === 'NO_STATS' ? 'no_stats' : 'error';
+      await repo.updateUserGame(userId, pg.gameId, { syncState: state });
+      processed++;
+    }
+  }
+
+  await repo.refreshProfileStats(userId);
+  return { processed, remaining: await repo.countPending(userId), rateLimited };
+
+  async function syncOneGame(
+    d: typeof deps, uid: string, sid: string, gameId: string, appId: number, alreadyPlatinum: boolean,
+  ) {
+    const now = d.now();
+    let game = await repo.getGame(gameId);
+    const stale = !game?.schemaFetchedAt || !game.rarityFetchedAt ||
+      now.getTime() - game.rarityFetchedAt.getTime() > RARITY_MAX_AGE_DAYS * DAY_MS;
+    if (stale) {
+      // Şema da yenilenir: sonradan eklenen (DLC) başarımlar böyle görünür.
+      const schema = await steam.getSchema(appId);
+      const percents = schema.length ? await steam.getGlobalPercentages(appId) : new Map<string, number>();
+      await repo.saveSchema(gameId, schema, percents, now);
+      game = await repo.getGame(gameId);
+    }
+    if (!game?.hasAchievements) {
+      await repo.updateUserGame(uid, gameId, { syncState: 'no_stats' });
+      return;
+    }
+
+    const unlocked = await steam.getPlayerAchievements(sid, appId);
+    const have = await repo.getUnlockedApiNames(uid, gameId);
+    const percents = await repo.getPercents(gameId);
+
+    const rows: UnlockRow[] = unlocked
+      .filter((a) => !have.has(a.apiName) && percents.has(a.apiName))
+      .map((a) => {
+        const p = percents.get(a.apiName) ?? null;
+        return { apiName: a.apiName, unlockedAt: a.unlockedAt, rarityAtUnlock: p, tier: tierFor(p), points: pointsFor(p), formulaVersion: FORMULA_VERSION };
+      });
+    await repo.insertUnlocks(uid, gameId, rows);
+
+    const unlockedCount = have.size + rows.length;
+    const patch: Parameters<Repo['updateUserGame']>[2] = { syncState: 'done', unlockedCount };
+
+    if (!alreadyPlatinum && game.achievementCount > 0 && unlockedCount >= game.achievementCount) {
+      const known = [...percents.values()].filter((p): p is number => p !== null);
+      const minPercent = known.length ? Math.min(...known) : null;
+      const lastUnlock = unlocked.reduce((m, a) => (a.unlockedAt > m ? a.unlockedAt : m), new Date(0));
+      Object.assign(patch, { isPlatinum: true, platinumAt: lastUnlock, platinumPoints: platinumPoints(minPercent) });
+    }
+    await repo.updateUserGame(uid, gameId, patch);
+  }
+}
