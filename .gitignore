@@ -21,3 +21,8 @@ target/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Tauri derleme çıktıları
+app/src-tauri/target/
+app/src-tauri/gen/
+app/dist/
