@@ -136,13 +136,13 @@ test('game without achievements → no_stats', async () => {
   expect(repo.games.get('steam:30')!.hasAchievements).toBe(false);
 });
 
-test('unexpected error marks only that game as error and continues', async () => {
+test('a non-Steam bug marks only that game as error and continues', async () => {
   const { deps, repo } = setup({
     owned: [owned(40), owned(41)],
     schemas: { 40: ['A'], 41: ['A'] },
     percents: { 40: { A: 50 }, 41: { A: 50 } },
     player: { 40: { A: at('2026-01-01') }, 41: { A: at('2026-01-01') } },
-    failOnce: { 'getPlayerAchievements:40': 'UPSTREAM' },
+    failOnce: { 'getPlayerAchievements:40': 'BUG' },
   });
   await syncLibrary(deps, U, SID);
   expect(await syncGamesBatch(deps, U, SID)).toEqual({ processed: 2, remaining: 0, rateLimited: false });
@@ -182,4 +182,59 @@ test('refreshProfileStats is called once per batch', async () => {
   await syncLibrary(deps, U, SID);
   await syncGamesBatch(deps, U, SID);
   expect(repo.refreshCalls).toBe(1);
+});
+
+test('a Steam outage (5xx) stops the batch and leaves games pending', async () => {
+  const { deps, repo } = setup({
+    owned: [owned(70), owned(71), owned(72)],
+    schemas: { 70: ['A'], 71: ['A'], 72: ['A'] },
+    percents: { 70: { A: 50 }, 71: { A: 50 }, 72: { A: 50 } },
+    player: { 70: { A: at('2026-01-01') }, 71: { A: at('2026-01-01') }, 72: {} },
+    failOnce: { 'getPlayerAchievements:71': 'UPSTREAM' },
+  });
+  await syncLibrary(deps, U, SID);
+  expect(await syncGamesBatch(deps, U, SID)).toEqual({ processed: 1, remaining: 2, rateLimited: true });
+  expect(repo.userGame(U, 'steam:71').syncState).toBe('pending');
+  expect(await syncGamesBatch(deps, U, SID)).toEqual({ processed: 2, remaining: 0, rateLimited: false });
+});
+
+test('a profile turned private mid-import surfaces GAME_DETAILS_PRIVATE and keeps games pending', async () => {
+  const { deps, repo } = setup({
+    owned: [owned(80), owned(81)],
+    schemas: { 80: ['A'], 81: ['A'] },
+    percents: { 80: { A: 50 }, 81: { A: 50 } },
+    player: { 80: { A: at('2026-01-01') }, 81: {} },
+    failOnce: { 'getPlayerAchievements:80': 'GAME_DETAILS_PRIVATE' },
+  });
+  await syncLibrary(deps, U, SID);
+  await expect(syncGamesBatch(deps, U, SID)).rejects.toMatchObject({ code: 'GAME_DETAILS_PRIVATE' });
+  expect(repo.userGame(U, 'steam:80').syncState).toBe('pending');
+  expect(repo.userGame(U, 'steam:81').syncState).toBe('pending');
+});
+
+test('games left in error are retried on the next library sync', async () => {
+  const { deps, repo } = setup({ owned: [owned(90)], schemas: { 90: ['A'] }, percents: { 90: { A: 50 } }, player: { 90: {} } });
+  await syncLibrary(deps, U, SID);
+  await syncGamesBatch(deps, U, SID);
+  await repo.updateUserGame(U, 'steam:90', { syncState: 'error' });
+  expect(await syncLibrary(deps, U, SID)).toEqual({ pending: 1 });
+});
+
+test('a DLC unlock is recorded even while the stored schema is still fresh', async () => {
+  let now = T0;
+  const { deps, repo, steam } = setup({
+    owned: [owned(95)], schemas: { 95: ['A', 'B'] }, percents: { 95: { A: 40, B: 20 } }, player: { 95: { A: at('2026-01-01') } },
+  }, () => now);
+  await syncLibrary(deps, U, SID);
+  await syncGamesBatch(deps, U, SID);
+
+  steam.data.schemas[95] = ['A', 'B', 'DLC'];
+  steam.data.percents[95] = { A: 40, B: 20, DLC: 3 };
+  steam.data.player[95] = { A: at('2026-01-01'), DLC: at('2026-12-16') };
+  now = days(1); // schema is only one day old
+  await repo.updateUserGame(U, 'steam:95', { syncState: 'pending' });
+  await syncGamesBatch(deps, U, SID);
+
+  expect(repo.unlocksOf(U, 'steam:95').get('DLC')).toMatchObject({ tier: 'gold', rarityAtUnlock: 3 });
+  expect(repo.games.get('steam:95')!.achievementCount).toBe(3);
 });

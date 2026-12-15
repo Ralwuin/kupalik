@@ -120,3 +120,22 @@ test('sends key and l=turkish', async () => {
   expect(calls[0]).toContain('l=turkish');
   expect(calls[0]).toContain('appid=367520');
 });
+
+test('getPlayerAchievements throws GAME_DETAILS_PRIVATE when the profile is not public', async () => {
+  const { steam } = api({ 'GetPlayerAchievements': { status: 403, body: { playerstats: { error: 'Profile is not public', success: false } } } });
+  expect(await errorCode(steam.getPlayerAchievements('1', 10))).toBe('GAME_DETAILS_PRIVATE');
+});
+
+test('a network failure becomes UPSTREAM and never carries the API key', async () => {
+  const failing = (async (url: string) => { throw new TypeError(`error sending request for url (${url})`); }) as unknown as typeof fetch;
+  const steam = createSteamApi({ apiKey: 'SECRETKEY', fetch: failing });
+  try {
+    await steam.getSchema(1);
+    throw new Error('expected failure');
+  } catch (e) {
+    expect(e).toBeInstanceOf(SteamApiError);
+    expect((e as SteamApiError).code).toBe('UPSTREAM');
+    expect(String((e as Error).message)).not.toContain('SECRETKEY');
+    expect(String((e as Error).stack)).not.toContain('SECRETKEY');
+  }
+});

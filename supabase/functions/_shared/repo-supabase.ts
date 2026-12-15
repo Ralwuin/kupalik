@@ -41,11 +41,12 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
         })), { onConflict: 'id' }), 'upsert games');
       }
 
-      const existing = await selectAll<{ game_id: string; last_played: string | null }>(
-        () => db.from('user_games').select('game_id, last_played').eq('user_id', userId).order('game_id'),
+      const existing = await selectAll<{ game_id: string; last_played: string | null; sync_state: string }>(
+        () => db.from('user_games').select('game_id, last_played, sync_state').eq('user_id', userId).order('game_id'),
         'read user_games',
       );
       const lastPlayedOf = new Map(existing.map((r) => [r.game_id, r.last_played ? new Date(r.last_played).getTime() : null]));
+      const inError = new Set(existing.filter((r) => r.sync_state === 'error').map((r) => r.game_id));
 
       const changed: Record<string, unknown>[] = [];
       const unchanged: Record<string, unknown>[] = [];
@@ -53,7 +54,7 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
         const id = gameIdFor(g.appId);
         const lp = g.lastPlayed ? g.lastPlayed.getTime() : null;
         const row = { user_id: userId, game_id: id, playtime_minutes: g.playtimeMinutes, last_played: g.lastPlayed?.toISOString() ?? null };
-        if (!lastPlayedOf.has(id) || lastPlayedOf.get(id) !== lp) changed.push({ ...row, sync_state: 'pending' });
+        if (!lastPlayedOf.has(id) || lastPlayedOf.get(id) !== lp || inError.has(id)) changed.push({ ...row, sync_state: 'pending' });
         else unchanged.push(row);
       }
       for (const part of chunks(changed)) {
@@ -91,11 +92,21 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
     },
 
     async saveSchema(gameId: string, list: SchemaAchievement[], percents: Map<string, number>, now: Date) {
-      for (const part of chunks(list)) {
-        check(await db.from('achievements').upsert(part.map((a) => ({
-          game_id: gameId, api_name: a.apiName, name: a.name, description: a.description, hidden: a.hidden,
-          icon_url: a.iconUrl, icon_gray_url: a.iconGrayUrl, global_percent: percents.get(a.apiName) ?? null,
-        })), { onConflict: 'game_id,api_name' }), 'upsert achievements');
+      const base = (a: SchemaAchievement) => ({
+        game_id: gameId, api_name: a.apiName, name: a.name, description: a.description, hidden: a.hidden,
+        icon_url: a.iconUrl, icon_gray_url: a.iconGrayUrl,
+      });
+      // Yüzdesi gelenler yazılır; gelmeyenlerde global_percent sütunu hiç gönderilmez, böylece bilinen değer silinmez.
+      const withPercent = list.filter((a) => percents.has(a.apiName));
+      const withoutPercent = list.filter((a) => !percents.has(a.apiName));
+      for (const part of chunks(withPercent)) {
+        check(await db.from('achievements').upsert(
+          part.map((a) => ({ ...base(a), global_percent: percents.get(a.apiName) })),
+          { onConflict: 'game_id,api_name' },
+        ), 'upsert achievements');
+      }
+      for (const part of chunks(withoutPercent)) {
+        check(await db.from('achievements').upsert(part.map(base), { onConflict: 'game_id,api_name' }), 'upsert achievements');
       }
       const r = await db.from('achievements').select('api_name', { count: 'exact', head: true }).eq('game_id', gameId);
       if (r.error) throw new Error(`count achievements: ${r.error.message}`);

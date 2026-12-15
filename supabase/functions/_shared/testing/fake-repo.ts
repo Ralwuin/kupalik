@@ -42,7 +42,7 @@ export class FakeRepo implements Repo {
       const existing = this.userGames.get(key);
       if (!existing) {
         this.userGames.set(key, { appId: g.appId, lastPlayed, syncState: 'pending', unlockedCount: 0, isPlatinum: false });
-      } else if (existing.lastPlayed !== lastPlayed) {
+      } else if (existing.lastPlayed !== lastPlayed || existing.syncState === 'error') {
         existing.lastPlayed = lastPlayed;
         existing.syncState = 'pending';
       }
@@ -71,7 +71,7 @@ export class FakeRepo implements Repo {
   async saveSchema(gameId: string, list: SchemaAchievement[], percents: Map<string, number>, now: Date) {
     const g = this.games.get(gameId)!;
     const achs = this.achievements.get(gameId) ?? new Map<string, number | null>();
-    for (const a of list) achs.set(a.apiName, percents.get(a.apiName) ?? null);
+    for (const a of list) achs.set(a.apiName, percents.get(a.apiName) ?? achs.get(a.apiName) ?? null);
     this.achievements.set(gameId, achs);
     Object.assign(g, { hasAchievements: achs.size > 0, achievementCount: achs.size, schemaFetchedAt: now, rarityFetchedAt: now });
   }

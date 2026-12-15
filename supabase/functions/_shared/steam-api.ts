@@ -37,7 +37,13 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
     const url = new URL(`${BASE}/${path}`);
     url.searchParams.set('key', opts.apiKey);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-    const res = await opts.fetch(url.toString());
+    let res: Response;
+    try {
+      res = await opts.fetch(url.toString());
+    } catch {
+      // Ağ hatasının mesajı tam adresi (API anahtarı dahil) içerebilir: günlüklere sızmasın diye yutulur.
+      throw new SteamApiError('UPSTREAM', `Network error on ${path}`);
+    }
     if (res.status === 429) throw new SteamApiError('RATE_LIMITED', `Steam rate limit on ${path}`);
     if (res.status >= 500) throw new SteamApiError('UPSTREAM', `Steam ${res.status} on ${path}`);
     let body: Json = null;
@@ -114,6 +120,9 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
     async getPlayerAchievements(steamId, appId) {
       const path = 'ISteamUserStats/GetPlayerAchievements/v1/';
       const r = await call(path, { steamid: steamId, appid: appId, l: lang });
+      if (r.status === 403 || /not public/i.test(String(r.body?.playerstats?.error ?? ''))) {
+        throw new SteamApiError('GAME_DETAILS_PRIVATE', 'Steam profile or game details are private');
+      }
       if (r.status === 400 || r.body?.playerstats?.success === false) {
         throw new SteamApiError('NO_STATS', `App ${appId} has no stats`);
       }

@@ -9,7 +9,7 @@ export interface FakeSteamData {
   percents: Record<number, Record<string, number>>;
   player: Record<number, Record<string, Date>>; // appId → açılan api adı → zaman
   /** `${method}:${appId}` → bir kez fırlatılacak hata */
-  failOnce: Record<string, SteamErrorCode>;
+  failOnce: Record<string, SteamErrorCode | 'BUG'>;
 }
 
 export class FakeSteam implements SteamApi {
@@ -26,6 +26,7 @@ export class FakeSteam implements SteamApi {
     const code = this.data.failOnce[key];
     if (code) {
       delete this.data.failOnce[key];
+      if (code === 'BUG') throw new Error(`fake bug on ${key}`);
       throw new SteamApiError(code, `fake ${code} on ${key}`);
     }
   }

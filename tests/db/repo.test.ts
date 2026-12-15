@@ -59,3 +59,43 @@ describe.skipIf(!ready)('openid nonce claim', () => {
     await admin.from('used_openid_nonces').delete().eq('nonce', nonce);
   });
 });
+
+describe.skipIf(!ready)('supabase repo retry and rarity rules', () => {
+  let admin: SupabaseClient;
+  let userId: string;
+  const tag = Math.random().toString(36).slice(2, 10);
+  const appId = 900000000 + Math.floor(Math.random() * 99999);
+  const gameId = `steam:${appId}`;
+  const owned = { appId, name: 'Rule Game', playtimeMinutes: 5, lastPlayed: new Date('2026-12-01T00:00:00Z'), iconUrl: null };
+
+  beforeAll(async () => {
+    admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const u = await admin.auth.admin.createUser({ email: `rules-${tag}@steam.invalid`, email_confirm: true });
+    if (u.error) throw u.error;
+    userId = u.data.user.id;
+    const p = await admin.from('profiles').insert({ id: userId, steam_id: `rules${tag}`, persona_name: 'Rules' });
+    if (p.error) throw p.error;
+  });
+
+  afterAll(async () => {
+    if (userId) await admin.auth.admin.deleteUser(userId);
+    if (admin) await admin.from('games').delete().eq('id', gameId);
+  });
+
+  test('upsertOwnedGames re-pends a game left in error even if last_played is unchanged', async () => {
+    const repo = createSupabaseRepo(admin);
+    await repo.upsertOwnedGames(userId, [owned]);
+    await repo.updateUserGame(userId, gameId, { syncState: 'error' });
+    await repo.upsertOwnedGames(userId, [owned]);
+    const r = await admin.from('user_games').select('sync_state').eq('user_id', userId).eq('game_id', gameId).single();
+    expect(r.data!.sync_state).toBe('pending');
+  });
+
+  test('saveSchema keeps a known percent when a later response lacks it', async () => {
+    const repo = createSupabaseRepo(admin);
+    const ach = { apiName: 'A', name: 'A', description: '', hidden: false, iconUrl: '', iconGrayUrl: '' };
+    await repo.saveSchema(gameId, [ach], new Map([['A', 12.5]]), new Date());
+    await repo.saveSchema(gameId, [ach], new Map(), new Date());
+    expect((await repo.getPercents(gameId)).get('A')).toBe(12.5);
+  });
+});
