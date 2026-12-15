@@ -1,0 +1,158 @@
+// Repo'nun Supabase (Postgres) uygulaması. Servis anahtarlı istemciyle kullanılır; tablolar migration 20261215144259_core.sql.
+
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import type { GameRow, PendingGame, Repo, UnlockRow, UserGamePatch } from './repo.ts';
+import { gameIdFor } from './repo.ts';
+import type { OwnedGame, SchemaAchievement } from './steam-api.ts';
+
+const CHUNK = 500;
+const appIdOf = (gameId: string) => Number(gameId.split(':')[1]);
+const toDate = (v: string | null) => (v ? new Date(v) : null);
+
+function check<T>(r: { data: T; error: { message: string } | null }, what: string): T {
+  if (r.error) throw new Error(`${what}: ${r.error.message}`);
+  return r.data;
+}
+
+/** Supabase bir sorguda en fazla 1000 satır döner: sıralı sayfalarla hepsini okur. */
+const PAGE = 1000;
+// deno-lint-ignore no-explicit-any
+async function selectAll<T>(query: () => any, what: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const page = check(await query().range(from, from + PAGE - 1), what) as T[];
+    out.push(...page);
+    if (page.length < PAGE) return out;
+  }
+}
+
+function chunks<T>(list: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += CHUNK) out.push(list.slice(i, i + CHUNK));
+  return out;
+}
+
+export function createSupabaseRepo(db: SupabaseClient): Repo {
+  return {
+    async upsertOwnedGames(userId: string, games: OwnedGame[]) {
+      for (const part of chunks(games)) {
+        check(await db.from('games').upsert(part.map((g) => ({
+          id: gameIdFor(g.appId), platform: 'steam', external_id: String(g.appId), name: g.name, icon_url: g.iconUrl,
+        })), { onConflict: 'id' }), 'upsert games');
+      }
+
+      const existing = await selectAll<{ game_id: string; last_played: string | null; sync_state: string }>(
+        () => db.from('user_games').select('game_id, last_played, sync_state').eq('user_id', userId).order('game_id'),
+        'read user_games',
+      );
+      const lastPlayedOf = new Map(existing.map((r) => [r.game_id, r.last_played ? new Date(r.last_played).getTime() : null]));
+      const inError = new Set(existing.filter((r) => r.sync_state === 'error').map((r) => r.game_id));
+
+      const changed: Record<string, unknown>[] = [];
+      const unchanged: Record<string, unknown>[] = [];
+      for (const g of games) {
+        const id = gameIdFor(g.appId);
+        const lp = g.lastPlayed ? g.lastPlayed.getTime() : null;
+        const row = { user_id: userId, game_id: id, playtime_minutes: g.playtimeMinutes, last_played: g.lastPlayed?.toISOString() ?? null };
+        if (!lastPlayedOf.has(id) || lastPlayedOf.get(id) !== lp || inError.has(id)) changed.push({ ...row, sync_state: 'pending' });
+        else unchanged.push(row);
+      }
+      for (const part of chunks(changed)) {
+        check(await db.from('user_games').upsert(part, { onConflict: 'user_id,game_id' }), 'upsert changed user_games');
+      }
+      for (const part of chunks(unchanged)) {
+        check(await db.from('user_games').upsert(part, { onConflict: 'user_id,game_id' }), 'upsert playtime');
+      }
+    },
+
+    async countPending(userId: string) {
+      const r = await db.from('user_games').select('game_id', { count: 'exact', head: true })
+        .eq('user_id', userId).eq('sync_state', 'pending');
+      if (r.error) throw new Error(`count pending: ${r.error.message}`);
+      return r.count ?? 0;
+    },
+
+    async takePending(userId: string, limit: number): Promise<PendingGame[]> {
+      const rows = check(await db.from('user_games').select('game_id, is_platinum')
+        .eq('user_id', userId).eq('sync_state', 'pending').order('game_id').limit(limit), 'take pending') as
+        { game_id: string; is_platinum: boolean }[];
+      return rows.map((r) => ({ gameId: r.game_id, appId: appIdOf(r.game_id), isPlatinum: r.is_platinum }));
+    },
+
+    async getGame(gameId: string): Promise<GameRow | null> {
+      const r = check(await db.from('games')
+        .select('id, has_achievements, achievement_count, schema_fetched_at, rarity_fetched_at')
+        .eq('id', gameId).maybeSingle(), 'get game') as
+        { id: string; has_achievements: boolean | null; achievement_count: number; schema_fetched_at: string | null; rarity_fetched_at: string | null } | null;
+      if (!r) return null;
+      return {
+        id: r.id, appId: appIdOf(r.id), hasAchievements: r.has_achievements, achievementCount: r.achievement_count,
+        schemaFetchedAt: toDate(r.schema_fetched_at), rarityFetchedAt: toDate(r.rarity_fetched_at),
+      };
+    },
+
+    async saveSchema(gameId: string, list: SchemaAchievement[], percents: Map<string, number>, now: Date) {
+      const base = (a: SchemaAchievement) => ({
+        game_id: gameId, api_name: a.apiName, name: a.name, description: a.description, hidden: a.hidden,
+        icon_url: a.iconUrl, icon_gray_url: a.iconGrayUrl,
+      });
+      // Yüzdesi gelenler yazılır; gelmeyenlerde global_percent sütunu hiç gönderilmez, böylece bilinen değer silinmez.
+      const withPercent = list.filter((a) => percents.has(a.apiName));
+      const withoutPercent = list.filter((a) => !percents.has(a.apiName));
+      for (const part of chunks(withPercent)) {
+        check(await db.from('achievements').upsert(
+          part.map((a) => ({ ...base(a), global_percent: percents.get(a.apiName) })),
+          { onConflict: 'game_id,api_name' },
+        ), 'upsert achievements');
+      }
+      for (const part of chunks(withoutPercent)) {
+        check(await db.from('achievements').upsert(part.map(base), { onConflict: 'game_id,api_name' }), 'upsert achievements');
+      }
+      const r = await db.from('achievements').select('api_name', { count: 'exact', head: true }).eq('game_id', gameId);
+      if (r.error) throw new Error(`count achievements: ${r.error.message}`);
+      const count = r.count ?? 0;
+      check(await db.from('games').update({
+        has_achievements: count > 0, achievement_count: count,
+        schema_fetched_at: now.toISOString(), rarity_fetched_at: now.toISOString(),
+      }).eq('id', gameId), 'update game schema');
+    },
+
+    async getPercents(gameId: string) {
+      const rows = await selectAll<{ api_name: string; global_percent: number | string | null }>(
+        () => db.from('achievements').select('api_name, global_percent').eq('game_id', gameId).order('api_name'),
+        'get percents',
+      );
+      return new Map(rows.map((r) => [r.api_name, r.global_percent === null ? null : Number(r.global_percent)]));
+    },
+
+    async getUnlockedApiNames(userId: string, gameId: string) {
+      const rows = await selectAll<{ api_name: string }>(
+        () => db.from('user_achievements').select('api_name').eq('user_id', userId).eq('game_id', gameId).order('api_name'),
+        'get unlocked',
+      );
+      return new Set(rows.map((r) => r.api_name));
+    },
+
+    async insertUnlocks(userId: string, gameId: string, rows: UnlockRow[]) {
+      if (!rows.length) return;
+      check(await db.from('user_achievements').upsert(rows.map((r) => ({
+        user_id: userId, game_id: gameId, api_name: r.apiName, unlocked_at: r.unlockedAt.toISOString(),
+        rarity_at_unlock: r.rarityAtUnlock, tier: r.tier, points: r.points, formula_version: r.formulaVersion,
+      })), { onConflict: 'user_id,game_id,api_name', ignoreDuplicates: true }), 'insert unlocks');
+    },
+
+    async updateUserGame(userId: string, gameId: string, p: UserGamePatch) {
+      const row: Record<string, unknown> = {};
+      if (p.syncState !== undefined) row.sync_state = p.syncState;
+      if (p.unlockedCount !== undefined) row.unlocked_count = p.unlockedCount;
+      if (p.isPlatinum !== undefined) row.is_platinum = p.isPlatinum;
+      if (p.platinumAt !== undefined) row.platinum_at = p.platinumAt.toISOString();
+      if (p.platinumPoints !== undefined) row.platinum_points = p.platinumPoints;
+      check(await db.from('user_games').update(row).eq('user_id', userId).eq('game_id', gameId), 'update user game');
+    },
+
+    async refreshProfileStats(userId: string) {
+      check(await db.rpc('refresh_profile_stats', { p_user: userId }), 'refresh profile stats');
+    },
+  };
+}

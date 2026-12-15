@@ -1,0 +1,53 @@
+// Aktarım mantığının veritabanından beklediği işlemler. Gerçek uygulaması repo-supabase.ts, testlerde testing/fake-repo.ts.
+
+import type { Tier } from './scoring.ts';
+import type { OwnedGame, SchemaAchievement } from './steam-api.ts';
+
+export type SyncState = 'pending' | 'done' | 'no_stats' | 'error';
+
+export interface GameRow {
+  id: string;
+  appId: number;
+  hasAchievements: boolean | null;
+  achievementCount: number;
+  schemaFetchedAt: Date | null;
+  rarityFetchedAt: Date | null;
+}
+
+export interface PendingGame { gameId: string; appId: number; isPlatinum: boolean }
+
+export interface UnlockRow {
+  apiName: string;
+  unlockedAt: Date;
+  rarityAtUnlock: number | null;
+  tier: Tier;
+  points: number;
+  formulaVersion: number;
+}
+
+export interface UserGamePatch {
+  syncState?: SyncState;
+  unlockedCount?: number;
+  isPlatinum?: boolean;
+  platinumAt?: Date;
+  platinumPoints?: number;
+}
+
+export interface Repo {
+  /** Yeni oyun ya da last_played değişmişse sync_state = 'pending'. */
+  upsertOwnedGames(userId: string, games: OwnedGame[]): Promise<void>;
+  countPending(userId: string): Promise<number>;
+  takePending(userId: string, limit: number): Promise<PendingGame[]>;
+  getGame(gameId: string): Promise<GameRow | null>;
+  /** Başarım listesini ve yüzdeleri yazar; has_achievements, achievement_count, schema/rarity_fetched_at güncellenir. */
+  saveSchema(gameId: string, achievements: SchemaAchievement[], percents: Map<string, number>, now: Date): Promise<void>;
+  /** Oyundaki tüm başarımlar; yüzdesi olmayan null. */
+  getPercents(gameId: string): Promise<Map<string, number | null>>;
+  getUnlockedApiNames(userId: string, gameId: string): Promise<Set<string>>;
+  /** Var olan açılışa dokunmaz (çakışmada hiçbir şey yapma). */
+  insertUnlocks(userId: string, gameId: string, rows: UnlockRow[]): Promise<void>;
+  updateUserGame(userId: string, gameId: string, patch: UserGamePatch): Promise<void>;
+  refreshProfileStats(userId: string): Promise<void>;
+}
+
+export const gameIdFor = (appId: number): string => `steam:${appId}`;

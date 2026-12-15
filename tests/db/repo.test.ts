@@ -1,0 +1,101 @@
+// repo-supabase.ts'in gerçek veritabanına karşı davranışı. .env doluysa çalışır.
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { readFileSync, existsSync } from 'node:fs';
+import { createSupabaseRepo } from '../../supabase/functions/_shared/repo-supabase.ts';
+
+function loadEnv(): Record<string, string> {
+  if (!existsSync('.env')) return {};
+  return Object.fromEntries(readFileSync('.env', 'utf8').split(/\r?\n/)
+    .filter((l) => l && !l.startsWith('#') && l.includes('='))
+    .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]));
+}
+
+const env = loadEnv();
+const ready = Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
+
+describe.skipIf(!ready)('supabase repo', () => {
+  let admin: SupabaseClient;
+  let userId: string;
+  const tag = Math.random().toString(36).slice(2, 10);
+  const gameId = `steam:big${tag}`;
+  const N = 1200; // Supabase'in varsayılan 1000 satır sınırının üstünde
+
+  beforeAll(async () => {
+    admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const u = await admin.auth.admin.createUser({ email: `repo-test-${tag}@steam.invalid`, email_confirm: true });
+    if (u.error) throw u.error;
+    userId = u.data.user.id;
+    const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
+    must(await admin.from('profiles').insert({ id: userId, steam_id: `repo${tag}`, persona_name: 'Repo Test' }));
+    must(await admin.from('games').insert({ id: gameId, external_id: `big${tag}`, name: 'Big Game' }));
+    const achs = Array.from({ length: N }, (_, i) => ({ game_id: gameId, api_name: `A${i}`, name: `A${i}`, global_percent: 50 }));
+    must(await admin.from('achievements').insert(achs));
+    must(await admin.from('user_games').insert({ user_id: userId, game_id: gameId }));
+    const unlocks = achs.map((a) => ({ user_id: userId, game_id: gameId, api_name: a.api_name, unlocked_at: new Date().toISOString(), tier: 'bronze', points: 15, formula_version: 1 }));
+    must(await admin.from('user_achievements').insert(unlocks));
+  }, 60_000);
+
+  afterAll(async () => {
+    if (userId) await admin.auth.admin.deleteUser(userId);
+    if (admin) await admin.from('games').delete().eq('id', gameId);
+  }, 60_000);
+
+  test('getPercents returns every achievement of a game with more than 1000', async () => {
+    expect((await createSupabaseRepo(admin).getPercents(gameId)).size).toBe(N);
+  });
+
+  test('getUnlockedApiNames returns every unlock beyond 1000', async () => {
+    expect((await createSupabaseRepo(admin).getUnlockedApiNames(userId, gameId)).size).toBe(N);
+  });
+});
+
+describe.skipIf(!ready)('openid nonce claim', () => {
+  test('a nonce can be claimed once; the second claim is refused', async () => {
+    const { claimNonce } = await import('../../supabase/functions/_shared/handlers.ts');
+    const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const nonce = `test-${Math.random().toString(36).slice(2)}`;
+    expect(await claimNonce(admin, nonce)).toBe(true);
+    expect(await claimNonce(admin, nonce)).toBe(false);
+    await admin.from('used_openid_nonces').delete().eq('nonce', nonce);
+  });
+});
+
+describe.skipIf(!ready)('supabase repo retry and rarity rules', () => {
+  let admin: SupabaseClient;
+  let userId: string;
+  const tag = Math.random().toString(36).slice(2, 10);
+  const appId = 900000000 + Math.floor(Math.random() * 99999);
+  const gameId = `steam:${appId}`;
+  const owned = { appId, name: 'Rule Game', playtimeMinutes: 5, lastPlayed: new Date('2026-12-01T00:00:00Z'), iconUrl: null };
+
+  beforeAll(async () => {
+    admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const u = await admin.auth.admin.createUser({ email: `rules-${tag}@steam.invalid`, email_confirm: true });
+    if (u.error) throw u.error;
+    userId = u.data.user.id;
+    const p = await admin.from('profiles').insert({ id: userId, steam_id: `rules${tag}`, persona_name: 'Rules' });
+    if (p.error) throw p.error;
+  });
+
+  afterAll(async () => {
+    if (userId) await admin.auth.admin.deleteUser(userId);
+    if (admin) await admin.from('games').delete().eq('id', gameId);
+  });
+
+  test('upsertOwnedGames re-pends a game left in error even if last_played is unchanged', async () => {
+    const repo = createSupabaseRepo(admin);
+    await repo.upsertOwnedGames(userId, [owned]);
+    await repo.updateUserGame(userId, gameId, { syncState: 'error' });
+    await repo.upsertOwnedGames(userId, [owned]);
+    const r = await admin.from('user_games').select('sync_state').eq('user_id', userId).eq('game_id', gameId).single();
+    expect(r.data!.sync_state).toBe('pending');
+  });
+
+  test('saveSchema keeps a known percent when a later response lacks it', async () => {
+    const repo = createSupabaseRepo(admin);
+    const ach = { apiName: 'A', name: 'A', description: '', hidden: false, iconUrl: '', iconGrayUrl: '' };
+    await repo.saveSchema(gameId, [ach], new Map([['A', 12.5]]), new Date());
+    await repo.saveSchema(gameId, [ach], new Map(), new Date());
+    expect((await repo.getPercents(gameId)).get('A')).toBe(12.5);
+  });
+});

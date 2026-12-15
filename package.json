@@ -1,0 +1,18 @@
+{
+  "name": "kupalik",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:db": "vitest run tests/db",
+    "typecheck": "tsc --noEmit",
+    "dev:login": "node scripts/dev-login.ts"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "@types/node": "^26.6.12",
+    "supabase": "^3.6.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
