@@ -73,7 +73,7 @@ for (const f of readdirSync(dir).filter((f) => f.startsWith('UserGameStats_'))) 
 }
 console.log(`[${ts()}] Steam: ${steamPath}`);
 console.log(`[${ts()}] İzleniyor: ${dir}  (çözülen dosya: ${parsed}, çözülemeyen: ${failed})`);
-console.log(`[${ts()}] Şu an çalışan oyun (RunningAppID): ${reg('RunningAppID')}`);
+console.log(`[${ts()}] Şu an çalışan oyun (RunningAppID): ${Number(reg('RunningAppID'))}`);
 if (process.argv.includes('--check')) {
   // Kendi kendini doğrulama: bir dosyadaki açık bitleri şemadaki adlarla eşle.
   const [f, bf] = [...snapshot].find(([, b]) => Object.values(b).some((v) => v)) ?? [];
@@ -102,7 +102,7 @@ watch(dir, (event, f) => {
       // Yalnızca şemada başarım biti olarak tanımlı bitler; diğer istatistikler (sayaçlar) başarım değildir.
       for (let b = 0; b < 32; b++) if (added & (1 << b) && names[`${stat}:${b}`]) newly.push(names[`${stat}:${b}`]);
     }
-    console.log(`[${at}] ${event} ${f}  app=${appId}  RunningAppID=${reg('RunningAppID')}`);
+    console.log(`[${at}] ${event} ${f}  app=${appId}  RunningAppID=${Number(reg('RunningAppID'))}`);
     for (const a of newly) console.log(`         ★ YENİ BAŞARIM: ${a.name}  (${a.api})`);
     if (!newly.length) console.log('         (yeni açılan başarım yok — başka bir istatistik değişmiş olabilir)');
   }, 150);
