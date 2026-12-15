@@ -1,4 +1,4 @@
-// Repo'nun Supabase (Postgres) uygulaması. Servis anahtarlı istemciyle kullanılır; tablolar migration 20261215000001_core.sql.
+// Repo'nun Supabase (Postgres) uygulaması. Servis anahtarlı istemciyle kullanılır; tablolar migration 20261215144259_core.sql.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { GameRow, PendingGame, Repo, UnlockRow, UserGamePatch } from './repo.ts';
@@ -12,6 +12,18 @@ const toDate = (v: string | null) => (v ? new Date(v) : null);
 function check<T>(r: { data: T; error: { message: string } | null }, what: string): T {
   if (r.error) throw new Error(`${what}: ${r.error.message}`);
   return r.data;
+}
+
+/** Supabase bir sorguda en fazla 1000 satır döner: sıralı sayfalarla hepsini okur. */
+const PAGE = 1000;
+// deno-lint-ignore no-explicit-any
+async function selectAll<T>(query: () => any, what: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const page = check(await query().range(from, from + PAGE - 1), what) as T[];
+    out.push(...page);
+    if (page.length < PAGE) return out;
+  }
 }
 
 function chunks<T>(list: T[]): T[][] {
@@ -29,10 +41,10 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
         })), { onConflict: 'id' }), 'upsert games');
       }
 
-      const existing = check(
-        await db.from('user_games').select('game_id, last_played').eq('user_id', userId),
+      const existing = await selectAll<{ game_id: string; last_played: string | null }>(
+        () => db.from('user_games').select('game_id, last_played').eq('user_id', userId).order('game_id'),
         'read user_games',
-      ) as { game_id: string; last_played: string | null }[];
+      );
       const lastPlayedOf = new Map(existing.map((r) => [r.game_id, r.last_played ? new Date(r.last_played).getTime() : null]));
 
       const changed: Record<string, unknown>[] = [];
@@ -95,14 +107,18 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
     },
 
     async getPercents(gameId: string) {
-      const rows = check(await db.from('achievements').select('api_name, global_percent').eq('game_id', gameId), 'get percents') as
-        { api_name: string; global_percent: number | string | null }[];
+      const rows = await selectAll<{ api_name: string; global_percent: number | string | null }>(
+        () => db.from('achievements').select('api_name, global_percent').eq('game_id', gameId).order('api_name'),
+        'get percents',
+      );
       return new Map(rows.map((r) => [r.api_name, r.global_percent === null ? null : Number(r.global_percent)]));
     },
 
     async getUnlockedApiNames(userId: string, gameId: string) {
-      const rows = check(await db.from('user_achievements').select('api_name').eq('user_id', userId).eq('game_id', gameId), 'get unlocked') as
-        { api_name: string }[];
+      const rows = await selectAll<{ api_name: string }>(
+        () => db.from('user_achievements').select('api_name').eq('user_id', userId).eq('game_id', gameId).order('api_name'),
+        'get unlocked',
+      );
       return new Set(rows.map((r) => r.api_name));
     },
 
