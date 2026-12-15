@@ -1,6 +1,6 @@
 // Bellekte çalışan Repo: aktarım mantığının testleri için.
 
-import type { GameRow, PendingGame, Repo, SyncState, UnlockRow, UserGamePatch } from '../repo.ts';
+import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, SyncState, UnlockRow, UserGameInfo, UserGamePatch } from '../repo.ts';
 import { gameIdFor } from '../repo.ts';
 import type { OwnedGame, SchemaAchievement } from '../steam-api.ts';
 
@@ -12,10 +12,11 @@ interface UserGame {
   isPlatinum: boolean;
   platinumAt?: Date;
   platinumPoints?: number;
+  source: GameSource;
 }
 
 export class FakeRepo implements Repo {
-  games = new Map<string, GameRow>();
+  games = new Map<string, GameRow & { name: string }>();
   achievements = new Map<string, Map<string, number | null>>(); // gameId → apiName → percent
   userGames = new Map<string, UserGame>(); // `${userId}|${gameId}`
   unlocks = new Map<string, Map<string, UnlockRow>>(); // `${userId}|${gameId}`
@@ -35,14 +36,17 @@ export class FakeRepo implements Repo {
     for (const g of games) {
       const id = gameIdFor(g.appId);
       if (!this.games.has(id)) {
-        this.games.set(id, { id, appId: g.appId, hasAchievements: null, achievementCount: 0, schemaFetchedAt: null, rarityFetchedAt: null });
+        this.games.set(id, { id, appId: g.appId, name: g.name, hasAchievements: null, achievementCount: 0, schemaFetchedAt: null, rarityFetchedAt: null });
       }
       const key = `${userId}|${id}`;
       const lastPlayed = g.lastPlayed ? g.lastPlayed.getTime() : null;
       const existing = this.userGames.get(key);
       if (!existing) {
-        this.userGames.set(key, { appId: g.appId, lastPlayed, syncState: 'pending', unlockedCount: 0, isPlatinum: false });
-      } else if (existing.lastPlayed !== lastPlayed || existing.syncState === 'error') {
+        this.userGames.set(key, { appId: g.appId, lastPlayed, syncState: 'pending', unlockedCount: 0, isPlatinum: false, source: 'owned' });
+      } else {
+        existing.source = 'owned';
+      }
+      if (existing && (existing.lastPlayed !== lastPlayed || existing.syncState === 'error')) {
         existing.lastPlayed = lastPlayed;
         existing.syncState = 'pending';
       }
@@ -97,5 +101,33 @@ export class FakeRepo implements Repo {
 
   async refreshProfileStats(_userId: string) {
     this.refreshCalls++;
+  }
+
+  async getUserGame(userId: string, gameId: string): Promise<UserGameInfo | null> {
+    const ug = this.userGames.get(`${userId}|${gameId}`);
+    return ug ? { isPlatinum: ug.isPlatinum, platinumPoints: ug.platinumPoints ?? null, source: ug.source } : null;
+  }
+
+  async addUserGame(userId: string, game: { appId: number; name: string }, source: GameSource) {
+    const id = gameIdFor(game.appId);
+    if (!this.games.has(id)) {
+      this.games.set(id, { id, appId: game.appId, name: game.name, hasAchievements: null, achievementCount: 0, schemaFetchedAt: null, rarityFetchedAt: null });
+    }
+    const key = `${userId}|${id}`;
+    if (!this.userGames.has(key)) {
+      this.userGames.set(key, { appId: game.appId, lastPlayed: null, syncState: 'pending', unlockedCount: 0, isPlatinum: false, source });
+    }
+  }
+
+  async getUnlocks(userId: string, gameId: string, apiNames: string[]): Promise<UnlockRow[]> {
+    const m = this.unlocksOf(userId, gameId);
+    return apiNames.flatMap((n) => (m.has(n) ? [m.get(n)!] : []));
+  }
+
+  async getProfileTotals(userId: string): Promise<ProfileTotals> {
+    let points = 0, count = 0, plats = 0;
+    for (const [key, m] of this.unlocks) if (key.startsWith(userId + '|')) for (const u of m.values()) { points += u.points; count++; }
+    for (const [key, ug] of this.userGames) if (key.startsWith(userId + '|') && ug.isPlatinum) { plats++; points += ug.platinumPoints ?? 0; }
+    return { totalPoints: points, achievementCount: count, platinumCount: plats };
   }
 }

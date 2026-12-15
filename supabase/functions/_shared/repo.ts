@@ -33,6 +33,12 @@ export interface UserGamePatch {
   platinumPoints?: number;
 }
 
+export type GameSource = 'owned' | 'shared';
+
+export interface UserGameInfo { isPlatinum: boolean; platinumPoints: number | null; source: GameSource }
+
+export interface ProfileTotals { totalPoints: number; achievementCount: number; platinumCount: number }
+
 export interface Repo {
   /** Yeni oyun ya da last_played değişmişse sync_state = 'pending'. */
   upsertOwnedGames(userId: string, games: OwnedGame[]): Promise<void>;
@@ -48,6 +54,11 @@ export interface Repo {
   insertUnlocks(userId: string, gameId: string, rows: UnlockRow[]): Promise<void>;
   updateUserGame(userId: string, gameId: string, patch: UserGamePatch): Promise<void>;
   refreshProfileStats(userId: string): Promise<void>;
+  getUserGame(userId: string, gameId: string): Promise<UserGameInfo | null>;
+  /** Oyunu (yoksa games'e de) kullanıcıya ekler; sync_state='pending'. */
+  addUserGame(userId: string, game: { appId: number; name: string }, source: GameSource): Promise<void>;
+  getUnlocks(userId: string, gameId: string, apiNames: string[]): Promise<UnlockRow[]>;
+  getProfileTotals(userId: string): Promise<ProfileTotals>;
 }
 
 export const gameIdFor = (appId: number): string => `steam:${appId}`;
