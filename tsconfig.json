@@ -8,8 +8,9 @@
     "strict": true,
     "skipLibCheck": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["vitest/globals"],
+    "types": ["vitest/globals", "node"],
     "paths": { "npm:@supabase/supabase-js@2": ["./node_modules/@supabase/supabase-js"] }
   },
+  "exclude": ["supabase/functions/**/*.deno.ts"],
   "include": ["supabase/functions/_shared/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"]
 }

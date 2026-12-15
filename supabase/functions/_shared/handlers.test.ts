@@ -1,0 +1,37 @@
+import { handleSteamLogin, handleSteamCallback, type FnConfig } from './handlers.ts';
+
+const cfg: FnConfig = {
+  supabaseUrl: 'https://ref.supabase.co', anonKey: 'anon', serviceKey: 'service', steamApiKey: 'steam', allowedOrigins: [],
+};
+const neverFetch = (() => { throw new Error('no network in this test'); }) as unknown as typeof fetch;
+
+test('steam-login rejects a foreign next with 400', () => {
+  const res = handleSteamLogin(new Request('https://x/steam-login?next=https://evil.com'), cfg);
+  expect(res.status).toBe(400);
+});
+
+test('steam-login redirects a loopback next to Steam with our callback as return_to', () => {
+  const res = handleSteamLogin(new Request('https://x/steam-login?next=http://127.0.0.1:5555/callback'), cfg);
+  expect(res.status).toBe(302);
+  const loc = new URL(res.headers.get('Location')!);
+  expect(loc.origin + loc.pathname).toBe('https://steamcommunity.com/openid/login');
+  const returnTo = new URL(loc.searchParams.get('openid.return_to')!);
+  expect(returnTo.origin + returnTo.pathname).toBe('https://ref.supabase.co/functions/v1/steam-callback');
+  expect(returnTo.searchParams.get('next')).toBe('http://127.0.0.1:5555/callback');
+  expect(loc.searchParams.get('openid.realm')).toBe('https://ref.supabase.co');
+});
+
+test('steam-callback with a forged assertion sends the error back in the fragment', async () => {
+  const q = new URLSearchParams({
+    next: 'http://127.0.0.1:5555/callback',
+    'openid.op_endpoint': 'https://evil.example/openid/login',
+  });
+  const res = await handleSteamCallback(new Request(`https://x/steam-callback?${q}`), cfg, neverFetch);
+  expect(res.status).toBe(302);
+  expect(res.headers.get('Location')).toBe('http://127.0.0.1:5555/callback#error=NOT_STEAM');
+});
+
+test('steam-callback rejects a foreign next before touching Steam', async () => {
+  const res = await handleSteamCallback(new Request('https://x/steam-callback?next=https://evil.com'), cfg, neverFetch);
+  expect(res.status).toBe(400);
+});
