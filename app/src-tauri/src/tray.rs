@@ -7,6 +7,11 @@ use tauri::AppHandle;
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Kupalık'ı aç", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+    #[cfg(debug_assertions)]
+    let demo = MenuItem::with_id(app, "demo", "Deneme bildirimleri (geliştirici)", true, None::<&str>)?;
+    #[cfg(debug_assertions)]
+    let menu = Menu::with_items(app, &[&open, &demo, &quit])?;
+    #[cfg(not(debug_assertions))]
     let menu = Menu::with_items(app, &[&open, &quit])?;
 
     TrayIconBuilder::with_id("main")
@@ -17,6 +22,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => crate::open_main(app),
             "quit" => app.exit(0),
+            #[cfg(debug_assertions)]
+            "demo" => crate::demo_toasts(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
