@@ -106,6 +106,8 @@ bileşenleri paylaşır. Uygulama Tauri updater ile kendini günceller.
 ### 5.3 İlk aktarım
 Steam bağlanınca tüm sahip olunan oyunlar ve başarımlar çekilir; her başarım o günkü global yüzdeyle puanlanır;
 platinler ve seviye hesaplanır. İlerleme ekranı gösterilir (büyük kütüphanelerde dakikalar sürebilir).
+**Aile paylaşımı (kullanıcı kararı, 2026-12-15):** aile paylaşımıyla oynanan oyunlar diğerleri gibi sayılır. `GetOwnedGames`
+bunları vermediği için uygulama yerel dosyalardan bulup sunucuya bildirir, sunucu `GetPlayerAchievements` ile doğrular (Faz 2 tasarımı bölüm 5).
 
 ### 5.4 Arkadaşlar
 Steam arkadaş listesiyle uygulama kullanıcılarının kesişimi otomatik arkadaş olur. Arkadaş listesi gizli olan için
