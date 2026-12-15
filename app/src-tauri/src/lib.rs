@@ -6,8 +6,10 @@ pub mod detect;
 pub mod kv;
 pub mod scoring;
 pub mod stats;
+pub mod steam_locator;
 mod tray;
 pub mod util;
+pub mod watcher;
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
