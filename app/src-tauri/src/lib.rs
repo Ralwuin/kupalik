@@ -1,9 +1,12 @@
 //! Kupalık: arka planda çalışan Steam başarım uygulaması.
 
+pub mod api;
+pub mod auth;
 pub mod config;
 pub mod debounce;
 pub mod detect;
 pub mod kv;
+pub mod pending;
 pub mod scoring;
 pub mod stats;
 pub mod steam_locator;
