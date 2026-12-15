@@ -1,0 +1,91 @@
+// Faz 2a veritabanı eklemeleri: aile paylaşımı kaynağı, şu an oyunda, oyun oturumları. .env doluysa çalışır.
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { readFileSync, existsSync } from 'node:fs';
+
+function loadEnv(): Record<string, string> {
+  if (!existsSync('.env')) return {};
+  return Object.fromEntries(readFileSync('.env', 'utf8').split(/\r?\n/)
+    .filter((l) => l && !l.startsWith('#') && l.includes('='))
+    .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]));
+}
+
+const env = loadEnv();
+const ready = Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY && env.SUPABASE_SERVICE_ROLE_KEY);
+const opts = { auth: { persistSession: false, autoRefreshToken: false } };
+
+describe.skipIf(!ready)('faz2a database additions', () => {
+  let admin: SupabaseClient;
+  let me: SupabaseClient;
+  let myId: string;
+  let otherId: string;
+  const tag = Math.random().toString(36).slice(2, 10);
+  const gameId = `steam:f2a${tag}`;
+
+  beforeAll(async () => {
+    admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, opts);
+    const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
+    const pw = `pw-${tag}-${Math.random().toString(36)}`;
+    const a = await admin.auth.admin.createUser({ email: `f2a-me-${tag}@steam.invalid`, password: pw, email_confirm: true });
+    const b = await admin.auth.admin.createUser({ email: `f2a-other-${tag}@steam.invalid`, email_confirm: true });
+    if (a.error || b.error) throw a.error ?? b.error;
+    myId = a.data.user.id;
+    otherId = b.data.user.id;
+    must(await admin.from('profiles').insert([
+      { id: myId, steam_id: `me${tag}`, persona_name: 'Me' },
+      { id: otherId, steam_id: `ot${tag}`, persona_name: 'Other' },
+    ]));
+    must(await admin.from('games').insert({ id: gameId, external_id: `f2a${tag}`, name: 'F2A Game' }));
+    me = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
+    const s = await me.auth.signInWithPassword({ email: `f2a-me-${tag}@steam.invalid`, password: pw });
+    if (s.error) throw s.error;
+  }, 60_000);
+
+  afterAll(async () => {
+    if (!admin) return;
+    for (const id of [myId, otherId]) if (id) await admin.auth.admin.deleteUser(id);
+    await admin.from('games').delete().eq('id', gameId);
+  }, 60_000);
+
+  test('user can set own now_playing', async () => {
+    const since = new Date().toISOString();
+    const r = await me.from('profiles').update({ now_playing_game_id: gameId, now_playing_since: since }).eq('id', myId);
+    expect(r.error).toBeNull();
+    const p = await admin.from('profiles').select('now_playing_game_id').eq('id', myId).single();
+    expect(p.data!.now_playing_game_id).toBe(gameId);
+  });
+
+  test("user cannot set someone else's now_playing", async () => {
+    await me.from('profiles').update({ now_playing_game_id: gameId }).eq('id', otherId);
+    const p = await admin.from('profiles').select('now_playing_game_id').eq('id', otherId).single();
+    expect(p.data!.now_playing_game_id).toBeNull();
+  });
+
+  test('user still cannot raise own total_points', async () => {
+    await me.from('profiles').update({ total_points: 999999 }).eq('id', myId);
+    const p = await admin.from('profiles').select('total_points').eq('id', myId).single();
+    expect(p.data!.total_points).not.toBe(999999);
+  });
+
+  test('user can open and close own play session', async () => {
+    const ins = await me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }).select('id').single();
+    expect(ins.error).toBeNull();
+    const up = await me.from('play_sessions').update({ ended_at: new Date().toISOString() }).eq('id', ins.data!.id).select('ended_at').single();
+    expect(up.error).toBeNull();
+    expect(up.data!.ended_at).not.toBeNull();
+  });
+
+  test('user cannot insert a play session for another user', async () => {
+    const r = await me.from('play_sessions').insert({ user_id: otherId, game_id: gameId, started_at: new Date().toISOString() });
+    expect(r.error).not.toBeNull();
+  });
+
+  test('source defaults to owned and accepts shared', async () => {
+    const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
+    must(await admin.from('user_games').insert({ user_id: myId, game_id: gameId }));
+    const a = await admin.from('user_games').select('source').eq('user_id', myId).eq('game_id', gameId).single();
+    expect(a.data!.source).toBe('owned');
+    must(await admin.from('user_games').update({ source: 'shared' }).eq('user_id', myId).eq('game_id', gameId));
+    const bad = await admin.from('user_games').update({ source: 'stolen' }).eq('user_id', myId).eq('game_id', gameId);
+    expect(bad.error).not.toBeNull();
+  });
+});
