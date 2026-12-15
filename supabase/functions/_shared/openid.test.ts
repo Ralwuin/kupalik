@@ -97,3 +97,31 @@ test('verify rejects when return_to or nonce are not covered by the signature', 
   expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn, NOW))).toBe('UNSIGNED');
   expect(steam.requests).toHaveLength(0);
 });
+
+test('verify rejects a repeated claimed_id (parameter pollution) without trusting either value', async () => {
+  const steam = steamSays('ns:http://specs.openid.net/auth/2.0\nis_valid:true\n');
+  const genuine = assertion();
+  const polluted = new URLSearchParams([['openid.claimed_id', 'https://steamcommunity.com/openid/id/76561198999999999'], ...genuine]);
+  expect(await codeOf(verifySteamAssertion(polluted, RETURN_TO, steam.fn, NOW))).toBe('INVALID');
+  expect(steam.requests).toHaveLength(0);
+});
+
+test('verify rejects a repeated response_nonce', async () => {
+  const steam = steamSays('is_valid:true\n');
+  const polluted = new URLSearchParams([['openid.response_nonce', '2026-12-15T10:00:30Zfresh'], ...assertion()]);
+  expect(await codeOf(verifySteamAssertion(polluted, RETURN_TO, steam.fn, NOW))).toBe('INVALID');
+  expect(steam.requests).toHaveLength(0);
+});
+
+test('verify rejects when identity differs from claimed_id', async () => {
+  const steam = steamSays('is_valid:true\n');
+  const p = assertion({ 'openid.identity': 'https://steamcommunity.com/openid/id/76561198999999999' });
+  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn, NOW))).toBe('BAD_CLAIMED_ID');
+});
+
+test('the body sent to Steam carries exactly the values that were checked', async () => {
+  const steam = steamSays('is_valid:true\n');
+  await verifySteamAssertion(assertion(), RETURN_TO, steam.fn, NOW);
+  const sent = new URLSearchParams(steam.requests[0].body);
+  expect(sent.getAll('openid.claimed_id')).toEqual(['https://steamcommunity.com/openid/id/76561198000000000']);
+});

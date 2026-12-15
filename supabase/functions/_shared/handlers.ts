@@ -36,6 +36,7 @@ export function handleSteamLogin(req: Request, cfg: FnConfig): Response {
 /** GET /steam-callback → Steam'i doğrular, profili yazar, oturumu # ile next'e taşır. */
 export async function handleSteamCallback(req: Request, cfg: FnConfig, fetchFn: typeof fetch): Promise<Response> {
   const params = new URL(req.url).searchParams;
+  if (params.getAll('next').length !== 1) return text(400, 'Geçersiz dönüş adresi.');
   const next = params.get('next') ?? '';
   if (!isAllowedNext(next, cfg.allowedOrigins)) return text(400, 'Geçersiz dönüş adresi.');
 

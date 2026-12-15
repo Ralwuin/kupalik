@@ -41,6 +41,16 @@ export async function verifySteamAssertion(
   fetchFn: typeof fetch,
   now: Date = new Date(),
 ): Promise<string> {
+  // Tekrarlanan bir openid.* anahtarı reddedilir: yoksa burada kontrol edilen değer (ilk) ile
+  // Steam'e gönderilen değer (son) farklı olabilir ve başkasının SteamID'siyle giriş yapılabilir.
+  const single = new Map<string, string>();
+  for (const [k, v] of params) {
+    if (!k.startsWith('openid.')) continue;
+    if (single.has(k)) throw new OpenIdError('INVALID', `Repeated parameter ${k}`);
+    single.set(k, v);
+  }
+  params = new URLSearchParams([...single]);
+
   if (params.get('openid.op_endpoint') !== STEAM_OPENID_ENDPOINT) {
     throw new OpenIdError('NOT_STEAM', 'Assertion is not from Steam');
   }
@@ -71,10 +81,12 @@ export async function verifySteamAssertion(
 
   const match = CLAIMED_ID.exec(params.get('openid.claimed_id') ?? '');
   if (!match) throw new OpenIdError('BAD_CLAIMED_ID', 'Malformed claimed_id');
+  if (params.get('openid.identity') !== params.get('openid.claimed_id')) {
+    throw new OpenIdError('BAD_CLAIMED_ID', 'identity differs from claimed_id');
+  }
 
-  // Steam'e "bu imza senin mi?" diye sor.
-  const body = new URLSearchParams();
-  for (const [k, v] of params) if (k.startsWith('openid.')) body.set(k, v);
+  // Steam'e "bu imza senin mi?" diye sor: tam olarak burada kontrol edilen değerlerle.
+  const body = new URLSearchParams(params);
   body.set('openid.mode', 'check_authentication');
 
   const res = await fetchFn(STEAM_OPENID_ENDPOINT, {
