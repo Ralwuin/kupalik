@@ -48,3 +48,14 @@ describe.skipIf(!ready)('supabase repo', () => {
     expect((await createSupabaseRepo(admin).getUnlockedApiNames(userId, gameId)).size).toBe(N);
   });
 });
+
+describe.skipIf(!ready)('openid nonce claim', () => {
+  test('a nonce can be claimed once; the second claim is refused', async () => {
+    const { claimNonce } = await import('../../supabase/functions/_shared/handlers.ts');
+    const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const nonce = `test-${Math.random().toString(36).slice(2)}`;
+    expect(await claimNonce(admin, nonce)).toBe(true);
+    expect(await claimNonce(admin, nonce)).toBe(false);
+    await admin.from('used_openid_nonces').delete().eq('nonce', nonce);
+  });
+});

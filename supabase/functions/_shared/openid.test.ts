@@ -1,5 +1,6 @@
 import { buildSteamLoginUrl, verifySteamAssertion, OpenIdError, STEAM_OPENID_ENDPOINT } from './openid.ts';
 
+const NOW = new Date('2026-12-15T10:01:00Z');
 const RETURN_TO = 'https://ref.supabase.co/functions/v1/steam-callback';
 
 function assertion(overrides: Record<string, string> = {}) {
@@ -46,7 +47,7 @@ test('buildSteamLoginUrl includes identifier_select and return_to', () => {
 
 test('verify returns steamId when Steam says is_valid:true', async () => {
   const steam = steamSays('ns:http://specs.openid.net/auth/2.0\nis_valid:true\n');
-  expect(await verifySteamAssertion(assertion(), RETURN_TO, steam.fn)).toBe('76561198000000000');
+  expect(await verifySteamAssertion(assertion(), RETURN_TO, steam.fn, NOW)).toBe('76561198000000000');
   expect(steam.requests).toHaveLength(1);
   expect(steam.requests[0].method).toBe('POST');
   expect(steam.requests[0].body).toContain('openid.mode=check_authentication');
@@ -55,24 +56,44 @@ test('verify returns steamId when Steam says is_valid:true', async () => {
 
 test('verify rejects is_valid:false', async () => {
   const steam = steamSays('ns:http://specs.openid.net/auth/2.0\nis_valid:false\n');
-  expect(await codeOf(verifySteamAssertion(assertion(), RETURN_TO, steam.fn))).toBe('INVALID');
+  expect(await codeOf(verifySteamAssertion(assertion(), RETURN_TO, steam.fn, NOW))).toBe('INVALID');
 });
 
 test('verify rejects foreign op_endpoint without calling Steam', async () => {
   const steam = steamSays('is_valid:true\n');
   const p = assertion({ 'openid.op_endpoint': 'https://evil.example/openid/login' });
-  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn))).toBe('NOT_STEAM');
+  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn, NOW))).toBe('NOT_STEAM');
   expect(steam.requests).toHaveLength(0);
 });
 
 test('verify rejects return_to of another site', async () => {
   const steam = steamSays('is_valid:true\n');
   const p = assertion({ 'openid.return_to': 'https://evil.example/steam-callback' });
-  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn))).toBe('BAD_RETURN_TO');
+  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn, NOW))).toBe('BAD_RETURN_TO');
 });
 
 test('verify rejects malformed claimed_id', async () => {
   const steam = steamSays('is_valid:true\n');
   const p = assertion({ 'openid.claimed_id': 'https://steamcommunity.com/openid/id/123' });
-  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn))).toBe('BAD_CLAIMED_ID');
+  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn, NOW))).toBe('BAD_CLAIMED_ID');
+});
+
+test('verify rejects a response_nonce older than 5 minutes', async () => {
+  const steam = steamSays('is_valid:true\n');
+  const later = new Date('2026-12-15T10:06:00Z');
+  expect(await codeOf(verifySteamAssertion(assertion(), RETURN_TO, steam.fn, later))).toBe('STALE');
+  expect(steam.requests).toHaveLength(0);
+});
+
+test('verify rejects a malformed response_nonce', async () => {
+  const steam = steamSays('is_valid:true\n');
+  const p = assertion({ 'openid.response_nonce': 'garbage' });
+  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn, NOW))).toBe('STALE');
+});
+
+test('verify rejects when return_to or nonce are not covered by the signature', async () => {
+  const steam = steamSays('is_valid:true\n');
+  const p = assertion({ 'openid.signed': 'signed,op_endpoint,claimed_id,identity,assoc_handle' });
+  expect(await codeOf(verifySteamAssertion(p, RETURN_TO, steam.fn, NOW))).toBe('UNSIGNED');
+  expect(steam.requests).toHaveLength(0);
 });

@@ -46,9 +46,17 @@ export async function handleSteamCallback(req: Request, cfg: FnConfig, fetchFn: 
   };
 
   try {
+    // Dış next, Steam'in imzaladığı return_to içindeki next ile aynı olmalı (başka bir adrese yönlendirilmesin).
+    let signedNext: string | null = null;
+    try { signedNext = new URL(params.get('openid.return_to') ?? '').searchParams.get('next'); } catch { /* aşağıda reddedilir */ }
+    if (signedNext !== next) throw new OpenIdError('BAD_RETURN_TO', 'next does not match the signed return_to');
+
     const steamId = await verifySteamAssertion(params, callbackUrl(cfg), fetchFn);
     const admin = createClient(cfg.supabaseUrl, cfg.serviceKey, noSession);
     const anon = createClient(cfg.supabaseUrl, cfg.anonKey, noSession);
+    if (!(await claimNonce(admin, params.get('openid.response_nonce') ?? ''))) {
+      throw new OpenIdError('REPLAY', 'Assertion was already used');
+    }
     const steam = createSteamApi({ apiKey: cfg.steamApiKey, fetch: fetchFn });
 
     const summary = await steam.getPlayerSummary(steamId);
@@ -64,6 +72,14 @@ export async function handleSteamCallback(req: Request, cfg: FnConfig, fetchFn: 
     console.error('steam-callback', e);
     return fail('SERVER');
   }
+}
+
+/** Steam yanıtını tek kullanımlık yapar: nonce ilk kez görülüyorsa true, daha önce kullanıldıysa false. */
+export async function claimNonce(admin: SupabaseClient, nonce: string): Promise<boolean> {
+  const r = await admin.from('used_openid_nonces').insert({ nonce });
+  if (!r.error) return true;
+  if (r.error.code === '23505') return false; // unique violation: tekrar kullanım
+  throw new Error(`claim nonce: ${r.error.message}`);
 }
 
 /** Authorization başlığındaki oturumdan kullanıcıyı ve SteamID'sini bulur. */

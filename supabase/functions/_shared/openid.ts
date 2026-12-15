@@ -7,7 +7,12 @@ const OPENID_NS = 'http://specs.openid.net/auth/2.0';
 const IDENTIFIER_SELECT = 'http://specs.openid.net/auth/2.0/identifier_select';
 const CLAIMED_ID = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/;
 
-export type OpenIdErrorCode = 'INVALID' | 'NOT_STEAM' | 'BAD_RETURN_TO' | 'BAD_CLAIMED_ID';
+export type OpenIdErrorCode = 'INVALID' | 'NOT_STEAM' | 'BAD_RETURN_TO' | 'BAD_CLAIMED_ID' | 'STALE' | 'UNSIGNED' | 'REPLAY';
+
+/** Steam'in yanıtı en fazla bu kadar eski olabilir (eski bir giriş bağlantısının yeniden kullanılmasına karşı). */
+export const MAX_NONCE_AGE_MS = 5 * 60_000;
+const MAX_CLOCK_SKEW_MS = 60_000;
+const MUST_BE_SIGNED = ['op_endpoint', 'claimed_id', 'identity', 'return_to', 'response_nonce', 'assoc_handle'];
 
 export class OpenIdError extends Error {
   code: OpenIdErrorCode;
@@ -34,9 +39,21 @@ export async function verifySteamAssertion(
   params: URLSearchParams,
   expectedReturnToPrefix: string,
   fetchFn: typeof fetch,
+  now: Date = new Date(),
 ): Promise<string> {
   if (params.get('openid.op_endpoint') !== STEAM_OPENID_ENDPOINT) {
     throw new OpenIdError('NOT_STEAM', 'Assertion is not from Steam');
+  }
+
+  const signed = new Set((params.get('openid.signed') ?? '').split(','));
+  if (!MUST_BE_SIGNED.every((f) => signed.has(f))) {
+    throw new OpenIdError('UNSIGNED', 'Required fields are not covered by the signature');
+  }
+
+  // response_nonce "2026-12-15T10:00:00Z<rastgele>" biçiminde: zamanı çok eskiyse reddet.
+  const issued = Date.parse((params.get('openid.response_nonce') ?? '').slice(0, 20));
+  if (!Number.isFinite(issued) || now.getTime() - issued > MAX_NONCE_AGE_MS || issued - now.getTime() > MAX_CLOCK_SKEW_MS) {
+    throw new OpenIdError('STALE', 'Assertion is too old or has no valid nonce');
   }
 
   // return_to bizim callback adresimiz olmalı: köken ve yol birebir aynı (önek benzerliği yetmez).

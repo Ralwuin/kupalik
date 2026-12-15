@@ -25,6 +25,7 @@ test('steam-callback with a forged assertion sends the error back in the fragmen
   const q = new URLSearchParams({
     next: 'http://127.0.0.1:5555/callback',
     'openid.op_endpoint': 'https://evil.example/openid/login',
+    'openid.return_to': 'https://ref.supabase.co/functions/v1/steam-callback?next=http%3A%2F%2F127.0.0.1%3A5555%2Fcallback',
   });
   const res = await handleSteamCallback(new Request(`https://x/steam-callback?${q}`), cfg, neverFetch);
   expect(res.status).toBe(302);
@@ -34,4 +35,14 @@ test('steam-callback with a forged assertion sends the error back in the fragmen
 test('steam-callback rejects a foreign next before touching Steam', async () => {
   const res = await handleSteamCallback(new Request('https://x/steam-callback?next=https://evil.com'), cfg, neverFetch);
   expect(res.status).toBe(400);
+});
+
+test('steam-callback refuses when the outer next differs from the next inside the signed return_to', async () => {
+  const q = new URLSearchParams({
+    next: 'http://127.0.0.1:6666/callback',
+    'openid.op_endpoint': 'https://steamcommunity.com/openid/login',
+    'openid.return_to': 'https://ref.supabase.co/functions/v1/steam-callback?next=http%3A%2F%2F127.0.0.1%3A5555%2Fcallback',
+  });
+  const res = await handleSteamCallback(new Request(`https://x/steam-callback?${q}`), cfg, neverFetch);
+  expect(res.headers.get('Location')).toBe('http://127.0.0.1:6666/callback#error=BAD_RETURN_TO');
 });
