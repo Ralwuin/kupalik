@@ -5,7 +5,8 @@
   "scripts": {
     "test": "vitest run",
     "test:db": "vitest run tests/db",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev:login": "node scripts/dev-login.ts"
   },
   "devDependencies": {
     "@supabase/supabase-js": "^2.120.1",
