@@ -1,0 +1,73 @@
+// Steam OpenID 2.0: giriş adresi üretme ve Steam'in geri dönüşünü Steam'e sorarak doğrulama.
+// Kullanıcının şifresi hiçbir zaman bize gelmez; Steam yalnızca SteamID64 döner.
+
+export const STEAM_OPENID_ENDPOINT = 'https://steamcommunity.com/openid/login';
+
+const OPENID_NS = 'http://specs.openid.net/auth/2.0';
+const IDENTIFIER_SELECT = 'http://specs.openid.net/auth/2.0/identifier_select';
+const CLAIMED_ID = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/;
+
+export type OpenIdErrorCode = 'INVALID' | 'NOT_STEAM' | 'BAD_RETURN_TO' | 'BAD_CLAIMED_ID';
+
+export class OpenIdError extends Error {
+  code: OpenIdErrorCode;
+  constructor(code: OpenIdErrorCode, message: string) {
+    super(message);
+    this.name = 'OpenIdError';
+    this.code = code;
+  }
+}
+
+export function buildSteamLoginUrl(returnTo: string, realm: string): string {
+  const url = new URL(STEAM_OPENID_ENDPOINT);
+  url.searchParams.set('openid.ns', OPENID_NS);
+  url.searchParams.set('openid.mode', 'checkid_setup');
+  url.searchParams.set('openid.return_to', returnTo);
+  url.searchParams.set('openid.realm', realm);
+  url.searchParams.set('openid.identity', IDENTIFIER_SELECT);
+  url.searchParams.set('openid.claimed_id', IDENTIFIER_SELECT);
+  return url.toString();
+}
+
+/** Callback'e gelen openid.* parametrelerini doğrular; geçerliyse 17 haneli SteamID64 döner. */
+export async function verifySteamAssertion(
+  params: URLSearchParams,
+  expectedReturnToPrefix: string,
+  fetchFn: typeof fetch,
+): Promise<string> {
+  if (params.get('openid.op_endpoint') !== STEAM_OPENID_ENDPOINT) {
+    throw new OpenIdError('NOT_STEAM', 'Assertion is not from Steam');
+  }
+
+  // return_to bizim callback adresimiz olmalı: köken ve yol birebir aynı (önek benzerliği yetmez).
+  let returnTo: URL;
+  let expected: URL;
+  try {
+    returnTo = new URL(params.get('openid.return_to') ?? '');
+    expected = new URL(expectedReturnToPrefix);
+  } catch {
+    throw new OpenIdError('BAD_RETURN_TO', 'Unparseable return_to');
+  }
+  if (returnTo.origin !== expected.origin || returnTo.pathname !== expected.pathname) {
+    throw new OpenIdError('BAD_RETURN_TO', 'return_to is not our callback');
+  }
+
+  const match = CLAIMED_ID.exec(params.get('openid.claimed_id') ?? '');
+  if (!match) throw new OpenIdError('BAD_CLAIMED_ID', 'Malformed claimed_id');
+
+  // Steam'e "bu imza senin mi?" diye sor.
+  const body = new URLSearchParams();
+  for (const [k, v] of params) if (k.startsWith('openid.')) body.set(k, v);
+  body.set('openid.mode', 'check_authentication');
+
+  const res = await fetchFn(STEAM_OPENID_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  const text = await res.text();
+  if (!res.ok || !/^is_valid:true$/m.test(text)) {
+    throw new OpenIdError('INVALID', 'Steam did not confirm the assertion');
+  }
+  return match[1];
+}
