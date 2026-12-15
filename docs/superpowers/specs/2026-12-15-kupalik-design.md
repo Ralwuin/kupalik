@@ -21,6 +21,8 @@ sayfası) ama daha modern, sade ve kullanışlı.
 - PlayStation tarzı, giderek yavaşlayan seviye sistemi.
 - Uygulamada tam kişiselleştirilebilir profil; web sitesinde arkadaşların profillerini, oyun sayfalarını görme.
 - Sosyal özellikler: tebrik/tepki, başarımlara not/ipucu, yıllık özet.
+- Herkesin yazabildiği başarım rehberleri (PSNProfiles "guides" gibi), herkese açık sıralama ve profilde aylık
+  başarım/puan zaman çizelgesi (kullanıcı kararları, 2026-12-15).
 - **Tasarım ana hedeftir:** her ekran güzel, modern, "yapay zekâ şablonu" görünmeyen bir kalitede olmalı.
 
 **Hedef dışı (v1)**
@@ -29,7 +31,8 @@ sayfası) ama daha modern, sade ve kullanışlı.
 - Hileyle açılmış başarımları (Steam Achievement Manager vb.) tespit etmek.
 
 **Anti-hedefler (çalışsa bile başarısızlık sayılır)**
-- Sıralama tablosu, kürsü, "kim önde" gibi rekabet öğeleri. Kullanıcı bunları açıkça reddetti.
+- Ana sayfanın ya da profilin yarışma odaklı olması (kürsü, "kim önde" vitrini). Kullanıcı ilk taslaktaki kürsüyü reddetti.
+  Sıralama yalnızca kendi ayrı sayfasında yaşar (kullanıcı 2026-12-15'te herkese açık sıralama istedi; bkz. 9.3).
 - Mor/pembe geçişler, oyun görseli yerine renkli kutular, şablon görünümü ("AI slop"). Kullanıcı ilk taslağı bu yüzden reddetti.
 - Oyunu bölen, ekranı kaplayan, gürültülü bildirimler.
 - Kullanıcıların Steam şifresine, oturum anahtarına ya da hesabına herhangi bir erişim.
@@ -152,6 +155,8 @@ adı ve açıklaması; kupa seviyesine göre hafif, ayırt edilebilir efekt ve s
 - **Profil kişiselleştirme:** kendi yüklediği kapak görseli ve profil fotoğrafı (yükleme + kırpma, Supabase Storage),
   kısa tanıtım yazısı, vitrin (seçtiği 4 başarım). Kullanıcı Steam görselinden otomatik renk teması yerine kendi kapak/fotoğrafını istedi.
 - Gelen tebrikler uygulamada bildirim olarak görünür (başarım bildiriminden daha sade, sessiz).
+- Ayarlarda **"Sıralamada görünme"** seçeneği (varsayılan: görün). Kapalıysa kullanıcı 9.3'teki sıralamalarda yer almaz;
+  profili yine herkese açıktır (benim önerim, kullanıcı onayladı).
 
 ## 9. Web sitesi
 
@@ -162,7 +167,10 @@ Onaylanan görsel yön: `.superpowers/brainstorm/300-1797342486/content/screens-
 - **Arama:** oyuncu ve oyun. Oyun araması v1'de veritabanında bulunan (herhangi bir kullanıcının sahip olduğu) oyunlarla sınırlı (benim kararım).
 - **Oyun sayfası:** büyük görsel, kapak, kupa dağılımı, platin oranı, giriş yaptıysa kendi ilerlemen, oynayan arkadaşlar;
   başarım listesi açıklama, nadirlik, kupa ve "kim açtı" ile; filtreler (tümü/açtıklarım/kalanlar/en nadir); gizli başarımlar tıklayınca açılır.
-- **Profil:** kapak, profil fotoğrafı, ad, tanıtım, seviye/platin/başarım sayıları, vitrin, platin rafı, oyunlar ve ilerleme çubukları.
+- **Profil:** kapak, profil fotoğrafı, ad, tanıtım, seviye/platin/başarım sayıları, vitrin, platin rafı, oyunlar ve ilerleme çubukları,
+  ve **ilerleme zaman çizelgesi** (9.1). Gerçek verilerle bir önizleme sayfası yapıldı ve kullanıcıya gösterildi (depoda değil).
+- **Yetişkin içerik:** Steam içerik etiketi 3 veya 4 olan ya da 1 olup 2 (şiddet) olmayan oyunların kapak görselleri
+  herkese açık sayfalarda gösterilmez, yerine "18+" kutusu (önizlemede uygulandı; benim kararım).
 - **Steam ile giriş** (yalnızca sosyal eylemler için):
   - **Tebrik/tepki:** arkadaşın platinine veya başarımına tepki bırakma; sahibi uygulamada bildirim alır.
   - **Notlar:** bir başarımı açan kişi oyun sayfasında o başarıma ipucu/not yazabilir; açmamış olanlar spoiler perdesi arkasında görür.
@@ -179,9 +187,39 @@ Onaylanan görsel yön: `.superpowers/brainstorm/300-1797342486/content/screens-
   - **Tepki/tebrik ve oyun sayfası notları yalnızca arkadaşlar arasıdır:** yalnızca arkadaşın içeriğine tepki
     bırakılır; notları yalnızca yazanın arkadaşları görür ve yazabilir. Böylece yabancıdan içerik gelmez, denetim yükü oluşmaz.
   - Giriş yapmamış ziyaretçi ana sayfada arkadaş akışı yerine arama kutusunu ve öne çıkan oyunları/son platinleri görür.
-  - Sitede Steam ile girip uygulamayı kurmamış biri gezebilir ve arkadaşlarına tepki bırakabilir; profil ve not
-    yazabilmek için uygulamayı kurup başarımlarını aktarmış olmalıdır (benim kararım).
+  - Sitede Steam ile girip uygulamayı kurmamış biri gezebilir, arkadaşlarına tepki bırakabilir ve (kütüphanesi sitede
+    ilk girişte aktarıldığı için, 9.2) not ve rehber yazabilir. Profil kişiselleştirme ve canlı başarım yakalama yalnızca
+    uygulamadadır (benim kararım; 9.2 ile güncellendi).
   - Yüklenen kapak/profil fotoğrafları herkese açık profilde göründüğü için boyut ve tür sınırı konur; içerik denetimi v1'de yok.
+  - **İstisna — rehberler herkese açıktır** (9.2): kayıtlı herkes yazar, herkes okur. Tepki ve notlar arkadaşlar arasında kalır.
+
+### 9.1 İlerleme zaman çizelgesi (profil) — kullanıcı kararı
+
+- Aylık çubuk grafik: her ay açılan başarım sayısı ve kazanılan puan; kullanıcının ilk açılışından bugüne
+  (`user_achievements.unlocked_at` + platin puanları `user_games.platinum_at`).
+- Grafiğin üstünde işaretler: seviye atlanan anlar ve platinler ("Mart 2023 · ELDEN RING platini").
+- Bir aya tıklayınca o ay açılan başarımların listesi.
+- Oyun sayfasında açılan/kalan ayrımı zaten var (filtreler ve ilerleme çubuğu).
+
+### 9.2 Rehberler — kullanıcı kararı: herkese açık
+
+- **Kim yazar:** siteye Steam ile giriş yapmış herkes. **Benim önerim (onaylandı):** yalnızca o oyun kütüphanesinde olan
+  yazabilir; rehberin yanında yazarın o oyundaki ilerlemesi gösterilir ("yazar platin almış").
+  Bunun için sitede ilk girişte de kütüphane aktarılır (aynı `sync-library`/`sync-games` fonksiyonlarıyla; canlı algılama
+  yine yalnızca uygulamada) — benim kararım.
+- **İçerik:** zorluk (1–10), tahmini süre, kaç kez baştan oynanacağı, kaçırılabilir başarımlar, yol haritası (adımlar),
+  her başarım için ipucu. Oyun sayfasındaki her başarımdan ilgili rehber ipucuna bağlantı.
+- **Okuyucular:** oy verir (faydalı/değil); oylar "popüler" sıralamasını belirler.
+- **Rehberler sayfası:** Popüler, Son eklenenler, oyun adıyla arama ve filtre.
+- **Denetim:** her rehberde "Şikâyet et"; şikâyetler yönetici ekranına düşer, yönetici rehberi gizler/kaldırır.
+  Yönetici: proje sahibi (`app_metadata.role = 'admin'`, yalnızca servis rolü yazar).
+
+### 9.3 Sıralama — kullanıcı kararı: herkese açık
+
+- Kayıtlı herkes görünür ("Sıralamada görünme" ayarını kapatanlar hariç, bölüm 8).
+- Sekmeler: Genel, Arkadaşlar, Ülke (ülke Steam profilindeki `loccountrycode` herkese açıksa).
+- Ölçütler: puan (varsayılan), platin sayısı, başarım sayısı.
+- Ayrı bir sayfadır; ana sayfa sosyal akış olarak kalır (bkz. anti-hedefler).
 
 ## 10. Tasarım dili
 
@@ -191,7 +229,7 @@ Onaylanan görsel yön: `.superpowers/brainstorm/300-1797342486/content/screens-
   kupa renkleri (bronz #c98552, gümüş #c4ccd6, altın #e9b949, platin #a9dcff) yalnızca kupalarda. Mor yok.
 - Başlıklarda tırnaklı yazı (taslakta Fraunces), arayüzde sade sans (Geist), sayılarda mono.
 - Ekranı oyunların gerçek Steam görselleri doldurur (header, library_600x900, library_hero).
-- Sıralama/rekabet öğesi yok.
+- Ana sayfa ve profilde rekabet öğesi yok; sıralama yalnızca kendi sayfasında.
 - **Kalite çıtası yüksek:** inşa sırasında ayrı bir görsel cila adımı yapılır; kurulu `interfaces` (better-ui,
   better-layout, better-typography) ve `emil-design-eng` (animasyon, hissiyat) eklentileri kullanılır.
 
@@ -200,8 +238,8 @@ Onaylanan görsel yön: `.superpowers/brainstorm/300-1797342486/content/screens-
 1. Supabase kurulumu, Steam girişi, ilk aktarım, puan/seviye hesabı.
 2. Uygulama: algılama denemesi (5.2 varsayımı) → canlı algılama, bildirim ve sesler, tepsi, otomatik güncelleme.
 3. Uygulama: profil ekranları ve kişiselleştirme (kapak, fotoğraf, vitrin).
-4. Site: ana sayfa, arama, oyun sayfası, profil (salt okunur).
-5. Site: Steam ile giriş, tebrik/tepki, notlar; uygulamada gelen tebrikler.
+4. Site: ana sayfa, arama, oyun sayfası, profil ve ilerleme zaman çizelgesi, sıralama (salt okunur).
+5. Site: Steam ile giriş, tebrik/tepki, notlar, rehber yazma/oylama/şikâyet ve yönetici ekranı; uygulamada gelen tebrikler.
 6. Yıllık özet.
 Her aşamanın sonunda görsel cila.
 
@@ -215,6 +253,9 @@ Her aşamanın sonunda görsel cila.
   "Ek bilgi → Yine de çalıştır" der. Bu can sıkarsa sonradan ucuz bir imzalama hizmeti eklenebilir.
 
 ## 12. İnşa edene bırakılanlar
+
+- Rehber metin biçimi ve düzenleyicisi (ör. Markdown + önizleme), güvenli gösterim (HTML temizleme), rehber başına kötüye kullanım sınırları.
+- Sıralamanın hesaplanma biçimi (anlık sorgu mu, periyodik özet tablo mu).
 
 - Yerel Steam dosya biçiminin çözülmesi ve izleme yöntemi (5.2'deki deneme sonucuna göre).
 - Steam şeması ve global yüzdelerin önbellek/yenileme sıklığı, API limitine göre.
