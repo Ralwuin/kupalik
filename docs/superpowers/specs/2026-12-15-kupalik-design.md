@@ -167,7 +167,8 @@ Onaylanan görsel yön: `.superpowers/brainstorm/300-1797342486/content/screens-
   - **Tebrik/tepki:** arkadaşın platinine veya başarımına tepki bırakma; sahibi uygulamada bildirim alır.
   - **Notlar:** bir başarımı açan kişi oyun sayfasında o başarıma ipucu/not yazabilir; açmamış olanlar spoiler perdesi arkasında görür.
 - **Yıllık özet:** yıl sonunda her kullanıcıya en çok oynanan oyunlar, en nadir başarım, platinler içeren paylaşılabilir bir sayfa.
-  Steam yıllık oynama süresi vermediği için uygulama **1. aşamadan itibaren oyun oturumlarını kaydeder** (`RunningAppID`
+  Steam yıllık oynama süresi vermediği için uygulama **ilk sürümünden (aşama 2) itibaren oyun oturumlarını kaydeder**
+  (aşama 1 yalnızca Steam'in toplam oynama süresini saklar) (`RunningAppID`
   başlangıç/bitiş). İlk tam özet 2027 sonunda; 2026 için özet beklenmiyor (benim kararım).
 - **"Şu an oyunda":** yalnızca uygulaması açık olan kullanıcılar, uygulamanın bildirdiği çalışan oyuna göre. Sunucuda
   periyodik Steam sorgusu yok (benim kararım: API bütçesi ve gizlilik).
