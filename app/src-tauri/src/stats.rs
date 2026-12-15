@@ -109,3 +109,34 @@ mod tests {
         assert_eq!(unlocked(&user, &s), vec![("ACH_B".to_string(), None)]);
     }
 }
+
+#[cfg(test)]
+mod real_files {
+    use super::*;
+    use crate::kv::parse;
+
+    /// Gerçek Steam dosyalarıyla duman testi (depoda dosya yok):
+    /// `STEAM_STATS_DIR=<SteamPath>/appcache/stats STEAM_ACCOUNT_ID=<id> cargo test -- --ignored real_files`
+    #[test]
+    #[ignore]
+    fn real_files_parse_without_errors() {
+        let dir = std::env::var("STEAM_STATS_DIR").expect("STEAM_STATS_DIR");
+        let acct = std::env::var("STEAM_ACCOUNT_ID").expect("STEAM_ACCOUNT_ID");
+        let prefix = format!("UserGameStats_{acct}_");
+        let (mut ok, mut total, mut achs) = (0, 0, 0usize);
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let name = e.unwrap().file_name().to_string_lossy().into_owned();
+            let Some(app) = name.strip_prefix(&prefix).and_then(|r| r.strip_suffix(".bin")) else { continue };
+            total += 1;
+            let user = parse(&std::fs::read(format!("{dir}/{name}")).unwrap());
+            let schema_path = format!("{dir}/UserGameStatsSchema_{app}.bin");
+            let Ok(schema_bytes) = std::fs::read(&schema_path) else { continue };
+            if let (Ok(user), Ok(schema)) = (user, parse(&schema_bytes)) {
+                ok += 1;
+                achs += unlocked(&user, &schema_bits(&schema, app.parse().unwrap())).len();
+            }
+        }
+        println!("çözülen {ok}/{total} dosya, {achs} açık başarım");
+        assert!(total > 0 && ok * 100 / total >= 95);
+    }
+}
