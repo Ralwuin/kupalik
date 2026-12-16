@@ -27,9 +27,11 @@ export async function fillGameMeta(
   for (const g of todo) {
     if (Date.now() >= stopAt) break;
     try {
-      const ids = await deps.steam.getContentDescriptors(g.appId);
-      // Mağazadan kaldırılmış oyun: bilinmiyor ama tekrar sorulmasın diye yetişkin değil sayılır.
-      await deps.repo.setGameAdult(g.gameId, ids ? isAdult(ids) : false);
+      const d = await deps.steam.getAppDetails(g.appId);
+      // Mağazada olmayan oyun: adı korunur; tekrar sorulmasın diye yetişkin değil sayılır.
+      await deps.repo.setGameMeta(g.gameId, d
+        ? { adult: isAdult(d.descriptors), ...(d.name ? { name: d.name } : {}), headerUrl: d.headerUrl }
+        : { adult: false });
       done++;
     } catch (e) {
       if (e instanceof SteamApiError && e.code === 'RATE_LIMITED') break;

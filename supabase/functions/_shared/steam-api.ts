@@ -4,6 +4,8 @@ export interface PlayerSummary { steamId: string; personaName: string; avatarUrl
 export interface OwnedGame { appId: number; name: string; playtimeMinutes: number; lastPlayed: Date | null; iconUrl: string | null }
 export interface SchemaAchievement { apiName: string; name: string; description: string; hidden: boolean; iconUrl: string; iconGrayUrl: string }
 export interface PlayerAchievement { apiName: string; unlockedAt: Date }
+/** Steam mağazası bilgisi: oyunun mağazadaki adı, içerik etiketleri, başlık görseli. */
+export interface AppDetails { name: string; descriptors: number[]; headerUrl: string | null }
 
 export type SteamErrorCode = 'GAME_DETAILS_PRIVATE' | 'NO_STATS' | 'RATE_LIMITED' | 'UPSTREAM';
 
@@ -23,8 +25,8 @@ export interface SteamApi {
   getGlobalPercentages(appId: number): Promise<Map<string, number>>;
   getPlayerAchievements(steamId: string, appId: number): Promise<PlayerAchievement[]>;
   getGameName(appId: number): Promise<string>;
-  /** Mağaza içerik etiketleri; uygulama mağazadan kalkmışsa null. */
-  getContentDescriptors(appId: number): Promise<number[] | null>;
+  /** Mağaza bilgisi; uygulama mağazada yoksa null. */
+  getAppDetails(appId: number): Promise<AppDetails | null>;
 }
 
 const BASE = 'https://api.steampowered.com';
@@ -135,7 +137,7 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
         .filter((a: Json) => Number(a.achieved) === 1)
         .map((a: Json): PlayerAchievement => ({ apiName: String(a.apiname), unlockedAt: new Date(Number(a.unlocktime) * 1000) }));
     },
-    async getContentDescriptors(appId) {
+    async getAppDetails(appId) {
       // Mağaza API'si anahtar istemez; anahtar bu adrese hiç gönderilmez.
       const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&l=turkish`;
       let res: Response;
@@ -154,8 +156,13 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
       }
       const entry = body?.[String(appId)];
       if (!entry?.success) return null;
-      const ids = entry.data?.content_descriptors?.ids;
-      return Array.isArray(ids) ? ids.map(Number) : [];
+      const data = entry.data ?? {};
+      const ids = data.content_descriptors?.ids;
+      return {
+        name: typeof data.name === 'string' ? data.name.trim() : '',
+        descriptors: Array.isArray(ids) ? ids.map(Number) : [],
+        headerUrl: typeof data.header_image === 'string' && data.header_image.startsWith('https://') ? data.header_image : null,
+      };
     },
 
     async getGameName(appId) {

@@ -40,6 +40,8 @@ export interface UserGameInfo { isPlatinum: boolean; platinumPoints: number | nu
 
 export interface ProfileTotals { totalPoints: number; achievementCount: number; platinumCount: number }
 
+export interface GameMeta { adult: boolean; name?: string; headerUrl?: string | null }
+
 export interface Repo {
   /** Yeni oyun ya da last_played değişmişse sync_state = 'pending'. */
   upsertOwnedGames(userId: string, games: OwnedGame[]): Promise<void>;
@@ -67,7 +69,8 @@ export interface Repo {
   takeRateToken(userId: string, bucket: string, limit: number, windowSecs: number): Promise<boolean>;
   /** Kullanıcının oyunlarından yetişkin bayrağı henüz bilinmeyenler. */
   gamesMissingAdult(userId: string, limit: number): Promise<{ gameId: string; appId: number }[]>;
-  setGameAdult(gameId: string, adult: boolean): Promise<void>;
+  /** Mağaza bilgisi: yetişkin bayrağı her zaman; ad ve başlık görseli yalnızca verildiyse yazılır. */
+  setGameMeta(gameId: string, meta: GameMeta): Promise<void>;
 }
 
 export const gameIdFor = (appId: number): string => `steam:${appId}`;
