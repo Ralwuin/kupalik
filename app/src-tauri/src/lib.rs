@@ -101,10 +101,16 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("Kupalık başlatılamadı")
-        .run(|_app, event| {
+        .run(|app, event| match event {
             // Son pencere kapansa da uygulama tepside çalışmaya devam eder; yalnızca "Çıkış" kapatır.
-            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {
-                api.prevent_exit();
+            tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            // Gerçek çıkış: "şu an oyunda" ve açık oyun oturumu sunucuda temizlenir (en fazla 3 sn beklenir).
+            tauri::RunEvent::Exit => {
+                let engine = app.state::<std::sync::Arc<engine::Engine>>().inner().clone();
+                tauri::async_runtime::block_on(async move {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), engine.shutdown()).await;
+                });
             }
+            _ => {}
         });
 }

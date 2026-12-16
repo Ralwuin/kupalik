@@ -89,27 +89,36 @@ impl ToastQueue {
         self.q.is_empty()
     }
 
-    pub fn push(&mut self, p: ToastPayload) {
+    /// Kutucuğu kuyruğa koyar. Döner: kendi kutucuğuyla gösterilecekse true (özete katıldıysa false) —
+    /// ses yalnızca kendi kutucuğu olanlar için çalar.
+    pub fn push(&mut self, p: ToastPayload) -> bool {
         match p.kind {
             ToastKind::Unlock => {
                 let visible = self.q.iter().filter(|t| t.kind == ToastKind::Unlock).count();
                 if visible < MAX_VISIBLE_UNLOCKS {
                     // Özet kutucuğu varsa yeni başarım onun önüne değil, sona eklenir: sıra korunur.
                     self.q.push_back(p);
-                } else if let Some(sum) = self.q.iter_mut().find(|t| t.kind == ToastKind::Summary) {
+                    return true;
+                }
+                if let Some(sum) = self.q.iter_mut().find(|t| t.kind == ToastKind::Summary) {
                     let n = sum.extra_count.unwrap_or(0) + 1;
                     *sum = ToastPayload { level_up: sum.level_up, ..ToastPayload::summary(n) };
                 } else {
                     self.q.push_back(ToastPayload::summary(1));
                 }
+                false
             }
             ToastKind::Platinum => {
                 match self.q.iter().rposition(|t| t.kind == ToastKind::Unlock && t.app_id == p.app_id) {
                     Some(i) => self.q.insert(i + 1, p),
                     None => self.q.push_back(p),
                 }
+                true
             }
-            ToastKind::Summary => self.q.push_back(p),
+            ToastKind::Summary => {
+                self.q.push_back(p);
+                true
+            }
         }
     }
 
@@ -216,6 +225,14 @@ mod tests {
         let all: Vec<ToastPayload> = std::iter::from_fn(|| q.next(false)).collect();
         assert_eq!(all[0].level_up, None);
         assert_eq!(all[1].level_up, Some(144));
+    }
+
+    #[test]
+    fn push_reports_whether_the_toast_is_shown_on_its_own() {
+        let mut q = ToastQueue::new();
+        let shown: Vec<bool> = (0..5).map(|i| q.push(unlock(1, &format!("U{i}")))).collect();
+        assert_eq!(shown, vec![true, true, true, false, false]);
+        assert!(q.push(ToastPayload { kind: ToastKind::Platinum, ..unlock(1, "P") }));
     }
 
     #[test]

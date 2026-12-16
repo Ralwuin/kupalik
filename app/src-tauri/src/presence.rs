@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 
 pub const POLL_SECS: u64 = 5;
+/// Oyun sürerken kaç yoklamada bir "hâlâ oyunda" sinyali (12 × 5 sn = 1 dk).
+pub const HEARTBEAT_TICKS: u32 = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PresenceAction {
@@ -13,6 +15,8 @@ pub enum PresenceAction {
     SetNowPlaying(Option<u32>),
     /// Bu oyun bu oturumda ilk kez görüldü: kütüphaneye kaydettir (aile paylaşımı olabilir) ve şemasını çektir.
     RegisterGame(u32),
+    /// Oyun sürüyor: `now_playing_seen_at` güncellenir (okuyanlar eskimiş değeri "oyunda değil" sayar).
+    Heartbeat,
 }
 
 #[derive(Default)]
@@ -20,6 +24,7 @@ pub struct PresenceTracker {
     current: u32,
     session_id: Option<i64>,
     registered: HashSet<u32>,
+    ticks: u32,
 }
 
 impl PresenceTracker {
@@ -34,8 +39,17 @@ impl PresenceTracker {
     /// `running` = `RunningAppID` (oyun yoksa 0).
     pub fn on_tick(&mut self, running: u32) -> Vec<PresenceAction> {
         if running == self.current {
+            if running == 0 {
+                return vec![];
+            }
+            self.ticks += 1;
+            if self.ticks >= HEARTBEAT_TICKS {
+                self.ticks = 0;
+                return vec![PresenceAction::Heartbeat];
+            }
             return vec![];
         }
+        self.ticks = 0;
         let mut out = Vec::new();
         if let Some(id) = self.session_id.take() {
             out.push(PresenceAction::CloseSession(id));
@@ -46,10 +60,11 @@ impl PresenceTracker {
             return out;
         }
         out.push(PresenceAction::SetNowPlaying(Some(running)));
-        out.push(PresenceAction::OpenSession(running));
+        // Önce kayıt: oyun henüz `games` tablosunda yoksa oturum satırı (yabancı anahtar) eklenemez.
         if self.registered.insert(running) {
             out.push(PresenceAction::RegisterGame(running));
         }
+        out.push(PresenceAction::OpenSession(running));
         out
     }
 
@@ -73,9 +88,9 @@ mod tests {
     #[test]
     fn presence_change_closes_previous_session_and_opens_new() {
         let mut t = PresenceTracker::new();
-        assert_eq!(t.on_tick(10), vec![SetNowPlaying(Some(10)), OpenSession(10), RegisterGame(10)]);
+        assert_eq!(t.on_tick(10), vec![SetNowPlaying(Some(10)), RegisterGame(10), OpenSession(10)]);
         t.session_opened(7);
-        assert_eq!(t.on_tick(20), vec![CloseSession(7), SetNowPlaying(Some(20)), OpenSession(20), RegisterGame(20)]);
+        assert_eq!(t.on_tick(20), vec![CloseSession(7), SetNowPlaying(Some(20)), RegisterGame(20), OpenSession(20)]);
     }
 
     #[test]
@@ -85,6 +100,21 @@ mod tests {
         t.session_opened(7);
         assert_eq!(t.on_tick(0), vec![CloseSession(7), SetNowPlaying(None)]);
         assert!(t.on_tick(0).is_empty());
+    }
+
+    #[test]
+    fn a_heartbeat_is_sent_every_minute_while_playing() {
+        let mut t = PresenceTracker::new();
+        t.on_tick(10);
+        let beats = (0..HEARTBEAT_TICKS * 2).filter(|_| t.on_tick(10) == vec![Heartbeat]).count();
+        assert_eq!(beats, 2);
+        assert_eq!(HEARTBEAT_TICKS as u64 * POLL_SECS, 60);
+    }
+
+    #[test]
+    fn no_heartbeat_when_not_playing() {
+        let mut t = PresenceTracker::new();
+        assert!((0..HEARTBEAT_TICKS * 2).all(|_| t.on_tick(0).is_empty()));
     }
 
     #[test]

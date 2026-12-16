@@ -5,7 +5,7 @@ use crate::api::{AchInfo, Api, ApiError};
 use crate::auth;
 use crate::config::SUPABASE_URL;
 use crate::detect::{Detector, Unlock};
-use crate::engine_logic::{flush_pending, offline_summary, unlock_toast};
+use crate::engine_logic::{flush_pending, offline_summary, retry_backoff, unlock_toast, LocalState};
 use crate::pending::{retry_delays, PendingStore};
 use crate::presence::{PresenceAction, PresenceTracker, POLL_SECS};
 use crate::scoring::{level_for, points_for};
@@ -14,8 +14,8 @@ use crate::toast::ToastController;
 use crate::toast_queue::{ToastKind, ToastPayload, ToastTier};
 use crate::util::account_id;
 use crate::watcher::{self, WatchConfig, WatchHandle};
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,8 +23,13 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const FULL_SYNC_EVERY: Duration = Duration::from_secs(6 * 3600);
+/// Bekleyen (kaydedilemeyen) açılışlar varken bu aralıkla yeniden gönderilir.
+const PENDING_FLUSH_EVERY: Duration = Duration::from_secs(180);
+/// Bildirim için başarım bilgisi en fazla bu kadar beklenir; gelmezse nötr bildirim gösterilir.
+const GAME_INFO_TIMEOUT: Duration = Duration::from_millis(1500);
 const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(60);
 const REGISTER_CHUNK: usize = 300;
+const SESSION_LOST: &str = "Oturumun sona erdi. Steam ile yeniden giriş yap.";
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,17 +45,17 @@ pub struct Status {
     pub error: Option<String>,
 }
 
-/// Diskte tutulan küçük durum (`state.json`).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct LocalState {
-    setup_done: bool,
-    last_achievement_count: u64,
-    last_total_points: u64,
-}
-
 struct GameInfo {
     name: String,
     achs: HashMap<String, AchInfo>,
+}
+
+enum FirstRun {
+    Done,
+    /// Steam "Oyun ayrıntıları" gizli: kullanıcı düzeltip "Tekrar dene"ye basmalı.
+    Private,
+    /// Geçici hata (ağ, Steam): kendiliğinden yeniden denenir.
+    Failed,
 }
 
 pub struct Engine {
@@ -65,6 +70,11 @@ pub struct Engine {
     stats_dir: Mutex<Option<PathBuf>>,
     watch: Mutex<Option<WatchHandle>>,
     started: Mutex<bool>,
+    /// Oturum her yeniden başladığında artar; eski arka plan döngüleri bunu görünce durur.
+    generation: AtomicU64,
+    /// Açık oyun oturumu (kapanışta kapatılır).
+    open_session: Mutex<Option<i64>>,
+    platinum_seen: Mutex<Option<HashSet<u32>>>,
 }
 
 impl Engine {
@@ -87,6 +97,9 @@ impl Engine {
             stats_dir: Mutex::new(None),
             watch: Mutex::new(None),
             started: Mutex::new(false),
+            generation: AtomicU64::new(0),
+            open_session: Mutex::new(None),
+            platinum_seen: Mutex::new(None),
         })
     }
 
@@ -116,44 +129,49 @@ impl Engine {
         self.api.read().await.clone()
     }
 
-    /// Açılış: Steam'i bul, kayıtlı oturumla gir; oturum yoksa pencerede giriş beklenir.
+    fn alive(&self, generation: u64) -> bool {
+        self.generation.load(Ordering::SeqCst) == generation
+    }
+
+    /// Açılış: Steam'i bul; kayıtlı oturum varsa izleyiciyi internetten önce başlat (çevrimdışıyken
+    /// açılan başarımlar da yakalanır, bağlantı gelince gönderilir), sonra oturumu yenile.
     pub async fn boot(self: Arc<Self>) {
         let dir = steam_path().and_then(|p| stats_dir(&p).ok());
         self.set_status(|s| s.steam_found = dir.is_some());
         *self.stats_dir.lock().expect("klasör") = dir;
 
         let Some(rt) = auth::load_refresh_token() else { return };
-        match auth::refresh(&rt).await {
-            Ok(session) => {
-                let _ = auth::store_refresh_token(&session.refresh_token);
-                self.start_signed_in(session).await;
+        let cached = self.local.lock().expect("yerel").steam_id;
+        if let Some(steam_id) = cached {
+            self.start_watcher(steam_id);
+        }
+        let mut attempt = 0;
+        loop {
+            match auth::refresh(&rt).await {
+                Ok(session) => {
+                    let _ = auth::store_refresh_token(&session.refresh_token);
+                    self.start_signed_in(session).await;
+                    return;
+                }
+                Err(auth::AuthError::Network(_)) => {
+                    self.set_status(|s| s.error = Some("İnternet bağlantısı yok. Bağlantı gelince yeniden denenecek.".into()));
+                    tokio::time::sleep(retry_backoff(attempt)).await;
+                    attempt += 1;
+                }
+                Err(_) => {
+                    auth::clear();
+                    self.set_status(|s| s.error = Some(SESSION_LOST.into()));
+                    return;
+                }
             }
-            Err(auth::AuthError::Network(_)) => {
-                self.set_status(|s| s.error = Some("İnternet bağlantısı yok. Bağlantı gelince yeniden denenecek.".into()));
-                // Bağlantı gelene kadar 30 sn'de bir dene.
-                let me = self.clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        tokio::time::sleep(Duration::from_secs(30)).await;
-                        if let Ok(s) = auth::refresh(&rt).await {
-                            let _ = auth::store_refresh_token(&s.refresh_token);
-                            me.start_signed_in(s).await;
-                            break;
-                        }
-                    }
-                });
-            }
-            Err(_) => auth::clear(),
         }
     }
 
-    /// Pencereden "Steam ile giriş yap".
+    /// Pencereden "Steam ile giriş yap". Giriş bitince döner; aktarım arka planda sürer.
     pub async fn login(self: Arc<Self>) -> Result<(), String> {
-        let app = self.app.clone();
-        let session = tauri::async_runtime::spawn_blocking(move || {
+        let session = tauri::async_runtime::spawn_blocking(|| {
             auth::login_via_browser(|url| {
                 let _ = tauri_plugin_opener::open_url(url, None::<&str>);
-                let _ = &app;
             })
         })
         .await
@@ -164,7 +182,7 @@ impl Engine {
             _ => "Giriş tamamlanamadı. Yeniden dene.".into(),
         })?;
         auth::store_refresh_token(&session.refresh_token).map_err(|_| "Oturum kaydedilemedi.".to_string())?;
-        self.start_signed_in(session).await;
+        tauri::async_runtime::spawn(async move { self.start_signed_in(session).await });
         Ok(())
     }
 
@@ -176,6 +194,7 @@ impl Engine {
             }
             *started = true;
         }
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let api = Arc::new(Api::new(SUPABASE_URL, session));
         *self.api.write().await = Some(api.clone());
         self.set_status(|s| {
@@ -183,49 +202,102 @@ impl Engine {
             s.error = None;
         });
 
-        let setup_done = self.local.lock().expect("yerel").setup_done;
-        if !setup_done {
-            if !self.first_run(&api).await {
-                // Gizlilik ayarı kapalı: kullanıcı düzeltince "Tekrar dene" ile `retry_setup` çağrılır.
-                *self.started.lock().expect("başlangıç") = false;
-                return;
+        // Hesabın SteamID'si bir kez öğrenilip saklanır: sonraki açılışlarda izleyici internetsiz başlar.
+        let cached = self.local.lock().expect("yerel").steam_id;
+        let steam_id = match cached {
+            Some(id) => Some(id),
+            None => {
+                let id = api.own_steam_id().await.ok();
+                if id.is_some() {
+                    self.local.lock().expect("yerel").steam_id = id;
+                    self.save_local();
+                }
+                id
             }
-        } else {
-            self.full_sync(&api, true).await;
+        };
+        if let Some(id) = steam_id {
+            self.start_watcher(id);
         }
 
-        self.start_watcher(&api).await;
-        self.spawn_presence(api.clone());
-        self.spawn_periodic(api.clone());
-        let mut store = self.pending.lock().await;
-        flush_pending(api.as_ref(), &mut store).await;
+        let setup_done = self.local.lock().expect("yerel").setup_done;
+        if setup_done {
+            self.full_sync(&api, true).await;
+        } else {
+            let mut attempt = 0;
+            loop {
+                if !self.alive(generation) {
+                    return;
+                }
+                match self.first_run(&api, steam_id).await {
+                    FirstRun::Done => break,
+                    FirstRun::Private => {
+                        *self.started.lock().expect("başlangıç") = false;
+                        return;
+                    }
+                    FirstRun::Failed => {
+                        tokio::time::sleep(retry_backoff(attempt)).await;
+                        attempt += 1;
+                    }
+                }
+            }
+        }
+
+        self.spawn_presence(api.clone(), generation);
+        self.spawn_periodic(api.clone(), generation);
+        self.flush(&api).await;
     }
 
-    /// İlk kurulum: kütüphane + yerel (aile paylaşımı) oyunlar + tüm başarımlar. Gizlilik kapalıysa false.
-    async fn first_run(&self, api: &Arc<Api>) -> bool {
+    /// Oturum yenilenemiyor (token iptal/süresi dolmuş): yeniden giriş istenir, açılışlar bekleyende kalır.
+    async fn session_lost(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *self.api.write().await = None;
+        *self.started.lock().expect("başlangıç") = false;
+        auth::clear();
+        self.set_status(|s| {
+            s.signed_in = false;
+            s.error = Some(SESSION_LOST.into());
+        });
+    }
+
+    async fn flush(&self, api: &Api) {
+        let mut store = self.pending.lock().await;
+        if store.all().is_empty() {
+            return;
+        }
+        let res = flush_pending(api, &mut store).await;
+        drop(store);
+        if res == Err(ApiError::Unauthorized) {
+            self.session_lost().await;
+        }
+    }
+
+    /// İlk kurulum: kütüphane + yerel (aile paylaşımı) oyunlar + tüm başarımlar.
+    async fn first_run(&self, api: &Arc<Api>, steam_id: Option<u64>) -> FirstRun {
         match api.sync_library().await {
             Err(ApiError::GameDetailsPrivate) => {
                 self.set_status(|s| s.privacy_ok = Some(false));
-                return false;
+                return FirstRun::Private;
             }
             Err(_) => {
-                self.set_status(|s| s.error = Some("Steam kütüphanen okunamadı. Biraz sonra yeniden dene.".into()));
-                return false;
+                self.set_status(|s| s.error = Some("Steam kütüphanen okunamadı. Birazdan kendiliğinden yeniden denenecek.".into()));
+                return FirstRun::Failed;
             }
             Ok(pending) => self.set_status(|s| {
                 s.privacy_ok = Some(true);
                 s.importing = Some(pending);
+                s.error = None;
             }),
         }
         let dir = self.stats_dir.lock().expect("klasör").clone();
-        if let (Some(dir), Ok(steam_id)) = (dir, api.own_steam_id().await) {
+        if let (Some(dir), Some(steam_id)) = (dir, steam_id) {
             let ids = watcher::local_app_ids(&dir, account_id(steam_id));
             for chunk in ids.chunks(REGISTER_CHUNK) {
                 let _ = api.register_local_games(chunk).await;
             }
         }
         self.drain_sync(api).await;
-        if let Ok(t) = api.profile_totals().await {
+        let Ok(t) = api.profile_totals().await else { return FirstRun::Failed };
+        {
             let mut l = self.local.lock().expect("yerel");
             l.setup_done = true;
             l.last_achievement_count = t.achievement_count;
@@ -236,7 +308,7 @@ impl Engine {
             s.importing = None;
             s.last_sync = Some(chrono::Utc::now().timestamp());
         });
-        true
+        FirstRun::Done
     }
 
     /// `sync-games`'i kalan kalmayana kadar çağırır; Steam yavaşla derse 60 sn bekler.
@@ -285,30 +357,35 @@ impl Engine {
         self.set_status(|s| s.last_sync = Some(chrono::Utc::now().timestamp()));
     }
 
-    async fn start_watcher(self: &Arc<Self>, api: &Arc<Api>) {
+    /// Steam istatistik klasörünü izlemeye başlar (zaten başladıysa bir şey yapmaz). Ağ gerektirmez.
+    fn start_watcher(self: &Arc<Self>, steam_id: u64) {
+        let mut watch = self.watch.lock().expect("izleyici");
+        if watch.is_some() {
+            return;
+        }
         let Some(dir) = self.stats_dir.lock().expect("klasör").clone() else { return };
-        let Ok(steam_id) = api.own_steam_id().await else { return };
         let baseline_path = self.data_dir.join("baseline.json");
         let detector = std::fs::read_to_string(&baseline_path)
             .ok()
             .and_then(|s| Detector::from_json(&s).ok())
             .unwrap_or_default();
-        let (tx, rx) = std::sync::mpsc::channel::<Unlock>();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<Unlock>>();
         let cfg = WatchConfig { stats_dir: dir, account_id: account_id(steam_id), baseline_path, now: watcher::unix_now };
         match watcher::start(cfg, Arc::new(Mutex::new(detector)), tx) {
-            Ok(h) => *self.watch.lock().expect("izleyici") = Some(h),
+            Ok(h) => *watch = Some(h),
             Err(e) => {
+                drop(watch);
                 self.set_status(|s| s.error = Some(format!("Steam klasörü izlenemiyor: {e}")));
                 return;
             }
         }
-        // std kanalından gelen açılışları async işleyiciye aktar.
+        // std kanalından gelen paketleri sırayla async işleyiciye aktar.
         let me = self.clone();
         let handle = tauri::async_runtime::handle();
         std::thread::spawn(move || {
-            while let Ok(u) = rx.recv() {
+            while let Ok(batch) = rx.recv() {
                 let me = me.clone();
-                handle.spawn(async move { me.on_unlock(u).await });
+                handle.block_on(async move { me.on_batch(batch).await });
             }
         });
     }
@@ -327,75 +404,123 @@ impl Engine {
         Some(g)
     }
 
-    async fn on_unlock(self: Arc<Self>, u: Unlock) {
+    /// Bir dosya yazımında açılan başarımlar: oyun başına tek bilgi isteği, sıralı bildirimler, tek kayıt isteği.
+    async fn on_batch(self: Arc<Self>, batch: Vec<Unlock>) {
         let api = self.api().await;
-        if u.celebrate {
-            self.caught_live.fetch_add(1, Ordering::Relaxed);
-            let info = match &api {
-                Some(a) => self.game_info(a, u.app_id).await,
-                None => None,
-            };
-            let local_names = self.stats_dir.lock().expect("klasör").clone().map(|d| watcher::schema_names(&d, u.app_id)).unwrap_or_default();
-            let ach = info.as_ref().and_then(|g| g.achs.get(&u.api_name));
-            let game_name = info.as_ref().map(|g| g.name.as_str()).unwrap_or("");
-            let toast = unlock_toast(u.app_id, &u.api_name, local_names.get(&u.api_name).map(String::as_str), ach, game_name);
-            // Tahmini seviye atlama: aynı kutucuğa "Seviye N" satırı.
-            let predicted_points = ach.map(|a| points_for(a.global_percent) as u64).unwrap_or(0);
-            let (old_level, new_level) = {
-                let mut l = self.local.lock().expect("yerel");
-                let old = level_for(l.last_total_points).level;
-                l.last_total_points += predicted_points;
-                (old, level_for(l.last_total_points).level)
-            };
-            let ctl = self.toasts();
-            ctl.push(toast);
-            if new_level > old_level {
-                ctl.attach_level_up(new_level);
+        {
+            let mut p = self.pending.lock().await;
+            for u in &batch {
+                p.add(u.app_id, &u.api_name);
             }
         }
-        self.pending.lock().await.add(u.app_id, &u.api_name);
-        if let Some(api) = api {
-            self.record_with_retries(api, u).await;
+        let mut apps: Vec<u32> = Vec::new();
+        for u in &batch {
+            if !apps.contains(&u.app_id) {
+                apps.push(u.app_id);
+            }
+        }
+        for &app in &apps {
+            let live: Vec<&Unlock> = batch.iter().filter(|u| u.app_id == app && u.celebrate).collect();
+            if live.is_empty() {
+                continue;
+            }
+            self.caught_live.fetch_add(live.len() as u64, Ordering::Relaxed);
+            let info = match &api {
+                Some(a) => tokio::time::timeout(GAME_INFO_TIMEOUT, self.game_info(a, app)).await.ok().flatten(),
+                None => None,
+            };
+            let local_names = self.stats_dir.lock().expect("klasör").clone().map(|d| watcher::schema_names(&d, app)).unwrap_or_default();
+            let game_name = info.as_ref().map(|g| g.name.as_str()).unwrap_or("");
+            let ctl = self.toasts();
+            for u in live {
+                let ach = info.as_ref().and_then(|g| g.achs.get(&u.api_name));
+                let toast = unlock_toast(app, &u.api_name, local_names.get(&u.api_name).map(String::as_str), ach, game_name);
+                // Tahmini seviye atlama: aynı kutucuğa "Seviye N" satırı.
+                let predicted_points = ach.map(|a| points_for(a.global_percent) as u64).unwrap_or(0);
+                let (old_level, new_level) = {
+                    let mut l = self.local.lock().expect("yerel");
+                    let old = level_for(l.last_total_points).level;
+                    l.last_total_points += predicted_points;
+                    (old, level_for(l.last_total_points).level)
+                };
+                ctl.push(toast);
+                if new_level > old_level {
+                    ctl.attach_level_up(new_level);
+                }
+            }
+        }
+        let Some(api) = api else { return };
+        for app in apps {
+            let names: Vec<String> = batch.iter().filter(|u| u.app_id == app).map(|u| u.api_name.clone()).collect();
+            let celebrate = batch.iter().any(|u| u.app_id == app && u.celebrate);
+            let me = self.clone();
+            let api = api.clone();
+            tauri::async_runtime::spawn(async move { me.record_with_retries(api, app, names, celebrate).await });
         }
     }
 
-    async fn record_with_retries(&self, api: Arc<Api>, u: Unlock) {
+    async fn record_with_retries(&self, api: Arc<Api>, app_id: u32, mut names: Vec<String>, celebrate: bool) {
         for delay in retry_delays() {
             tokio::time::sleep(Duration::from_secs(delay)).await;
-            match api.record_unlock(u.app_id, std::slice::from_ref(&u.api_name)).await {
-                Ok(r) if r.recorded.iter().any(|x| x.api_name == u.api_name) => {
-                    self.pending.lock().await.remove(u.app_id, &u.api_name);
+            match api.record_unlock(app_id, &names).await {
+                Ok(r) => {
+                    {
+                        let mut p = self.pending.lock().await;
+                        for x in &r.recorded {
+                            p.remove(app_id, &x.api_name);
+                        }
+                    }
+                    names.retain(|n| !r.recorded.iter().any(|x| &x.api_name == n));
                     {
                         let mut l = self.local.lock().expect("yerel");
                         l.last_achievement_count = r.totals.achievement_count;
                         l.last_total_points = r.totals.total_points;
                     }
                     self.save_local();
-                    if r.is_platinum && u.celebrate {
-                        self.platinum_toast(&api, u.app_id, r.platinum_points).await;
+                    if r.became_platinum && celebrate {
+                        self.platinum_toast(&api, app_id, r.platinum_points).await;
+                    }
+                    if names.is_empty() {
+                        return;
+                    }
+                    // Kalanları Steam henüz göstermiyor: bir sonraki denemede.
+                }
+                Err(ApiError::NotVerified) => {
+                    let mut p = self.pending.lock().await;
+                    for n in &names {
+                        p.remove(app_id, n);
                     }
                     return;
                 }
-                Ok(_) => {} // Steam henüz göstermiyor: bir sonraki denemede.
-                Err(ApiError::NotVerified) => {
-                    self.pending.lock().await.remove(u.app_id, &u.api_name);
+                Err(ApiError::Unauthorized) => {
+                    self.session_lost().await;
                     return;
                 }
                 Err(_) => {}
             }
         }
-        // Kayıt edilemedi: `pending.json`'da kalır, bir sonraki tam senkron/açılışta gönderilir.
+        // Kayıt edilemedi: `pending.json`'da kalır; birkaç dakikada bir yeniden gönderilir.
+    }
+
+    /// Platin bildirimi oyun başına bir kez (bellekte kilitli kontrol + diskte kalıcı liste).
+    fn claim_platinum(&self, app_id: u32) -> bool {
+        let path = self.data_dir.join("platinum_shown.json");
+        let mut guard = self.platinum_seen.lock().expect("platin");
+        let seen = guard.get_or_insert_with(|| {
+            std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        });
+        if !seen.insert(app_id) {
+            return false;
+        }
+        let _ = std::fs::write(&path, serde_json::to_string(seen).unwrap_or_default());
+        true
     }
 
     async fn platinum_toast(&self, api: &Api, app_id: u32, points: Option<u32>) {
-        let shown = self.data_dir.join("platinum_shown.json");
-        let mut seen: Vec<u32> = std::fs::read_to_string(&shown).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        if seen.contains(&app_id) {
+        if !self.claim_platinum(app_id) {
             return;
         }
-        seen.push(app_id);
-        let _ = std::fs::write(&shown, serde_json::to_string(&seen).unwrap_or_default());
-        let info = self.game_info(api, app_id).await;
+        let info = tokio::time::timeout(GAME_INFO_TIMEOUT, self.game_info(api, app_id)).await.ok().flatten();
         let total = info.as_ref().map(|g| g.achs.len()).unwrap_or(0);
         let name = info.as_ref().map(|g| g.name.clone()).unwrap_or_default();
         let min_p = info.as_ref().and_then(|g| g.achs.values().filter_map(|a| a.global_percent).reduce(f64::min));
@@ -404,7 +529,7 @@ impl Engine {
             app_id,
             tier: Some(ToastTier::Platinum),
             title: if name.is_empty() { "Platin".into() } else { name.clone() },
-            description: format!("{total}/{total} başarımın hepsini açtın."),
+            description: if total > 0 { format!("{total}/{total} başarımın hepsini açtın.") } else { "Tüm başarımları açtın.".into() },
             icon_url: None,
             game_name: name,
             percent: min_p,
@@ -414,26 +539,31 @@ impl Engine {
         });
     }
 
-    fn spawn_presence(self: &Arc<Self>, api: Arc<Api>) {
+    fn spawn_presence(self: &Arc<Self>, api: Arc<Api>, generation: u64) {
         let me = self.clone();
         tauri::async_runtime::spawn(async move {
             let mut tracker = PresenceTracker::new();
-            loop {
+            while me.alive(generation) {
                 let running = running_app_id();
                 for action in tracker.on_tick(running) {
                     match action {
                         PresenceAction::CloseSession(id) => {
                             let _ = api.close_session(id).await;
+                            *me.open_session.lock().expect("oturum") = None;
                         }
                         PresenceAction::OpenSession(app) => {
                             if let Ok(id) = api.open_session(&format!("steam:{app}")).await {
                                 tracker.session_opened(id);
+                                *me.open_session.lock().expect("oturum") = Some(id);
                             }
                         }
                         PresenceAction::SetNowPlaying(app) => {
                             let gid = app.map(|a| format!("steam:{a}"));
                             let _ = api.set_now_playing(gid.as_deref()).await;
                             me.set_status(|s| s.now_playing = app);
+                        }
+                        PresenceAction::Heartbeat => {
+                            let _ = api.heartbeat().await;
                         }
                         PresenceAction::RegisterGame(app) => {
                             // Oyun başladı: kütüphanede yoksa (yeni alım ya da aile paylaşımı) ekle ve şemasını getir,
@@ -453,25 +583,54 @@ impl Engine {
         });
     }
 
-    fn spawn_periodic(self: &Arc<Self>, api: Arc<Api>) {
+    fn spawn_periodic(self: &Arc<Self>, api: Arc<Api>, generation: u64) {
         let me = self.clone();
+        let flush_api = api.clone();
         tauri::async_runtime::spawn(async move {
             loop {
                 tokio::time::sleep(FULL_SYNC_EVERY).await;
+                if !me.alive(generation) {
+                    return;
+                }
                 me.full_sync(&api, false).await;
-                let mut store = me.pending.lock().await;
-                flush_pending(api.as_ref(), &mut store).await;
+            }
+        });
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(PENDING_FLUSH_EVERY).await;
+                if !me.alive(generation) {
+                    return;
+                }
+                me.flush(&flush_api).await;
             }
         });
     }
 
-    /// Gizlilik ayarı düzeltildikten sonra "Tekrar dene".
+    /// Uygulama kapanırken: açık oyun oturumunu kapat, "şu an oyunda" bilgisini temizle.
+    pub async fn shutdown(&self) {
+        let Some(api) = self.api().await else { return };
+        let session = self.open_session.lock().expect("oturum").take();
+        if let Some(id) = session {
+            let _ = api.close_session(id).await;
+        }
+        if session.is_some() || self.status().now_playing.is_some() {
+            let _ = api.set_now_playing(None).await;
+        }
+    }
+
+    /// "Tekrar dene": gizlilik ayarı düzeltildikten ya da bir hatadan sonra.
     pub async fn retry_setup(self: Arc<Self>) {
-        if let Some(rt) = auth::load_refresh_token() {
-            if let Ok(s) = auth::refresh(&rt).await {
+        let Some(rt) = auth::load_refresh_token() else { return };
+        match auth::refresh(&rt).await {
+            Ok(s) => {
                 let _ = auth::store_refresh_token(&s.refresh_token);
-                self.start_signed_in(s).await;
+                tauri::async_runtime::spawn(async move { self.start_signed_in(s).await });
             }
+            Err(auth::AuthError::Network(_)) => {
+                self.set_status(|s| s.error = Some("İnternet bağlantısı yok. Bağlantı gelince yeniden dene.".into()));
+            }
+            Err(_) => self.session_lost().await,
         }
     }
 }

@@ -7,7 +7,25 @@ use crate::scoring::{points_for, tier_for};
 use crate::toast_queue::{ToastKind, ToastPayload};
 use crate::util::fix_icon_url;
 use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
 use std::future::Future;
+use std::time::Duration;
+
+/// Diskte tutulan küçük durum (`state.json`). Eski dosyalarda olmayan alanlar varsayılanla yüklenir.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LocalState {
+    pub setup_done: bool,
+    pub last_achievement_count: u64,
+    pub last_total_points: u64,
+    /// Bağlı hesabın SteamID64'ü: internet yokken de izleyici hemen başlasın diye saklanır.
+    pub steam_id: Option<u64>,
+}
+
+/// İlk kurulum gibi işlerin yeniden deneme aralığı: 30 sn'den başlayıp ikiye katlanır, en fazla 5 dk.
+pub fn retry_backoff(attempt: u32) -> Duration {
+    Duration::from_secs((30u64 << attempt.min(10)).min(300))
+}
 
 /// Sunucu kaydı için motorun ihtiyaç duyduğu tek işlem (testte sahtesi kullanılır).
 pub trait ApiPort: Send + Sync {
@@ -28,7 +46,9 @@ pub fn offline_summary(before: u64, after: u64, caught_live: u64) -> Option<u32>
 
 /// Bekleyen kayıtları gönderir. Kaydedilen ve Steam'in doğrulamadığı (`NotVerified`) adlar listeden çıkar;
 /// bağlantı yoksa/geçici hatada kalır. Döner: kaydedilen sayısı.
-pub async fn flush_pending(api: &impl ApiPort, store: &mut PendingStore) -> usize {
+/// Bekleyen açılışları oyun başına tek istekle gönderir. Oturum geçersizse (`Unauthorized`) durur ve bunu bildirir;
+/// bekleyenler silinmez.
+pub async fn flush_pending(api: &impl ApiPort, store: &mut PendingStore) -> Result<usize, ApiError> {
     let mut by_app: BTreeMap<u32, Vec<String>> = BTreeMap::new();
     for p in store.all() {
         by_app.entry(p.app_id).or_default().push(p.api_name);
@@ -47,10 +67,11 @@ pub async fn flush_pending(api: &impl ApiPort, store: &mut PendingStore) -> usiz
                     store.remove(app, n);
                 }
             }
+            Err(ApiError::Unauthorized) => return Err(ApiError::Unauthorized),
             Err(_) => {}
         }
     }
-    recorded
+    Ok(recorded)
 }
 
 /// Bildirim içeriği. Sunucudaki başarım bilgisi yoksa (`info = None`) yerel şemadaki adla, nötr çerçeveyle.
@@ -83,6 +104,7 @@ mod tests {
         offline: Mutex<bool>,
         calls: Mutex<Vec<(u32, Vec<String>)>>,
         not_verified: u32,
+        unauthorized: Mutex<bool>,
     }
 
     impl ApiPort for FakeApi {
@@ -90,10 +112,14 @@ mod tests {
             self.calls.lock().unwrap().push((app_id, names.to_vec()));
             let offline = *self.offline.lock().unwrap();
             let nv = app_id == self.not_verified;
+            let unauth = *self.unauthorized.lock().unwrap();
             let names = names.to_vec();
             async move {
                 if offline {
                     return Err(ApiError::Offline);
+                }
+                if unauth {
+                    return Err(ApiError::Unauthorized);
                 }
                 if nv {
                     return Err(ApiError::NotVerified);
@@ -111,6 +137,33 @@ mod tests {
     }
 
     #[test]
+    fn retry_backoff_grows_and_caps_at_five_minutes() {
+        let secs: Vec<u64> = (0..6).map(|n| retry_backoff(n).as_secs()).collect();
+        assert_eq!(secs, vec![30, 60, 120, 240, 300, 300]);
+    }
+
+    #[test]
+    fn old_state_files_without_steam_id_still_load() {
+        let s: LocalState = serde_json::from_str(r#"{"setup_done":true,"last_achievement_count":5,"last_total_points":9}"#).unwrap();
+        assert!(s.setup_done);
+        assert_eq!(s.steam_id, None);
+        let back: LocalState = serde_json::from_str(&serde_json::to_string(&LocalState { steam_id: Some(7), ..s }).unwrap()).unwrap();
+        assert_eq!(back.steam_id, Some(7));
+    }
+
+    #[tokio::test]
+    async fn flush_reports_an_expired_session_and_keeps_the_unlocks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = PendingStore::open(tmp.path().join("p.json"));
+        store.add(10, "A");
+        store.add(20, "B");
+        let api = FakeApi { offline: Mutex::new(false), calls: Mutex::new(vec![]), not_verified: 0, unauthorized: Mutex::new(true) };
+        assert_eq!(flush_pending(&api, &mut store).await, Err(ApiError::Unauthorized));
+        assert_eq!(store.all().len(), 2);
+        assert_eq!(api.calls.lock().unwrap().len(), 1, "oturum geçersizse diğer oyunlar denenmez");
+    }
+
+    #[test]
     fn offline_summary_counts_only_uncaught_unlocks() {
         assert_eq!(offline_summary(100, 105, 2), Some(3));
         assert_eq!(offline_summary(100, 102, 2), None);
@@ -124,11 +177,11 @@ mod tests {
         store.add(10, "A");
         store.add(10, "B");
         store.add(20, "C");
-        let api = FakeApi { offline: Mutex::new(true), calls: Mutex::new(vec![]), not_verified: 0 };
-        assert_eq!(flush_pending(&api, &mut store).await, 0);
+        let api = FakeApi { offline: Mutex::new(true), calls: Mutex::new(vec![]), not_verified: 0, unauthorized: Mutex::new(false) };
+        assert_eq!(flush_pending(&api, &mut store).await, Ok(0));
         assert_eq!(store.all().len(), 3, "çevrimdışıyken hiçbiri silinmez");
         *api.offline.lock().unwrap() = false;
-        assert_eq!(flush_pending(&api, &mut store).await, 3);
+        assert_eq!(flush_pending(&api, &mut store).await, Ok(3));
         assert!(store.all().is_empty());
         let calls = api.calls.lock().unwrap();
         assert!(calls.iter().any(|(a, n)| *a == 10 && n.len() == 2), "aynı oyunun adları tek istekte gider");
@@ -139,8 +192,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mut store = PendingStore::open(tmp.path().join("p.json"));
         store.add(30, "A");
-        let api = FakeApi { offline: Mutex::new(false), calls: Mutex::new(vec![]), not_verified: 30 };
-        assert_eq!(flush_pending(&api, &mut store).await, 0);
+        let api = FakeApi { offline: Mutex::new(false), calls: Mutex::new(vec![]), not_verified: 30, unauthorized: Mutex::new(false) };
+        assert_eq!(flush_pending(&api, &mut store).await, Ok(0));
         assert!(store.all().is_empty());
     }
 
