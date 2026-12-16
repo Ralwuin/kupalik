@@ -70,3 +70,5 @@
   .spinner, .skel { animation: none; }
   * { transition: none !important; }
 }
+/* Görsel yüklenirken boş kalmasın. */
+img.cover-portrait, img.cover-header, img.cover-hero { background: var(--s2); }
