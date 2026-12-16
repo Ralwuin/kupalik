@@ -41,6 +41,24 @@ pub fn read_current(stats_dir: &Path, path: &Path, app_id: u32) -> Option<Vec<(S
     Some(unlocked(&user, &schema_bits(&schema, app_id)))
 }
 
+/// Yerel şemadaki başarım adları (api adı → görünen ad); sunucu bilgisi yokken bildirim için.
+pub fn schema_names(stats_dir: &Path, app_id: u32) -> std::collections::HashMap<String, String> {
+    std::fs::read(stats_dir.join(format!("UserGameStatsSchema_{app_id}.bin")))
+        .ok()
+        .and_then(|b| parse(&b).ok())
+        .map(|s| schema_bits(&s, app_id).into_values().map(|a| (a.api_name, a.display_name)).collect())
+        .unwrap_or_default()
+}
+
+/// Bu hesabın yerelde istatistik dosyası olan tüm oyunları (aile paylaşımı dahil).
+pub fn local_app_ids(stats_dir: &Path, account_id: u32) -> Vec<u32> {
+    let mut ids: Vec<u32> = std::fs::read_dir(stats_dir)
+        .map(|it| it.flatten().filter_map(|e| app_id_of(&e.path(), account_id)).collect())
+        .unwrap_or_default();
+    ids.sort_unstable();
+    ids
+}
+
 fn save_baseline(path: &Path, detector: &Detector) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -217,6 +235,23 @@ mod tests {
         let got = drain(&rx, Duration::from_millis(1200));
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].api_name, "A");
+    }
+
+    #[test]
+    fn local_app_ids_lists_only_this_account() {
+        let (tmp, ..) = setup();
+        std::fs::write(tmp.path().join(format!("UserGameStats_{ACCT}_20.bin")), b"x").unwrap();
+        std::fs::write(tmp.path().join(format!("UserGameStats_{ACCT}_10.bin")), b"x").unwrap();
+        std::fs::write(tmp.path().join("UserGameStats_5_30.bin"), b"x").unwrap();
+        assert_eq!(local_app_ids(tmp.path(), ACCT), vec![10, 20]);
+    }
+
+    #[test]
+    fn schema_names_reads_display_names() {
+        let (tmp, ..) = setup();
+        write_schema(tmp.path(), 10);
+        assert_eq!(schema_names(tmp.path(), 10).get("A").map(String::as_str), Some("A"));
+        assert!(schema_names(tmp.path(), 99).is_empty());
     }
 
     #[test]
