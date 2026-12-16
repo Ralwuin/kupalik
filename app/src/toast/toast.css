@@ -65,3 +65,5 @@
   .toast, .toast.leaving, .toast::before, .toast .ic::after, .t-platinum { animation: none !important; }
   .toast::after { animation: none; width: 0; }
 }
+.toast .ic .tic.ph { position: absolute; inset: 0; display: grid; place-items: center; }
+.toast .ic .tic.ph i { width: 16px; height: 16px; transform: rotate(45deg); border-radius: 2px; background: var(--c); }

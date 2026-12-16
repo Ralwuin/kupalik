@@ -63,3 +63,8 @@
 .pick .pp { grid-area: p; font-size: 12px; color: var(--t2); }
 .pick .pc { grid-area: c; font-size: 12px; color: var(--pl); text-align: right; }
 .pick-empty { padding: 20px 8px; text-align: center; }
+.pick-crumb { display: flex; align-items: center; gap: 10px; margin: -4px 0 10px; font-size: 13px; }
+.pick-sec { font: 600 11.5px var(--sans); color: var(--t3); text-transform: uppercase; letter-spacing: .06em; padding: 10px 8px 4px; }
+.pick.game { grid-template-columns: 82px minmax(0, 1fr) auto 24px; }
+.pick .pic.wide { width: 82px; height: 38px; border-radius: 5px; object-fit: cover; font-size: 10px; }
+.pick.game .pc { color: var(--t3); font-size: 16px; }
