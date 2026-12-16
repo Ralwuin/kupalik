@@ -1,0 +1,65 @@
+import { useMemo, useState } from "react";
+import type { MonthCount } from "../api";
+import { fmtInt, monthsTr } from "../format";
+import { buildYears, chartScale, sinceYear, firstYear } from "./timeline";
+
+/** "Başarım geçmişin": kapalı gelir; Göster ile yıl seçmeli aylık başarım sayısı grafiği açılır. */
+export function History(props: { rows: MonthCount[] | null; error: string | null; total: number; onRetry: () => void }) {
+  const [open, setOpen] = useState(false);
+  const now = new Date();
+  const years = useMemo(() => buildYears(props.rows ?? [], now), [props.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [sel, setSel] = useState(now.getFullYear());
+  const year = years.find((y) => y.year === sel) ?? years[0];
+  const first = props.rows ? firstYear(props.rows) : null;
+  const scale = chartScale(year.months);
+  const isThisYear = year.year === now.getFullYear();
+
+  return (
+    <div className="box hist">
+      <button className="hb" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span>
+          <b>Başarım geçmişin</b>
+          <span className="t3"> · {first ? `${sinceYear(first)} beri ` : ""}{fmtInt(props.total)} başarım</span>
+        </span>
+        <span className="yb">{open ? "Gizle ▴" : "Göster ▾"}</span>
+      </button>
+      {open && (
+        <div className="yp">
+          {props.error ? (
+            <div className="hist-err">
+              <span>{props.error}</span>
+              <button className="btn" onClick={props.onRetry}>Yeniden dene</button>
+            </div>
+          ) : !props.rows ? (
+            <div className="chart skel" />
+          ) : (
+            <>
+              <div className="chips" role="group" aria-label="Yıl">
+                {years.map((y) => (
+                  <button key={y.year} className={y.year === year.year ? "on" : ""} aria-pressed={y.year === year.year} onClick={() => setSel(y.year)}>
+                    {y.year}<b>{fmtInt(y.total)}</b>
+                  </button>
+                ))}
+              </div>
+              <div className="chart">
+                {year.months.map((n, i) => {
+                  const big = scale.outliers[i];
+                  const h = n ? Math.max(3, (Math.min(n, scale.cap) / scale.cap) * 100) : 0;
+                  const cur = isThisYear && i === now.getMonth();
+                  return (
+                    <div key={i} className={`col ${big ? "big" : ""} ${cur ? "cur" : ""}`} title={`${monthsTr[i]} ${year.year}: ${fmtInt(n)} başarım${year.platinumMonths[i] ? " · platin" : ""}`}>
+                      <span className="top">{n ? `${big ? "↑ " : ""}${fmtInt(n)}` : ""}</span>
+                      {year.platinumMonths[i] && <span className="pm" aria-label="platin" />}
+                      <i style={{ height: `${h}%` }} />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mon">{monthsTr.map((m) => <span key={m}>{m}</span>)}</div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
