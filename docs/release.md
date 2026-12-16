@@ -36,7 +36,9 @@ uygulamadaki genel anahtarla doğrulanırsa ve o an oyun açık değilse kurar.
      }
    }
    ```
-6. Yayınla: `gh release create v<sürüm> Kupalik_<sürüm>_x64-setup.exe Kupalik_<sürüm>_x64-setup.exe.sig latest.json --title "Kupalık <sürüm>" --notes "..."`
+6. Yayınla: `gh release create v<sürüm> Kupalik_<sürüm>_x64-setup.exe Kupalik_<sürüm>_x64-setup.exe.sig latest.json --target <dal adı ya da tam commit kimliği> --title "Kupalık <sürüm>" --notes-file notlar.md`
+   - `--target` kısa commit kimliği kabul etmez.
+   - İndirme adreslerini yayından **önce** denemeyin: GitHub "bulunamadı" yanıtını birkaç dakika önbellekte tutar.
 
 ## Kurulum notu (kullanıcılar için)
 
