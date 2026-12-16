@@ -31,7 +31,14 @@ export interface UserGamePatch {
   isPlatinum?: boolean;
   platinumAt?: Date;
   platinumPoints?: number;
+  lastSyncedAt?: Date;
 }
+
+export type GameSource = 'owned' | 'shared';
+
+export interface UserGameInfo { isPlatinum: boolean; platinumPoints: number | null; source: GameSource; lastSyncedAt: Date | null }
+
+export interface ProfileTotals { totalPoints: number; achievementCount: number; platinumCount: number }
 
 export interface Repo {
   /** Yeni oyun ya da last_played değişmişse sync_state = 'pending'. */
@@ -48,6 +55,16 @@ export interface Repo {
   insertUnlocks(userId: string, gameId: string, rows: UnlockRow[]): Promise<void>;
   updateUserGame(userId: string, gameId: string, patch: UserGamePatch): Promise<void>;
   refreshProfileStats(userId: string): Promise<void>;
+  getUserGame(userId: string, gameId: string): Promise<UserGameInfo | null>;
+  /** Oyunu (yoksa games'e de) kullanıcıya ekler; sync_state='pending'. */
+  addUserGame(userId: string, game: { appId: number; name: string }, source: GameSource): Promise<void>;
+  getUnlocks(userId: string, gameId: string, apiNames: string[]): Promise<UnlockRow[]>;
+  getProfileTotals(userId: string): Promise<ProfileTotals>;
+  /** Steam bu oyunu kullanıcı için `since`'ten beri doğrulamadıysa true (tekrar sorma). */
+  isUnverified(userId: string, gameId: string, since: Date): Promise<boolean>;
+  markUnverified(userId: string, gameId: string, at: Date): Promise<void>;
+  /** Kullanıcı başına istek sınırı: pencerede `limit`'i aşmadıysa true. */
+  takeRateToken(userId: string, bucket: string, limit: number, windowSecs: number): Promise<boolean>;
 }
 
 export const gameIdFor = (appId: number): string => `steam:${appId}`;

@@ -1,0 +1,29 @@
+@import "@fontsource/fraunces/500.css";
+@import "@fontsource/fraunces/600.css";
+@import "@fontsource/geist/400.css";
+@import "@fontsource/geist/500.css";
+@import "@fontsource/geist/600.css";
+
+:root {
+  color-scheme: dark;
+  --bg: #0b0d10;
+  --s1: #12151a;
+  --s2: #181c22;
+  --ln: #232831;
+  --ln2: #2c323c;
+  --tx: #eceef1;
+  --t2: #a3aab5;
+  --t3: #6b7380;
+  --ac: #ff6b4a;
+  --br: #c98552;
+  --si: #c4ccd6;
+  --go: #e9b949;
+  --pl: #a9dcff;
+  --serif: Fraunces, Georgia, serif;
+  --sans: Geist, system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html, body, #root { margin: 0; height: 100%; }
+body { font: 14px/1.45 var(--sans); color: var(--tx); background: var(--bg); -webkit-font-smoothing: antialiased; }
+body.toast-body { background: transparent; overflow: hidden; }

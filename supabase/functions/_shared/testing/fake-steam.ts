@@ -10,6 +10,7 @@ export interface FakeSteamData {
   player: Record<number, Record<string, Date>>; // appId → açılan api adı → zaman
   /** `${method}:${appId}` → bir kez fırlatılacak hata */
   failOnce: Record<string, SteamErrorCode | 'BUG'>;
+  names: Record<number, string>;
 }
 
 export class FakeSteam implements SteamApi {
@@ -17,7 +18,7 @@ export class FakeSteam implements SteamApi {
   data: FakeSteamData;
 
   constructor(data: Partial<FakeSteamData>) {
-    this.data = { owned: [], schemas: {}, percents: {}, player: {}, failOnce: {}, ...data };
+    this.data = { owned: [], schemas: {}, percents: {}, player: {}, failOnce: {}, names: {}, ...data };
   }
 
   private hit(method: string, appId?: number) {
@@ -60,6 +61,11 @@ export class FakeSteam implements SteamApi {
       throw new SteamApiError('NO_STATS', 'no stats');
     }
     return Object.entries(this.data.player[appId] ?? {}).map(([apiName, unlockedAt]) => ({ apiName, unlockedAt }));
+  }
+
+  async getGameName(appId: number) {
+    this.hit('getGameName', appId);
+    return this.data.names[appId] ?? '';
   }
 }
 

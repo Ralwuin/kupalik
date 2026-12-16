@@ -56,3 +56,19 @@ test('steam-callback refuses a repeated next parameter', async () => {
   const res = await handleSteamCallback(new Request(`https://x/steam-callback?${q}`), cfg, neverFetch);
   expect(res.status).toBe(400);
 });
+
+test('record-unlock rejects a malformed body with 400 before touching anything', async () => {
+  const { handleRecordUnlock } = await import('./handlers.ts');
+  for (const body of ['nope', '{}', '{"app_id":"10","api_names":["A"]}', '{"app_id":10,"api_names":[]}', `{"app_id":10,"api_names":${JSON.stringify(Array(201).fill('A'))}}`]) {
+    const res = await handleRecordUnlock(new Request('https://x/record-unlock', { method: 'POST', body }), cfg, neverFetch);
+    expect(res.status).toBe(400);
+  }
+});
+
+test('register-local-games rejects a malformed body with 400', async () => {
+  const { handleRegisterLocalGames } = await import('./handlers.ts');
+  for (const body of ['{}', '{"app_ids":"10"}', '{"app_ids":[1.5]}', '{"app_ids":[-3]}']) {
+    const res = await handleRegisterLocalGames(new Request('https://x/register-local-games', { method: 'POST', body }), cfg, neverFetch);
+    expect(res.status).toBe(400);
+  }
+});
