@@ -5,9 +5,12 @@ pub mod auth;
 pub mod config;
 pub mod debounce;
 pub mod detect;
+pub mod engine;
+pub mod engine_logic;
 pub mod fullscreen;
 pub mod kv;
 pub mod pending;
+pub mod presence;
 pub mod scoring;
 pub mod sound;
 pub mod stats;
@@ -70,9 +73,13 @@ pub fn run() {
             Some(vec!["--hidden"]),
         ))
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![engine::start_login, engine::get_status, engine::retry_setup])
         .setup(|app| {
             let ctl = toast::spawn(app.handle().clone());
             app.manage(ctl);
+            let engine = engine::Engine::new(app.handle().clone());
+            app.manage(engine.clone());
+            tauri::async_runtime::spawn(engine.boot());
             tray::install(app.handle())?;
             #[cfg(debug_assertions)]
             if std::env::var("KUPALIK_DEMO").is_ok() {

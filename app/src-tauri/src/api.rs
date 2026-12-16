@@ -168,6 +168,28 @@ impl Api {
         Ok(Totals { total_points: r.total_points, achievement_count: r.achievement_count, platinum_count: r.platinum_count })
     }
 
+    /// Bağlı kullanıcının SteamID64'ü (kendi profil satırından).
+    pub async fn own_steam_id(&self) -> Result<u64, ApiError> {
+        #[derive(Deserialize)]
+        struct Row {
+            steam_id: String,
+        }
+        let uid = self.user_id().await;
+        let url = self.rest(&format!("profiles?id=eq.{}&select=steam_id", Self::enc(&uid)));
+        let rows: Vec<Row> = self.send(self.http.get(url)).await?.json().await.map_err(|_| ApiError::Server(200))?;
+        rows.first().and_then(|r| r.steam_id.parse().ok()).ok_or(ApiError::Server(404))
+    }
+
+    pub async fn game_name(&self, game_id: &str) -> Result<String, ApiError> {
+        #[derive(Deserialize)]
+        struct Row {
+            name: String,
+        }
+        let url = self.rest(&format!("games?id=eq.{}&select=name", Self::enc(game_id)));
+        let rows: Vec<Row> = self.send(self.http.get(url)).await?.json().await.map_err(|_| ApiError::Server(200))?;
+        Ok(rows.into_iter().next().map(|r| r.name).unwrap_or_default())
+    }
+
     pub async fn game_achievements(&self, game_id: &str) -> Result<Vec<AchInfo>, ApiError> {
         let url = self.rest(&format!("achievements?game_id=eq.{}&select=api_name,name,description,icon_url,global_percent", Self::enc(game_id)));
         self.send(self.http.get(url)).await?.json().await.map_err(|_| ApiError::Server(200))
@@ -271,6 +293,18 @@ mod tests {
         let rows = api.game_achievements("steam:10").await.unwrap();
         assert_eq!(rows[0].name, "Saf Rüya");
         assert_eq!(rows[0].global_percent, Some(9.7));
+    }
+
+    #[tokio::test]
+    async fn own_steam_id_reads_the_profile_row() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("GET", mockito::Matcher::Regex(r"^/rest/v1/profiles\?id=eq\.u1&select=steam_id".into()))
+            .with_status(200)
+            .with_body(r#"[{"steam_id":"76561198000000001"}]"#)
+            .create_async()
+            .await;
+        let api = Api::new(&srv.url(), session());
+        assert_eq!(api.own_steam_id().await, Ok(76_561_198_085_250_987));
     }
 
     #[tokio::test]
