@@ -1,0 +1,44 @@
+# Kupalık sürüm çıkarma
+
+Kurulum dosyası ve otomatik güncellemeler GitHub Releases'ta yayınlanır. Uygulama açılışta ve 24 saatte bir
+`https://github.com/Ralwuin/kupalik/releases/latest/download/latest.json` adresine bakar; yeni sürümü, imzası
+uygulamadaki genel anahtarla doğrulanırsa ve o an oyun açık değilse kurar.
+
+## Gizli anahtar
+
+- Güncelleme imza anahtarı yalnızca geliştirme bilgisayarında: `%USERPROFILE%\.kupalik\updater.key`
+  (genel anahtar `app/src-tauri/tauri.conf.json` → `plugins.updater.pubkey`). **Depoya asla girmez.**
+- Anahtar kaybolursa eski kurulumlar yeni sürümleri kabul etmez; yedeğini güvenli bir yerde tut.
+
+## Adımlar
+
+1. Sürüm numarasını artır: `app/src-tauri/tauri.conf.json` ve `app/src-tauri/Cargo.toml` → `version` (ör. `0.1.1`).
+2. Testler: `cargo test --manifest-path app/src-tauri/Cargo.toml --lib` ve kökte `npm test`.
+3. Derle (PowerShell):
+   ```powershell
+   $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$env:USERPROFILE\.kupalik\updater.key" -Raw
+   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+   cd app; npm run tauri build
+   ```
+   Çıktı: `app/src-tauri/target/release/bundle/nsis/Kupalık_<sürüm>_x64-setup.exe` ve yanında `.sig`.
+4. Dosya adını ASCII yap: `Kupalik_<sürüm>_x64-setup.exe` (URL'de Türkçe karakter sorun çıkarmasın; imza içeriğe bağlıdır, ada değil).
+5. `latest.json` hazırla:
+   ```json
+   {
+     "version": "<sürüm>",
+     "notes": "Kısa Türkçe açıklama",
+     "pub_date": "<ISO 8601 tarih>",
+     "platforms": {
+       "windows-x86_64": {
+         "signature": "<.sig dosyasının içeriği>",
+         "url": "https://github.com/Ralwuin/kupalik/releases/download/v<sürüm>/Kupalik_<sürüm>_x64-setup.exe"
+       }
+     }
+   }
+   ```
+6. Yayınla: `gh release create v<sürüm> Kupalik_<sürüm>_x64-setup.exe Kupalik_<sürüm>_x64-setup.exe.sig latest.json --title "Kupalık <sürüm>" --notes "..."`
+
+## Kurulum notu (kullanıcılar için)
+
+Kurulum dosyası kod imzalı değildir: Windows ilk açılışta "Windows bilgisayarınızı korudu" uyarısı gösterir.
+**Ek bilgi → Yine de çalıştır** ile bir kez geçilir.

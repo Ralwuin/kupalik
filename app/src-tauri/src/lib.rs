@@ -18,6 +18,7 @@ pub mod steam_locator;
 pub mod toast;
 pub mod toast_queue;
 mod tray;
+pub mod updater;
 pub mod util;
 pub mod watcher;
 
@@ -73,6 +74,7 @@ pub fn run() {
             Some(vec!["--hidden"]),
         ))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![engine::start_login, engine::get_status, engine::retry_setup])
         .setup(|app| {
             let ctl = toast::spawn(app.handle().clone());
@@ -80,6 +82,8 @@ pub fn run() {
             let engine = engine::Engine::new(app.handle().clone());
             app.manage(engine.clone());
             tauri::async_runtime::spawn(engine.boot());
+            #[cfg(not(debug_assertions))]
+            updater::spawn(app.handle().clone());
             tray::install(app.handle())?;
             #[cfg(debug_assertions)]
             if std::env::var("KUPALIK_DEMO").is_ok() {
