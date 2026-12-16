@@ -21,12 +21,14 @@ pub struct ToastController {
 
 impl ToastController {
     pub fn push(&self, p: ToastPayload) {
-        if *self.sound_on.lock().expect("ses") {
-            if let Some(t) = p.tier {
+        let tier = p.tier;
+        let own_toast = self.queue.lock().expect("kuyruk").push(p);
+        // Ses yalnızca kendi kutucuğu olan bildirimler için (özete katılanlar sessiz).
+        if own_toast && *self.sound_on.lock().expect("ses") {
+            if let Some(t) = tier {
                 sound::play(t, *self.volume.lock().expect("ses"));
             }
         }
-        self.queue.lock().expect("kuyruk").push(p);
     }
 
     pub fn attach_level_up(&self, level: u32) {

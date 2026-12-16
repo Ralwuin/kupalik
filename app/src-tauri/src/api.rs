@@ -221,8 +221,17 @@ impl Api {
 
     pub async fn set_now_playing(&self, game_id: Option<&str>) -> Result<(), ApiError> {
         let uid = self.user_id().await;
-        let since = game_id.map(|_| chrono::Utc::now().to_rfc3339());
-        let body = serde_json::json!({ "now_playing_game_id": game_id, "now_playing_since": since });
+        let now = chrono::Utc::now().to_rfc3339();
+        let since = game_id.map(|_| now.clone());
+        let body = serde_json::json!({ "now_playing_game_id": game_id, "now_playing_since": since, "now_playing_seen_at": now });
+        self.send(self.http.patch(self.rest(&format!("profiles?id=eq.{}", Self::enc(&uid)))).json(&body)).await?;
+        Ok(())
+    }
+
+    /// Oyun sürüyor sinyali: okuyanlar 3 dk'dan eski `now_playing_seen_at`'i "oyunda değil" sayar.
+    pub async fn heartbeat(&self) -> Result<(), ApiError> {
+        let uid = self.user_id().await;
+        let body = serde_json::json!({ "now_playing_seen_at": chrono::Utc::now().to_rfc3339() });
         self.send(self.http.patch(self.rest(&format!("profiles?id=eq.{}", Self::enc(&uid)))).json(&body)).await?;
         Ok(())
     }

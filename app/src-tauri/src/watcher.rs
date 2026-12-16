@@ -86,7 +86,8 @@ fn seed_existing(cfg: &WatchConfig, detector: &Mutex<Detector>) {
     save_baseline(&cfg.baseline_path, &d);
 }
 
-pub fn start(cfg: WatchConfig, detector: Arc<Mutex<Detector>>, tx: Sender<Unlock>) -> notify::Result<WatchHandle> {
+/// Bir dosya yazımında açılan başarımlar tek paket (`Vec`) olarak gönderilir: tek sunucu kaydı, sıralı bildirimler.
+pub fn start(cfg: WatchConfig, detector: Arc<Mutex<Detector>>, tx: Sender<Vec<Unlock>>) -> notify::Result<WatchHandle> {
     seed_existing(&cfg, &detector);
 
     let (ev_tx, ev_rx) = mpsc::channel::<PathBuf>();
@@ -122,10 +123,8 @@ pub fn start(cfg: WatchConfig, detector: Arc<Mutex<Detector>>, tx: Sender<Unlock
                     }
                     u
                 };
-                for u in unlocks {
-                    if tx.send(u).is_err() {
-                        return;
-                    }
+                if !unlocks.is_empty() && tx.send(unlocks).is_err() {
+                    return;
                 }
             }
         }
@@ -159,7 +158,7 @@ mod tests {
         ]))]))]))
     }
 
-    fn setup() -> (tempfile::TempDir, WatchConfig, Arc<Mutex<Detector>>, Receiver<Unlock>, Sender<Unlock>) {
+    fn setup() -> (tempfile::TempDir, WatchConfig, Arc<Mutex<Detector>>, Receiver<Vec<Unlock>>, Sender<Vec<Unlock>>) {
         let tmp = tempfile::tempdir().unwrap();
         let cfg = WatchConfig {
             stats_dir: tmp.path().to_path_buf(),
@@ -171,7 +170,7 @@ mod tests {
         (tmp, cfg, Arc::new(Mutex::new(Detector::new())), rx, tx)
     }
 
-    fn drain(rx: &Receiver<Unlock>, wait: Duration) -> Vec<Unlock> {
+    fn drain(rx: &Receiver<Vec<Unlock>>, wait: Duration) -> Vec<Vec<Unlock>> {
         let mut out = Vec::new();
         let end = Instant::now() + wait;
         while let Ok(u) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
@@ -209,7 +208,20 @@ mod tests {
             std::thread::sleep(Duration::from_millis(30));
         }
         let got = drain(&rx, Duration::from_millis(1500));
-        assert_eq!(got, vec![Unlock { app_id: 10, api_name: "B".into(), unlocked_at: Some(NOW - 5), celebrate: true }]);
+        assert_eq!(got, vec![vec![Unlock { app_id: 10, api_name: "B".into(), unlocked_at: Some(NOW - 5), celebrate: true }]]);
+    }
+
+    #[test]
+    fn several_unlocks_in_one_write_arrive_as_one_batch() {
+        let (tmp, cfg, det, rx, tx) = setup();
+        write_schema(tmp.path(), 10);
+        let f = tmp.path().join(format!("UserGameStats_{ACCT}_10.bin"));
+        std::fs::write(&f, user_bytes(0b00)).unwrap();
+        let _h = start(cfg, det, tx).unwrap();
+        std::fs::write(&f, user_bytes(0b11)).unwrap();
+        let got = drain(&rx, Duration::from_millis(1200));
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].iter().map(|u| u.api_name.as_str()).collect::<Vec<_>>(), vec!["A", "B"]);
     }
 
     #[test]
@@ -234,7 +246,7 @@ mod tests {
         std::fs::write(&f, &full).unwrap();
         let got = drain(&rx, Duration::from_millis(1200));
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].api_name, "A");
+        assert_eq!(got[0][0].api_name, "A");
     }
 
     #[test]
