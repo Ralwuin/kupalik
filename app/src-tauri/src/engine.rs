@@ -197,9 +197,14 @@ impl Engine {
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let api = Arc::new(Api::new(SUPABASE_URL, session));
         *self.api.write().await = Some(api.clone());
+        let setup_done = self.local.lock().expect("yerel").setup_done;
         self.set_status(|s| {
             s.signed_in = true;
             s.error = None;
+            // İlk aktarım henüz başlamadıysa pencere boş profil yerine aktarım ekranını göstersin.
+            if !setup_done {
+                s.importing = Some(0);
+            }
         });
 
         // Hesabın SteamID'si bir kez öğrenilip saklanır: sonraki açılışlarda izleyici internetsiz başlar.
@@ -219,7 +224,6 @@ impl Engine {
             self.start_watcher(id);
         }
 
-        let setup_done = self.local.lock().expect("yerel").setup_done;
         if setup_done {
             self.full_sync(&api, true).await;
         } else {
@@ -231,6 +235,7 @@ impl Engine {
                 match self.first_run(&api, steam_id).await {
                     FirstRun::Done => break,
                     FirstRun::Private => {
+                        self.set_status(|s| s.importing = None);
                         *self.started.lock().expect("başlangıç") = false;
                         return;
                     }

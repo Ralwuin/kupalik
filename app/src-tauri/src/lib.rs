@@ -104,11 +104,22 @@ pub fn run() {
             let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("kupalik"));
             let store = std::sync::Arc::new(settings::SettingsStore::open(data_dir.join("settings.json")));
             ctl.apply(&store.get());
-            // "Windows ile başlat" ilk açılışta bir kez açılır; kullanıcı kapatırsa öyle kalır.
-            if !store.get().autostart_initialized {
+            // "Windows ile başlat" ilk açılışta bir kez açılır; kullanıcı kapatırsa öyle kalır. Açıksa kayıt bu exe'nin
+            // yoluyla yenilenir. Geliştirme derlemesi kayıt defterine hiç yazmaz.
+            {
                 use tauri_plugin_autostart::ManagerExt;
-                if app.autolaunch().enable().is_ok() {
-                    store.set(settings::Settings { autostart_initialized: true, ..store.get() });
+                let al = app.autolaunch();
+                let enabled = al.is_enabled().unwrap_or(false);
+                match settings::autostart_action(cfg!(debug_assertions), store.get().autostart_initialized, enabled) {
+                    settings::AutostartAction::EnableFirstTime => {
+                        if al.enable().is_ok() {
+                            store.set(settings::Settings { autostart_initialized: true, ..store.get() });
+                        }
+                    }
+                    settings::AutostartAction::Refresh => {
+                        let _ = al.enable();
+                    }
+                    settings::AutostartAction::Nothing => {}
                 }
             }
             app.manage(store);

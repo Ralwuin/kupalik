@@ -38,3 +38,13 @@ test('fillGameMeta marks removed apps (success:false) as not adult and adult one
   expect(repo.adult.get('steam:2')).toBe(true);
   expect(await fillGameMeta(deps, U)).toBe(0);
 });
+
+test('fillGameMeta stops when its time budget is used up', async () => {
+  const { repo, steam, deps } = setup(10, {});
+  const orig = steam.getContentDescriptors.bind(steam);
+  steam.getContentDescriptors = async (id: number) => { await new Promise((r) => setTimeout(r, 40)); return orig(id); };
+  const n = await fillGameMeta(deps, U, 20, 100);
+  expect(n).toBeGreaterThan(0);
+  expect(n).toBeLessThan(10);
+  expect(repo.adult.size).toBe(n);
+});

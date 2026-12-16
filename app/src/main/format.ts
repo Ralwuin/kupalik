@@ -8,7 +8,15 @@ export const monthsTr = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu
 
 export const fmtInt = (n: number): string => ints.format(n);
 
-export const fmtPercent = (p: number | null | undefined): string => (p == null ? "—" : `%${oneDecimal.format(p)}`);
+const twoDecimals = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Nadirlik yüzdesi: tek ondalık; çok nadirlerde (%0,1'in altı) iki ondalık, en az %0,01 — "%0,0" görünmez. */
+export function fmtPercent(p: number | null | undefined): string {
+  if (p == null) return "—";
+  if (p <= 0) return "%0";
+  if (p < 0.1) return `%${twoDecimals.format(Math.max(0.01, p))}`;
+  return `%${oneDecimal.format(p)}`;
+}
 
 export const fmtDate = (iso: string): string => longDate.format(new Date(iso));
 

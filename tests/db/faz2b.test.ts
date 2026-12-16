@@ -56,7 +56,7 @@ describe.skipIf(!ready)('faz2b database additions', () => {
 
   afterAll(async () => {
     if (!admin) return;
-    await admin.storage.from('profile-media').remove([`${myId}/cover.webp`, `${myId}/big.png`, `${myId}/a.gif`]);
+    await admin.storage.from('profile-media').remove([`${myId}/cover.webp`, `${myId}/avatar.webp`, `${myId}/big.png`, `${myId}/a.gif`, `${myId}/extra-1.png`, `${myId}/sub/cover.webp`]);
     for (const id of [myId, otherId]) if (id) await admin.auth.admin.deleteUser(id);
     await admin.from('games').delete().eq('id', gameId);
   }, 60_000);
@@ -107,6 +107,15 @@ describe.skipIf(!ready)('faz2b database additions', () => {
     expect(own.error).toBeNull();
     const other = await me.storage.from('profile-media').upload(`${otherId}/cover.webp`, PNG, { contentType: 'image/png', upsert: true });
     expect(other.error).not.toBeNull();
+  });
+
+  test('only cover.webp and avatar.webp may be stored in the own folder', async () => {
+    const r = await me.storage.from('profile-media').upload(`${myId}/extra-1.png`, PNG, { contentType: 'image/png', upsert: true });
+    expect(r.error).not.toBeNull();
+    const nested = await me.storage.from('profile-media').upload(`${myId}/sub/cover.webp`, PNG, { contentType: 'image/png', upsert: true });
+    expect(nested.error).not.toBeNull();
+    const ok = await me.storage.from('profile-media').upload(`${myId}/avatar.webp`, PNG, { contentType: 'image/png', upsert: true });
+    expect(ok.error).toBeNull();
   });
 
   test('a 6 MB file is rejected', async () => {

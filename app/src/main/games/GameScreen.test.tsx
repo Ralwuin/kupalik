@@ -26,6 +26,14 @@ describe("GameScreen", () => {
     expect(screen.getByText("Kötü adam aslında kardeşin.")).toBeTruthy();
   });
 
+  test("a hidden achievement Steam gives no description for says so instead of revealing nothing", async () => {
+    detail.achievements.push({ apiName: "E", name: "Boş Sır", description: "", hidden: true, iconUrl: null, iconGrayUrl: null, percent: 1, tier: "gold", points: 150, unlockedAt: null });
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Boş Sır");
+    expect(screen.getByText("Steam bu gizli başarımın açıklamasını paylaşmıyor.")).toBeTruthy();
+    detail.achievements.pop();
+  });
+
   test("filters narrow the list", async () => {
     render(<GameScreen nav={nav} gameId="steam:5" />);
     await screen.findByText("Sır");
