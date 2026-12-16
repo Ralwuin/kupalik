@@ -1,6 +1,6 @@
 [package]
 name = "kupalik"
-version = "0.1.0"
+version = "0.2.0"
 description = "Kupalık - Steam başarım uygulaması"
 authors = ["Kupalık"]
 edition = "2024"
