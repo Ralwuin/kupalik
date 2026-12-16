@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MonthCount } from "../api";
 import { fmtInt, monthsTr } from "../format";
 import { buildYears, chartScale, sinceYear, firstYear } from "./timeline";
@@ -9,6 +9,20 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
   const now = new Date();
   const years = useMemo(() => buildYears(props.rows ?? [], now), [props.rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState(now.getFullYear());
+  const [picking, setPicking] = useState(false);
+  const pickRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!picking) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !pickRef.current?.contains(e.target as Node)) setPicking(false);
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [picking]);
   const year = years.find((y) => y.year === sel) ?? years[0];
   const first = props.rows ? firstYear(props.rows) : null;
   const scale = chartScale(year.months);
@@ -34,12 +48,20 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
             <div className="chart skel" />
           ) : (
             <>
-              <div className="chips" role="group" aria-label="Yıl">
-                {years.map((y) => (
-                  <button key={y.year} className={y.year === year.year ? "on" : ""} aria-pressed={y.year === year.year} onClick={() => setSel(y.year)}>
-                    {y.year}<b>{fmtInt(y.total)}</b>
-                  </button>
-                ))}
+              <div className="ypick" ref={pickRef}>
+                <button className="ysel" aria-label={`Yıl seç: ${year.year}`} aria-haspopup="listbox" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
+                  <b>{year.year}</b><span>{fmtInt(year.total)} başarım</span><i>▾</i>
+                </button>
+                {picking && (
+                  <div className="ylist" role="listbox" aria-label="Yıllar">
+                    {years.map((y) => (
+                      <button key={y.year} role="option" aria-selected={y.year === year.year} className={y.year === year.year ? "on" : ""}
+                        onClick={() => { setSel(y.year); setPicking(false); }}>
+                        <b>{y.year}</b><span>{fmtInt(y.total)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="chart">
                 {year.months.map((n, i) => {

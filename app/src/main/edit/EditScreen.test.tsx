@@ -6,7 +6,7 @@ const card = (n: string): AchCard => ({ gameId: "steam:1", appId: 1, gameName: "
 const profile: ProfileView = {
   personaName: "Oyuncu", avatarUrl: null, coverUrl: null, bio: "Merhaba", level: 2, levelInto: 10, levelNext: 140,
   totalPoints: 110, achievementCount: 6, platinumCount: 0, tiers: { bronze: 6, silver: 0, gold: 0 },
-  showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true,
+  showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true, sections: [], rarest: [],
 };
 const saveProfile = vi.fn();
 vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(profile), loadGames: () => Promise.resolve([]), invalidate: () => {} }));

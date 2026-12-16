@@ -3,7 +3,7 @@ import type { AchRow, GameRow } from "../api";
 import { filterAchievements, searchGames, sortGames } from "./games";
 
 const g = (name: string, unlocked: number, total: number, lastPlayed: string | null): GameRow => ({
-  gameId: `steam:${name}`, appId: 1, name, unlocked, total, isPlatinum: total > 0 && unlocked === total, lastPlayed, playtimeMinutes: 0, adult: false,
+  gameId: `steam:${name}`, appId: 1, name, unlocked, total, isPlatinum: total > 0 && unlocked === total, lastPlayed, playtimeMinutes: 0, adult: false, headerUrl: null,
 });
 const rows = [g("Çay Ocağı", 5, 10, "2026-01-01T00:00:00Z"), g("Abzu", 10, 10, null), g("Zeta", 1, 10, "2026-06-01T00:00:00Z"), g("Boş", 0, 0, "2026-12-01T00:00:00Z")];
 

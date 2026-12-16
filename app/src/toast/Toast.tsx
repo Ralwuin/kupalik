@@ -51,7 +51,6 @@ export function Toast({ p, leaving }: { p: ToastPayload; leaving: boolean }) {
         <div className="r">
           <div className="tr" />
           {p.percent != null && <div className="p">{pct(p.percent)}</div>}
-          {p.points != null && <div className="pts">+{p.points}</div>}
         </div>
       )}
     </div>

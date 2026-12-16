@@ -64,7 +64,7 @@ function GameLine({ g, onOpen }: { g: GameRow; onOpen: () => void }) {
   const pct = g.total ? Math.round((g.unlocked / g.total) * 100) : 0;
   return (
     <button className={`gline ${g.total === 0 ? "dim" : ""}`} onClick={onOpen}>
-      <GameCover appId={g.appId} name={g.name} adult={g.adult} kind="header" />
+      <GameCover appId={g.appId} name={g.name} adult={g.adult} kind="header" headerUrl={g.headerUrl} />
       <div className="gmain">
         <div className="gname">{g.name}{g.isPlatinum && <i className="d p" title="Platin" />}</div>
         <div className="gsub">{g.lastPlayed ? `Son oynama ${timeAgoTr(g.lastPlayed)}` : "Oynanmadı"}</div>

@@ -114,7 +114,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
                 <button key={g.gameId} className="pick game" onClick={() => { setGame(g); setQ(""); }}>
                   <span className="pn">{g.name}</span>
                   <span className="pg">{fmtInt(g.unlocked)} başarım açtın</span>
-                  <GameCover appId={g.appId} name={g.name} adult={g.adult} kind="header" className="pic wide" />
+                  <GameCover appId={g.appId} name={g.name} adult={g.adult} kind="header" headerUrl={g.headerUrl} className="pic wide" />
                   <span className="pp" />
                   <span className="pc">›</span>
                 </button>
