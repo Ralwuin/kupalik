@@ -1,6 +1,6 @@
 // Bellekte çalışan Repo: aktarım mantığının testleri için.
 
-import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, SyncState, UnlockRow, UserGameInfo, UserGamePatch } from '../repo.ts';
+import type { GameMeta, GameRow, GameSource, PendingGame, ProfileTotals, Repo, SyncState, UnlockRow, UserGameInfo, UserGamePatch } from '../repo.ts';
 import { gameIdFor } from '../repo.ts';
 import type { OwnedGame, SchemaAchievement } from '../steam-api.ts';
 
@@ -25,6 +25,7 @@ export class FakeRepo implements Repo {
   unverified = new Map<string, Date>(); // `${userId}|${gameId}`
   rateAllowed = true;
   adult = new Map<string, boolean>(); // gameId → yetişkin mi
+  meta = new Map<string, GameMeta>(); // gameId → son yazılan mağaza bilgisi
 
   userGame(userId: string, gameId: string): UserGame {
     const ug = this.userGames.get(`${userId}|${gameId}`);
@@ -157,7 +158,10 @@ export class FakeRepo implements Repo {
     return out.slice(0, limit);
   }
 
-  async setGameAdult(gameId: string, adult: boolean) {
-    this.adult.set(gameId, adult);
+  async setGameMeta(gameId: string, meta: GameMeta) {
+    this.adult.set(gameId, meta.adult);
+    this.meta.set(gameId, meta);
+    const g = this.games.get(gameId);
+    if (g && meta.name) g.name = meta.name;
   }
 }

@@ -35,6 +35,17 @@ export interface RecordResult {
   totals: ProfileTotals;
 }
 
+/** Oyunun Steam'de görünen adı: mağazadaki ad; mağazada yoksa başarım şemasındaki ad (iç adlar olabilir). */
+async function steamName(steam: SteamApi, appId: number): Promise<string> {
+  try {
+    const d = await steam.getAppDetails(appId);
+    if (d?.name) return d.name;
+  } catch (e) {
+    if (e instanceof SteamApiError && e.code === 'RATE_LIMITED') throw e;
+  }
+  return steam.getGameName(appId);
+}
+
 /** Steam bu oyun için oyuncunun başarım listesini veriyorsa true (aile paylaşımı doğrulaması). */
 async function steamConfirms(steam: SteamApi, steamId: string, appId: number): Promise<boolean> {
   try {
@@ -66,7 +77,7 @@ export async function recordUnlocks(
     if (own) {
       await repo.addUserGame(userId, { appId, name: own.name }, 'owned');
     } else if (await steamConfirms(steam, steamId, appId)) {
-      await repo.addUserGame(userId, { appId, name: await steam.getGameName(appId) }, 'shared');
+      await repo.addUserGame(userId, { appId, name: await steamName(steam, appId) }, 'shared');
     } else {
       await repo.markUnverified(userId, gameId, now);
       throw new UnlockError(`Steam does not confirm app ${appId} for this user`);
@@ -119,7 +130,7 @@ export async function registerLocalGames(
     }
     try {
       if (await steamConfirms(steam, steamId, appId)) {
-        await repo.addUserGame(userId, { appId, name: await steam.getGameName(appId) }, 'shared');
+        await repo.addUserGame(userId, { appId, name: await steamName(steam, appId) }, 'shared');
         added.push(appId);
       } else {
         await repo.markUnverified(userId, gameId, now);

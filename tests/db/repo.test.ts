@@ -222,13 +222,13 @@ describe.skipIf(!ready)('supabase repo game meta', () => {
     if (admin) await admin.from('games').delete().eq('id', gameId);
   });
 
-  test('gamesMissingAdult lists games with unknown adult flag until setGameAdult', async () => {
+  test('gamesMissingAdult lists games with unknown adult flag until setGameMeta', async () => {
     const repo = createSupabaseRepo(admin);
     await repo.addUserGame(userId, { appId, name: 'Meta Game' }, 'owned');
     expect(await repo.gamesMissingAdult(userId, 20)).toEqual([{ gameId, appId }]);
-    await repo.setGameAdult(gameId, true);
+    await repo.setGameMeta(gameId, { adult: true, name: 'Mağaza Adı', headerUrl: 'https://example.invalid/h.jpg' });
     expect(await repo.gamesMissingAdult(userId, 20)).toEqual([]);
-    const g = await admin.from('games').select('adult').eq('id', gameId).single();
-    expect(g.data!.adult).toBe(true);
+    const g = await admin.from('games').select('adult, name, header_url').eq('id', gameId).single();
+    expect(g.data).toEqual({ adult: true, name: 'Mağaza Adı', header_url: 'https://example.invalid/h.jpg' });
   });
 });

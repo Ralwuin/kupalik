@@ -1,7 +1,7 @@
 // Repo'nun Supabase (Postgres) uygulaması. Servis anahtarlı istemciyle kullanılır; tablolar migration 20261215144259_core.sql.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, UnlockRow, UserGameInfo, UserGamePatch } from './repo.ts';
+import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, UnlockRow, UserGameInfo, UserGamePatch, GameMeta } from './repo.ts';
 import { gameIdFor } from './repo.ts';
 import type { OwnedGame, SchemaAchievement } from './steam-api.ts';
 
@@ -214,8 +214,11 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       return rows.map((r) => ({ gameId: r.game_id, appId: Number(r.games.external_id) }));
     },
 
-    async setGameAdult(gameId: string, adult: boolean) {
-      check(await db.from('games').update({ adult }).eq('id', gameId), 'set game adult');
+    async setGameMeta(gameId: string, meta: GameMeta) {
+      const row: Record<string, unknown> = { adult: meta.adult };
+      if (meta.name) row.name = meta.name;
+      if (meta.headerUrl !== undefined) row.header_url = meta.headerUrl;
+      check(await db.from('games').update(row).eq('id', gameId), 'set game meta');
     },
   };
 }
