@@ -1,0 +1,65 @@
+/* Profil düzenleme, kırpma ve vitrin seçimi. */
+.edit-screen .cover { position: relative; height: 190px; }
+.edit-screen .cover .cv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .7; }
+.edit-screen .cover.none { background: radial-gradient(ellipse at 30% 0%, #1d232c 0%, var(--bg) 70%); border-bottom: 1px dashed var(--ln2); }
+.cover-tools { position: absolute; right: 18px; bottom: 16px; display: flex; gap: 8px; }
+.btn.glass { background: rgba(11, 13, 16, .6); backdrop-filter: blur(6px); }
+.edit-body { max-width: 760px; }
+.av-row { display: flex; gap: 18px; align-items: center; margin: -56px 0 22px; position: relative; z-index: 1; }
+.av-row .av { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 4px solid var(--bg); box-shadow: 0 0 0 2px var(--pl);
+  flex: none; display: grid; place-items: center; background: #2a3442; font: 500 36px var(--serif); color: var(--t2); }
+.av-tools h1 { margin: 40px 0 8px; font-size: 26px; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.hint { font-size: 12px; margin: 8px 0 0; }
+.field { display: block; margin-bottom: 20px; position: relative; }
+.lbl { display: block; font-weight: 600; margin-bottom: 8px; }
+.lbl .t3 { font-weight: 400; }
+.field textarea { width: 100%; resize: vertical; min-height: 76px; background: var(--s1); border: 1px solid var(--ln2); border-radius: 8px; color: var(--tx);
+  padding: 10px 12px; font: 13.5px/1.5 var(--sans); }
+.field textarea:focus { outline: none; border-color: #4a5260; }
+.count { position: absolute; right: 10px; bottom: 8px; font-size: 11.5px; color: var(--t3); }
+.count.max { color: var(--go); }
+.slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.slot { position: relative; background: var(--s1); border: 1px solid var(--ln); border-radius: 10px; padding: 10px; text-align: center; min-height: 150px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.slot .sic { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; background: var(--s2); margin-top: 4px; }
+.slot b { font-size: 12.5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot span { font-size: 12px; }
+.slot .x { all: unset; position: absolute; top: 6px; right: 8px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%;
+  color: var(--t2); cursor: pointer; font-size: 15px; }
+.slot .x:hover { background: var(--s2); color: var(--tx); }
+.slot .x:focus-visible { outline: 2px solid var(--tx); }
+.slot.add { all: unset; box-sizing: border-box; border: 1px dashed var(--ln2); border-radius: 10px; min-height: 150px; display: grid; place-items: center;
+  align-content: center; gap: 2px; color: var(--t2); font-size: 24px; cursor: pointer; }
+.slot.add span { font-size: 12.5px; }
+.slot.add:hover { color: var(--tx); border-color: #3a414c; }
+.slot.add:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
+.slot.empty { background: transparent; border-style: dashed; opacity: .5; }
+.err { color: var(--ac); margin: 0 0 14px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Pencereler */
+.modal { position: fixed; inset: 36px 0 0; background: rgba(5, 6, 8, .72); display: grid; place-items: center; z-index: 10; animation: fade .15s ease; }
+@keyframes fade { from { opacity: 0; } }
+.sheet { background: var(--s1); border: 1px solid var(--ln2); border-radius: 14px; padding: 20px 22px; box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
+.sheet h2 { margin: 0 0 14px; font-size: 22px; }
+.crop-sheet { width: min(760px, 92vw); }
+.crop-area { position: relative; height: 340px; background: #050608; border-radius: 10px; overflow: hidden; }
+.zoom { display: flex; align-items: center; gap: 12px; margin: 14px 0; color: var(--t2); font-size: 12.5px; }
+.zoom input { flex: 1; accent-color: var(--tx); }
+.pick-sheet { width: min(620px, 92vw); max-height: calc(100vh - 120px); display: flex; flex-direction: column; }
+.pick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pick-sheet .search { flex: none; width: 100%; margin-bottom: 10px; }
+.pick-list { overflow-y: auto; min-height: 120px; max-height: 50vh; margin-bottom: 14px; }
+.pick { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 52px; grid-template-areas: "ic n p c" "ic g p c";
+  column-gap: 12px; align-items: center; padding: 8px; border-radius: 8px; cursor: pointer; }
+.pick:hover { background: var(--s2); }
+.pick:disabled { opacity: .4; cursor: default; }
+.pick.on { background: var(--s2); box-shadow: inset 0 0 0 1px var(--ln2); }
+.pick:focus-visible { outline: 2px solid var(--tx); outline-offset: -2px; }
+.pick .pic { grid-area: ic; width: 40px; height: 40px; border-radius: 6px; background: var(--bg); object-fit: cover; }
+.pick .pn { grid-area: n; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick .pg { grid-area: g; font-size: 12px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick .pp { grid-area: p; font-size: 12px; color: var(--t2); }
+.pick .pc { grid-area: c; font-size: 12px; color: var(--pl); text-align: right; }
+.pick-empty { padding: 20px 8px; text-align: center; }
