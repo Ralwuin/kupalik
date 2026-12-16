@@ -33,7 +33,7 @@ export async function syncGamesBatch(
 
   for (const pg of pending) {
     try {
-      await syncOneGame(deps, userId, steamId, pg.gameId, pg.appId, pg.isPlatinum);
+      await syncGame(deps, userId, steamId, pg.gameId, pg.appId, pg.isPlatinum);
       processed++;
     } catch (e) {
       if (e instanceof SteamApiError && (e.code === 'RATE_LIMITED' || e.code === 'UPSTREAM')) {
@@ -52,58 +52,65 @@ export async function syncGamesBatch(
 
   await repo.refreshProfileStats(userId);
   return { processed, remaining: await repo.countPending(userId), rateLimited };
+}
 
-  async function syncOneGame(
-    d: typeof deps, uid: string, sid: string, gameId: string, appId: number, alreadyPlatinum: boolean,
-  ) {
-    const now = d.now();
-    const refreshSchema = async () => {
-      // Şema da yenilenir: sonradan eklenen (DLC) başarımlar böyle görünür.
-      const schema = await steam.getSchema(appId);
-      const fresh = schema.length ? await steam.getGlobalPercentages(appId) : new Map<string, number>();
-      await repo.saveSchema(gameId, schema, fresh, now);
-      return await repo.getGame(gameId);
-    };
+/** Tek bir oyunun başarımlarını Steam'den çekip puanlar ve kaydeder (toplu senkron ve record-unlock ortak kullanır). */
+export async function syncGame(
+  deps: { steam: SteamApi; repo: Repo; now: () => Date },
+  uid: string,
+  sid: string,
+  gameId: string,
+  appId: number,
+  alreadyPlatinum: boolean,
+): Promise<void> {
+  const { steam, repo } = deps;
+  const now = deps.now();
+  const refreshSchema = async () => {
+    // Şema da yenilenir: sonradan eklenen (DLC) başarımlar böyle görünür.
+    const schema = await steam.getSchema(appId);
+    const fresh = schema.length ? await steam.getGlobalPercentages(appId) : new Map<string, number>();
+    await repo.saveSchema(gameId, schema, fresh, now);
+    return await repo.getGame(gameId);
+  };
 
-    let game = await repo.getGame(gameId);
-    const stale = !game?.schemaFetchedAt || !game.rarityFetchedAt ||
-      now.getTime() - game.rarityFetchedAt.getTime() > RARITY_MAX_AGE_DAYS * DAY_MS;
-    let refreshed = false;
-    if (stale) {
-      game = await refreshSchema();
-      refreshed = true;
-    }
-    if (!game?.hasAchievements) {
-      await repo.updateUserGame(uid, gameId, { syncState: 'no_stats' });
-      return;
-    }
-
-    const unlocked = await steam.getPlayerAchievements(sid, appId);
-    const have = await repo.getUnlockedApiNames(uid, gameId);
-    let percents = await repo.getPercents(gameId);
-    if (!refreshed && unlocked.some((a) => !percents.has(a.apiName))) {
-      // Şemada olmayan bir başarım açılmış (yeni DLC): şemayı hemen yenile.
-      game = (await refreshSchema()) ?? game;
-      percents = await repo.getPercents(gameId);
-    }
-
-    const rows: UnlockRow[] = unlocked
-      .filter((a) => !have.has(a.apiName) && percents.has(a.apiName))
-      .map((a) => {
-        const p = percents.get(a.apiName) ?? null;
-        return { apiName: a.apiName, unlockedAt: a.unlockedAt, rarityAtUnlock: p, tier: tierFor(p), points: pointsFor(p), formulaVersion: FORMULA_VERSION };
-      });
-    await repo.insertUnlocks(uid, gameId, rows);
-
-    const unlockedCount = have.size + rows.length;
-    const patch: Parameters<Repo['updateUserGame']>[2] = { syncState: 'done', unlockedCount };
-
-    if (!alreadyPlatinum && game.achievementCount > 0 && unlockedCount >= game.achievementCount) {
-      const known = [...percents.values()].filter((p): p is number => p !== null);
-      const minPercent = known.length ? Math.min(...known) : null;
-      const lastUnlock = unlocked.reduce((m, a) => (a.unlockedAt > m ? a.unlockedAt : m), new Date(0));
-      Object.assign(patch, { isPlatinum: true, platinumAt: lastUnlock, platinumPoints: platinumPoints(minPercent) });
-    }
-    await repo.updateUserGame(uid, gameId, patch);
+  let game = await repo.getGame(gameId);
+  const stale = !game?.schemaFetchedAt || !game.rarityFetchedAt ||
+    now.getTime() - game.rarityFetchedAt.getTime() > RARITY_MAX_AGE_DAYS * DAY_MS;
+  let refreshed = false;
+  if (stale) {
+    game = await refreshSchema();
+    refreshed = true;
   }
+  if (!game?.hasAchievements) {
+    await repo.updateUserGame(uid, gameId, { syncState: 'no_stats' });
+    return;
+  }
+
+  const unlocked = await steam.getPlayerAchievements(sid, appId);
+  const have = await repo.getUnlockedApiNames(uid, gameId);
+  let percents = await repo.getPercents(gameId);
+  if (!refreshed && unlocked.some((a) => !percents.has(a.apiName))) {
+    // Şemada olmayan bir başarım açılmış (yeni DLC): şemayı hemen yenile.
+    game = (await refreshSchema()) ?? game;
+    percents = await repo.getPercents(gameId);
+  }
+
+  const rows: UnlockRow[] = unlocked
+    .filter((a) => !have.has(a.apiName) && percents.has(a.apiName))
+    .map((a) => {
+      const p = percents.get(a.apiName) ?? null;
+      return { apiName: a.apiName, unlockedAt: a.unlockedAt, rarityAtUnlock: p, tier: tierFor(p), points: pointsFor(p), formulaVersion: FORMULA_VERSION };
+    });
+  await repo.insertUnlocks(uid, gameId, rows);
+
+  const unlockedCount = have.size + rows.length;
+  const patch: Parameters<Repo['updateUserGame']>[2] = { syncState: 'done', unlockedCount };
+
+  if (!alreadyPlatinum && game.achievementCount > 0 && unlockedCount >= game.achievementCount) {
+    const known = [...percents.values()].filter((p): p is number => p !== null);
+    const minPercent = known.length ? Math.min(...known) : null;
+    const lastUnlock = unlocked.reduce((m, a) => (a.unlockedAt > m ? a.unlockedAt : m), new Date(0));
+    Object.assign(patch, { isPlatinum: true, platinumAt: lastUnlock, platinumPoints: platinumPoints(minPercent) });
+  }
+  await repo.updateUserGame(uid, gameId, patch);
 }

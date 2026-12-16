@@ -99,3 +99,104 @@ describe.skipIf(!ready)('supabase repo retry and rarity rules', () => {
     expect((await repo.getPercents(gameId)).get('A')).toBe(12.5);
   });
 });
+
+describe.skipIf(!ready)('supabase repo faz2a operations', () => {
+  let admin: SupabaseClient;
+  let userId: string;
+  const tag = Math.random().toString(36).slice(2, 10);
+  const appId = 910000000 + Math.floor(Math.random() * 99999);
+  const gameId = `steam:${appId}`;
+
+  beforeAll(async () => {
+    admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const u = await admin.auth.admin.createUser({ email: `f2a-repo-${tag}@steam.invalid`, email_confirm: true });
+    if (u.error) throw u.error;
+    userId = u.data.user.id;
+    const p = await admin.from('profiles').insert({ id: userId, steam_id: `f2arepo${tag}`, persona_name: 'Repo2' });
+    if (p.error) throw p.error;
+  });
+
+  afterAll(async () => {
+    if (userId) await admin.auth.admin.deleteUser(userId);
+    if (admin) await admin.from('games').delete().eq('id', gameId);
+  });
+
+  test('addUserGame adds a shared game, getUserGame reads it, upsertOwnedGames turns it owned', async () => {
+    const repo = createSupabaseRepo(admin);
+    expect(await repo.getUserGame(userId, gameId)).toBeNull();
+    await repo.addUserGame(userId, { appId, name: 'Paylaşılan' }, 'shared');
+    expect(await repo.getUserGame(userId, gameId)).toEqual({ isPlatinum: false, platinumPoints: null, source: 'shared', lastSyncedAt: null });
+    const g = await admin.from('games').select('name').eq('id', gameId).single();
+    expect(g.data!.name).toBe('Paylaşılan');
+    await repo.upsertOwnedGames(userId, [{ appId, name: 'Paylaşılan', playtimeMinutes: 1, lastPlayed: null, iconUrl: null }]);
+    expect((await repo.getUserGame(userId, gameId))!.source).toBe('owned');
+  });
+
+  test('getUnlocks returns only the requested names and getProfileTotals sums them', async () => {
+    const repo = createSupabaseRepo(admin);
+    const ach = (n: string) => ({ apiName: n, name: n, description: '', hidden: false, iconUrl: '', iconGrayUrl: '' });
+    await repo.saveSchema(gameId, [ach('A'), ach('B')], new Map([['A', 1], ['B', 50]]), new Date());
+    await repo.insertUnlocks(userId, gameId, [
+      { apiName: 'A', unlockedAt: new Date(), rarityAtUnlock: 1, tier: 'gold', points: 150, formulaVersion: 1 },
+      { apiName: 'B', unlockedAt: new Date(), rarityAtUnlock: 50, tier: 'bronze', points: 21, formulaVersion: 1 },
+    ]);
+    await repo.refreshProfileStats(userId);
+    expect((await repo.getUnlocks(userId, gameId, ['A', 'C'])).map((u) => u.apiName)).toEqual(['A']);
+    expect(await repo.getProfileTotals(userId)).toEqual({ totalPoints: 171, achievementCount: 2, platinumCount: 0 });
+  });
+});
+
+describe.skipIf(!ready)('supabase repo review fixes', () => {
+  let admin: SupabaseClient;
+  let userId: string;
+  const tag = Math.random().toString(36).slice(2, 10);
+  const appId = 920000000 + Math.floor(Math.random() * 99999);
+  const gameId = `steam:${appId}`;
+
+  beforeAll(async () => {
+    admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const u = await admin.auth.admin.createUser({ email: `fix-${tag}@steam.invalid`, email_confirm: true });
+    if (u.error) throw u.error;
+    userId = u.data.user.id;
+    const p = await admin.from('profiles').insert({ id: userId, steam_id: `fix${tag}`, persona_name: 'Fix' });
+    if (p.error) throw p.error;
+  });
+
+  afterAll(async () => {
+    if (userId) await admin.auth.admin.deleteUser(userId);
+    if (admin) await admin.from('games').delete().eq('id', gameId);
+  });
+
+  test('takeRateToken allows the limit, then refuses, then resets after the window', async () => {
+    const repo = createSupabaseRepo(admin);
+    const results = [];
+    for (let i = 0; i < 4; i++) results.push(await repo.takeRateToken(userId, 'test', 3, 2));
+    expect(results).toEqual([true, true, true, false]);
+    await new Promise((r) => setTimeout(r, 2200));
+    expect(await repo.takeRateToken(userId, 'test', 3, 2)).toBe(true);
+  }, 15_000);
+
+  test('unverified games are remembered per user', async () => {
+    const repo = createSupabaseRepo(admin);
+    const now = new Date();
+    expect(await repo.isUnverified(userId, gameId, new Date(now.getTime() - 1000))).toBe(false);
+    await repo.markUnverified(userId, gameId, now);
+    expect(await repo.isUnverified(userId, gameId, new Date(now.getTime() - 1000))).toBe(true);
+    expect(await repo.isUnverified(userId, gameId, new Date(now.getTime() + 60_000))).toBe(false);
+  });
+
+  test('lastSyncedAt round-trips through updateUserGame/getUserGame', async () => {
+    const repo = createSupabaseRepo(admin);
+    await repo.addUserGame(userId, { appId, name: 'Fix Game' }, 'owned');
+    const at = new Date('2026-12-16T10:00:00Z');
+    await repo.updateUserGame(userId, gameId, { lastSyncedAt: at });
+    expect((await repo.getUserGame(userId, gameId))!.lastSyncedAt?.toISOString()).toBe(at.toISOString());
+  });
+
+  test('clients cannot call take_rate_token or read rate_limits', async () => {
+    const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    expect((await anon.rpc('take_rate_token', { p_user: userId, p_bucket: 'x', p_limit: 1, p_window_secs: 1 })).error).not.toBeNull();
+    const r = await anon.from('rate_limits').select('*');
+    expect(r.error !== null || (r.data ?? []).length === 0).toBe(true);
+  });
+});

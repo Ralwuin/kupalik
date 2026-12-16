@@ -1,7 +1,7 @@
 // Repo'nun Supabase (Postgres) uygulaması. Servis anahtarlı istemciyle kullanılır; tablolar migration 20261215144259_core.sql.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import type { GameRow, PendingGame, Repo, UnlockRow, UserGamePatch } from './repo.ts';
+import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, UnlockRow, UserGameInfo, UserGamePatch } from './repo.ts';
 import { gameIdFor } from './repo.ts';
 import type { OwnedGame, SchemaAchievement } from './steam-api.ts';
 
@@ -54,8 +54,8 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
         const id = gameIdFor(g.appId);
         const lp = g.lastPlayed ? g.lastPlayed.getTime() : null;
         const row = { user_id: userId, game_id: id, playtime_minutes: g.playtimeMinutes, last_played: g.lastPlayed?.toISOString() ?? null };
-        if (!lastPlayedOf.has(id) || lastPlayedOf.get(id) !== lp || inError.has(id)) changed.push({ ...row, sync_state: 'pending' });
-        else unchanged.push(row);
+        if (!lastPlayedOf.has(id) || lastPlayedOf.get(id) !== lp || inError.has(id)) changed.push({ ...row, source: 'owned', sync_state: 'pending' });
+        else unchanged.push({ ...row, source: 'owned' });
       }
       for (const part of chunks(changed)) {
         check(await db.from('user_games').upsert(part, { onConflict: 'user_id,game_id' }), 'upsert changed user_games');
@@ -148,11 +148,63 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       if (p.isPlatinum !== undefined) row.is_platinum = p.isPlatinum;
       if (p.platinumAt !== undefined) row.platinum_at = p.platinumAt.toISOString();
       if (p.platinumPoints !== undefined) row.platinum_points = p.platinumPoints;
+      if (p.lastSyncedAt !== undefined) row.last_synced_at = p.lastSyncedAt.toISOString();
       check(await db.from('user_games').update(row).eq('user_id', userId).eq('game_id', gameId), 'update user game');
     },
 
     async refreshProfileStats(userId: string) {
       check(await db.rpc('refresh_profile_stats', { p_user: userId }), 'refresh profile stats');
+    },
+
+    async getUserGame(userId: string, gameId: string): Promise<UserGameInfo | null> {
+      const r = check(await db.from('user_games').select('is_platinum, platinum_points, source, last_synced_at')
+        .eq('user_id', userId).eq('game_id', gameId).maybeSingle(), 'get user game') as
+        { is_platinum: boolean; platinum_points: number | null; source: GameSource; last_synced_at: string | null } | null;
+      return r ? { isPlatinum: r.is_platinum, platinumPoints: r.platinum_points, source: r.source, lastSyncedAt: toDate(r.last_synced_at) } : null;
+    },
+
+    async addUserGame(userId: string, game: { appId: number; name: string }, source: GameSource) {
+      const id = gameIdFor(game.appId);
+      check(await db.from('games').upsert({ id, platform: 'steam', external_id: String(game.appId), name: game.name || id },
+        { onConflict: 'id', ignoreDuplicates: true }), 'add game');
+      check(await db.from('user_games').upsert({ user_id: userId, game_id: id, source, sync_state: 'pending' },
+        { onConflict: 'user_id,game_id', ignoreDuplicates: true }), 'add user game');
+    },
+
+    async getUnlocks(userId: string, gameId: string, apiNames: string[]): Promise<UnlockRow[]> {
+      if (!apiNames.length) return [];
+      const rows = check(await db.from('user_achievements')
+        .select('api_name, unlocked_at, rarity_at_unlock, tier, points, formula_version')
+        .eq('user_id', userId).eq('game_id', gameId).in('api_name', apiNames), 'get unlocks') as
+        { api_name: string; unlocked_at: string; rarity_at_unlock: number | string | null; tier: UnlockRow['tier']; points: number; formula_version: number }[];
+      const byName = new Map(rows.map((r) => [r.api_name, r]));
+      return apiNames.flatMap((n) => {
+        const r = byName.get(n);
+        return r ? [{ apiName: r.api_name, unlockedAt: new Date(r.unlocked_at), rarityAtUnlock: r.rarity_at_unlock === null ? null : Number(r.rarity_at_unlock), tier: r.tier, points: r.points, formulaVersion: r.formula_version }] : [];
+      });
+    },
+
+    async getProfileTotals(userId: string): Promise<ProfileTotals> {
+      const r = check(await db.from('profiles').select('total_points, achievement_count, platinum_count').eq('id', userId).single(), 'get totals') as
+        { total_points: number; achievement_count: number; platinum_count: number };
+      return { totalPoints: r.total_points, achievementCount: r.achievement_count, platinumCount: r.platinum_count };
+    },
+
+    async isUnverified(userId: string, gameId: string, since: Date) {
+      const r = check(await db.from('unverified_games').select('checked_at').eq('user_id', userId).eq('game_id', gameId).maybeSingle(), 'is unverified') as
+        { checked_at: string } | null;
+      return !!r && new Date(r.checked_at) >= since;
+    },
+
+    async markUnverified(userId: string, gameId: string, at: Date) {
+      check(await db.from('unverified_games').upsert({ user_id: userId, game_id: gameId, checked_at: at.toISOString() },
+        { onConflict: 'user_id,game_id' }), 'mark unverified');
+    },
+
+    async takeRateToken(userId: string, bucket: string, limit: number, windowSecs: number) {
+      const r = await db.rpc('take_rate_token', { p_user: userId, p_bucket: bucket, p_limit: limit, p_window_secs: windowSecs });
+      if (r.error) throw new Error(`rate token: ${r.error.message}`);
+      return r.data === true;
     },
   };
 }

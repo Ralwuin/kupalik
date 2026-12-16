@@ -139,3 +139,10 @@ test('a network failure becomes UPSTREAM and never carries the API key', async (
     expect(String((e as Error).stack)).not.toContain('SECRETKEY');
   }
 });
+
+test('getGameName reads gameName from the schema response', async () => {
+  const { steam } = api({ 'GetSchemaForGame': { body: { game: { gameName: 'Hollow Knight', availableGameStats: {} } } } });
+  expect(await steam.getGameName(367520)).toBe('Hollow Knight');
+  const empty = api({ 'GetSchemaForGame': { body: { game: {} } } });
+  expect(await empty.steam.getGameName(1)).toBe('');
+});

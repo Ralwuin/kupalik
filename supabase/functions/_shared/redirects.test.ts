@@ -38,3 +38,11 @@ test('withSessionFragment puts tokens after # not ?', () => {
   expect(frag.get('refresh_token')).toBe('RT');
   expect(frag.get('expires_at')).toBe('1800000000');
 });
+
+test('the desktop return address may carry the per-login state, and the session fragment keeps it', () => {
+  const next = 'http://127.0.0.1:5555/callback?s=abc123';
+  expect(isAllowedNext(next, [])).toBe(true);
+  const out = new URL(withSessionFragment(next, { accessToken: 'a', refreshToken: 'r', expiresAt: 1 }));
+  expect(out.searchParams.get('s')).toBe('abc123');
+  expect(out.hash).toContain('refresh_token=r');
+});

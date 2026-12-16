@@ -22,6 +22,7 @@ export interface SteamApi {
   getSchema(appId: number): Promise<SchemaAchievement[]>;
   getGlobalPercentages(appId: number): Promise<Map<string, number>>;
   getPlayerAchievements(steamId: string, appId: number): Promise<PlayerAchievement[]>;
+  getGameName(appId: number): Promise<string>;
 }
 
 const BASE = 'https://api.steampowered.com';
@@ -131,6 +132,12 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
       return list
         .filter((a: Json) => Number(a.achieved) === 1)
         .map((a: Json): PlayerAchievement => ({ apiName: String(a.apiname), unlockedAt: new Date(Number(a.unlocktime) * 1000) }));
+    },
+    async getGameName(appId) {
+      const path = 'ISteamUserStats/GetSchemaForGame/v2/';
+      const r = await call(path, { appid: appId, l: lang });
+      okOrUpstream(r, path);
+      return String(r.body?.game?.gameName ?? '');
     },
   };
 }
