@@ -125,7 +125,7 @@ impl Engine {
         self.app.state::<Arc<ToastController>>().inner().clone()
     }
 
-    async fn api(&self) -> Option<Arc<Api>> {
+    pub async fn api(&self) -> Option<Arc<Api>> {
         self.api.read().await.clone()
     }
 
@@ -248,7 +248,7 @@ impl Engine {
     }
 
     /// Oturum yenilenemiyor (token iptal/süresi dolmuş): yeniden giriş istenir, açılışlar bekleyende kalır.
-    async fn session_lost(&self) {
+    pub(crate) async fn session_lost(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         *self.api.write().await = None;
         *self.started.lock().expect("başlangıç") = false;
@@ -617,6 +617,32 @@ impl Engine {
         if session.is_some() || self.status().now_playing.is_some() {
             let _ = api.set_now_playing(None).await;
         }
+    }
+
+    /// Ayarlardan "Çıkış yap": bekleyenleri bir kez göndermeyi dener, oyunda bilgisini temizler, oturumu ve
+    /// bu hesaba ait yerel durumu siler (başka bir hesapla girişte karışmasın).
+    pub async fn sign_out(&self) {
+        if let Some(api) = self.api().await {
+            self.flush(&api).await;
+        }
+        self.shutdown().await;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *self.api.write().await = None;
+        *self.started.lock().expect("başlangıç") = false;
+        auth::clear();
+        *self.watch.lock().expect("izleyici") = None;
+        for f in ["state.json", "baseline.json", "pending.json", "platinum_shown.json"] {
+            let _ = std::fs::remove_file(self.data_dir.join(f));
+        }
+        *self.local.lock().expect("yerel") = LocalState::default();
+        *self.pending.lock().await = PendingStore::open(self.data_dir.join("pending.json"));
+        *self.platinum_seen.lock().expect("platin") = None;
+        self.info.lock().await.clear();
+        self.caught_live.store(0, Ordering::Relaxed);
+        self.set_status(|s| {
+            let steam_found = s.steam_found;
+            *s = Status { steam_found, ..Status::default() };
+        });
     }
 
     /// "Tekrar dene": gizlilik ayarı düzeltildikten ya da bir hatadan sonra.
