@@ -11,7 +11,7 @@ pub const MAX_MEDIA_BYTES: usize = 5 * 1024 * 1024;
 pub const BIO_MAX: usize = 160;
 pub const SHOWCASE_MAX: usize = 4;
 const UNLOCK_SELECT: &str = "game_id,api_name,unlocked_at,tier,points,rarity_at_unlock,achievements(name,icon_url,global_percent,games(name))";
-const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,last_played,playtime_minutes,games(name,external_id,achievement_count,adult)";
+const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,last_played,playtime_minutes,games(name,external_id,achievement_count,adult,header_url)";
 
 /// PostgREST `in.(…)` listesi: her değer çift tırnakla, içindeki `"` ve `\` kaçışlı.
 pub fn in_list(values: &[&str]) -> String {
@@ -76,7 +76,7 @@ impl Api {
         let u = Self::enc(&uid);
         let rows: Vec<ProfileDb> = self
             .get_json(&format!(
-                "profiles?id=eq.{u}&select=persona_name,avatar_url,avatar_custom_url,cover_url,bio,total_points,achievement_count,platinum_count,showcase,show_in_leaderboard"
+                "profiles?id=eq.{u}&select=persona_name,avatar_url,avatar_custom_url,cover_url,bio,total_points,achievement_count,platinum_count,showcase,show_in_leaderboard,sections"
             ))
             .await?;
         let p = rows.into_iter().next().ok_or(ApiError::Server(404))?;
@@ -106,10 +106,20 @@ impl Api {
             .iter()
             .map(|r| {
                 let g = game_row_from(r);
-                GameCard { game_id: g.game_id, app_id: g.app_id, name: g.name, adult: g.adult }
+                GameCard { game_id: g.game_id, app_id: g.app_id, name: g.name, adult: g.adult, header_url: g.header_url }
             })
             .collect();
-        Ok(build_profile(p, tiers.into_iter().next().unwrap_or_default(), showcase, recent.iter().map(card_from).collect(), platinums))
+        let rarest: Vec<UnlockRowDb> = self
+            .get_json(&format!("user_achievements?user_id=eq.{u}&rarity_at_unlock=not.is.null&select={UNLOCK_SELECT}&order=rarity_at_unlock.asc&limit=4"))
+            .await?;
+        Ok(build_profile(
+            p,
+            tiers.into_iter().next().unwrap_or_default(),
+            showcase,
+            recent.iter().map(card_from).collect(),
+            platinums,
+            rarest.iter().map(card_from).collect(),
+        ))
     }
 
     pub async fn timeline(&self, tz: &str) -> Result<Vec<MonthCount>, ApiError> {
@@ -186,6 +196,9 @@ impl Api {
         body.insert("showcase".into(), showcase.into());
         if let Some(v) = edit.show_in_leaderboard {
             body.insert("show_in_leaderboard".into(), v.into());
+        }
+        if let Some(s) = &edit.sections {
+            body.insert("sections".into(), serde_json::json!(s));
         }
         self.patch_profile(body.into()).await
     }
@@ -274,7 +287,22 @@ mod tests {
             .create_async()
             .await;
         let api = Api::new(&srv.url(), session());
-        let edit = ProfileEdit { bio: Some("ğ".repeat(161)), showcase: five, show_in_leaderboard: Some(false) };
+        let edit = ProfileEdit { bio: Some("ğ".repeat(161)), showcase: five, show_in_leaderboard: Some(false), sections: None };
+        api.update_profile(&edit).await.unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn update_profile_writes_the_chosen_sections() {
+        let mut srv = mockito::Server::new_async().await;
+        let m = srv
+            .mock("PATCH", "/rest/v1/profiles?id=eq.u1")
+            .match_body(Matcher::PartialJson(serde_json::json!({ "sections": ["recent", "featured"] })))
+            .with_status(204)
+            .create_async()
+            .await;
+        let api = Api::new(&srv.url(), session());
+        let edit = ProfileEdit { bio: None, showcase: vec![], show_in_leaderboard: None, sections: Some(vec!["recent".into(), "featured".into()]) };
         api.update_profile(&edit).await.unwrap();
         m.assert_async().await;
     }
@@ -284,7 +312,7 @@ mod tests {
         let mut srv = mockito::Server::new_async().await;
         srv.mock("PATCH", "/rest/v1/profiles?id=eq.u1").with_status(400).with_body(r#"{"code":"P0001","message":"SHOWCASE_INVALID"}"#).create_async().await;
         let api = Api::new(&srv.url(), session());
-        let edit = ProfileEdit { bio: None, showcase: vec![], show_in_leaderboard: None };
+        let edit = ProfileEdit { bio: None, showcase: vec![], show_in_leaderboard: None, sections: None };
         match api.update_profile(&edit).await {
             Err(ApiError::Invalid(msg)) => assert!(msg.contains("Vitrin"), "{msg}"),
             other => panic!("{other:?}"),
@@ -344,7 +372,7 @@ mod tests {
     async fn profile_view_keeps_showcase_order() {
         let mut srv = mockito::Server::new_async().await;
         srv.mock("GET", Matcher::Regex("^/rest/v1/profiles".into()))
-            .with_body(r#"[{"persona_name":"P","avatar_url":null,"avatar_custom_url":null,"cover_url":null,"bio":"b","total_points":0,"achievement_count":2,"platinum_count":0,"showcase":[{"game_id":"steam:2","api_name":"B"},{"game_id":"steam:1","api_name":"A"}],"show_in_leaderboard":true}]"#)
+            .with_body(r#"[{"persona_name":"P","avatar_url":null,"avatar_custom_url":null,"cover_url":null,"bio":"b","total_points":0,"achievement_count":2,"platinum_count":0,"showcase":[{"game_id":"steam:2","api_name":"B"},{"game_id":"steam:1","api_name":"A"}],"show_in_leaderboard":true,"sections":["rarest","featured"]}]"#)
             .create_async()
             .await;
         srv.mock("POST", "/rest/v1/rpc/profile_tiers").with_body(r#"[{"bronze":1,"silver":1,"gold":0}]"#).create_async().await;
@@ -355,6 +383,10 @@ mod tests {
             .create_async()
             .await;
         srv.mock("GET", Matcher::Regex("^/rest/v1/user_achievements.*order=unlocked_at".into())).with_body(format!("[{}]", row("steam:1", "A"))).create_async().await;
+        srv.mock("GET", Matcher::Regex("^/rest/v1/user_achievements.*order=rarity_at_unlock.asc".into()))
+            .with_body(format!("[{},{}]", row("steam:2", "B"), row("steam:1", "A")))
+            .create_async()
+            .await;
         srv.mock("GET", Matcher::Regex("^/rest/v1/user_games".into())).with_body("[]").create_async().await;
         let api = Api::new(&srv.url(), session());
         let v = api.profile_view().await.unwrap();
@@ -362,5 +394,7 @@ mod tests {
         assert_eq!(v.tiers, Tiers { bronze: 1, silver: 1, gold: 0 });
         assert_eq!(v.recent.len(), 1);
         assert_eq!(v.bio.as_deref(), Some("b"));
+        assert_eq!(v.sections, vec!["rarest".to_string(), "featured".to_string()]);
+        assert_eq!(v.rarest.iter().map(|c| c.api_name.as_str()).collect::<Vec<_>>(), vec!["B", "A"]);
     }
 }
