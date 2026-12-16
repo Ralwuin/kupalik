@@ -34,6 +34,7 @@ tiny_http = "0.12"
 base64 = "0.22"
 url = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
 rodio = { version = "0.20", default-features = false, features = ["wav"] }
 windows = { version = "0.61", features = ["Win32_UI_Shell"] }
 

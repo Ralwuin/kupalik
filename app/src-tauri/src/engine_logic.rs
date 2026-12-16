@@ -102,6 +102,7 @@ mod tests {
                     recorded: names.iter().map(|n| Recorded { api_name: n.clone(), tier: Tier::Silver, points: 40, rarity: Some(10.0) }).collect(),
                     missing: vec![],
                     is_platinum: false,
+                    became_platinum: false,
                     platinum_points: None,
                     totals: Totals { total_points: 0, achievement_count: 0, platinum_count: 0 },
                 })
