@@ -15,6 +15,10 @@ pub enum ApiError {
     NotVerified,
     RateLimited,
     Server(u16),
+    /// Gönderilmeden reddedildi: görsel 5 MB'tan büyük.
+    TooLarge,
+    /// Sunucu isteği geçersiz buldu (400); kullanıcıya gösterilecek Türkçe metin.
+    Invalid(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -133,6 +137,11 @@ impl Api {
             200..=299 => Ok(res),
             401 | 403 => Err(ApiError::Unauthorized),
             429 => Err(ApiError::RateLimited),
+            400 => {
+                // Ham sunucu mesajı; kullanıcıya gösterilmeden önce çağıran yer Türkçeye çevirir.
+                let body: serde_json::Value = res.json().await.unwrap_or_default();
+                Err(ApiError::Invalid(body.get("message").and_then(|m| m.as_str()).unwrap_or_default().to_string()))
+            }
             409 => {
                 let body: serde_json::Value = res.json().await.unwrap_or_default();
                 match body.get("error").and_then(|e| e.as_str()) {
@@ -143,6 +152,10 @@ impl Api {
             }
             s => Err(ApiError::Server(s)),
         }
+    }
+
+    pub(crate) fn base_url(&self) -> &str {
+        &self.base
     }
 
     pub(crate) fn rest(&self, path: &str) -> String {

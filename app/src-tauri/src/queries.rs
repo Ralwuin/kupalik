@@ -6,6 +6,10 @@ use crate::views::*;
 use serde::de::DeserializeOwned;
 
 pub const PAGE: usize = 1000;
+/// Profil görseli en fazla 5 MB (kova sınırıyla aynı).
+pub const MAX_MEDIA_BYTES: usize = 5 * 1024 * 1024;
+pub const BIO_MAX: usize = 160;
+pub const SHOWCASE_MAX: usize = 4;
 const UNLOCK_SELECT: &str = "game_id,api_name,unlocked_at,tier,points,rarity_at_unlock,achievements(name,icon_url,global_percent,games(name))";
 const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,last_played,playtime_minutes,games(name,external_id,achievement_count,adult)";
 
@@ -38,6 +42,19 @@ impl Api {
     async fn rpc<T: DeserializeOwned>(&self, name: &str, body: serde_json::Value) -> Result<T, ApiError> {
         let url = self.rest(&format!("rpc/{name}"));
         self.send(self.http.post(url).json(&body)).await?.json().await.map_err(|_| ApiError::Server(200))
+    }
+
+    async fn patch_profile(&self, body: serde_json::Value) -> Result<(), ApiError> {
+        let uid = self.user_id().await;
+        let url = self.rest(&format!("profiles?id=eq.{}", Self::enc(&uid)));
+        match self.send(self.http.patch(url).json(&body)).await {
+            Ok(_) => Ok(()),
+            Err(ApiError::Invalid(m)) if m.contains("SHOWCASE_INVALID") => {
+                Err(ApiError::Invalid("Vitrine yalnızca açtığın başarımları ekleyebilirsin.".into()))
+            }
+            Err(ApiError::Invalid(_)) => Err(ApiError::Invalid("Profil kaydedilemedi: tanıtım en fazla 160 karakter, vitrin en fazla 4 başarım olabilir.".into())),
+            Err(e) => Err(e),
+        }
     }
 
     pub async fn profile_view(&self) -> Result<ProfileView, ApiError> {
@@ -106,6 +123,59 @@ impl Api {
         Ok(build_detail(game, achs, own))
     }
 
+    /// Görseli kullanıcının klasörüne yükler (`<uid>/cover.webp` ya da `avatar.webp`), adresi profile yazar ve döner.
+    pub async fn upload_media(&self, kind: MediaKind, bytes: Vec<u8>) -> Result<String, ApiError> {
+        if bytes.len() > MAX_MEDIA_BYTES {
+            return Err(ApiError::TooLarge);
+        }
+        let uid = self.user_id().await;
+        let path = format!("profile-media/{uid}/{}", kind.file());
+        let req = self
+            .http
+            .post(format!("{}/storage/v1/object/{path}", self.base_url()))
+            .header("x-upsert", "true")
+            .header("content-type", "image/webp")
+            .header("cache-control", "3600")
+            .body(bytes);
+        self.send(req).await.map_err(|e| match e {
+            ApiError::Invalid(_) => ApiError::Invalid("Görsel yüklenemedi: yalnızca JPEG, PNG ya da WebP, en fazla 5 MB.".into()),
+            e => e,
+        })?;
+        // Sürüm eki: aynı dosya adı yeniden yüklenince önbellekteki eski görsel gösterilmesin.
+        let url = format!("{}/storage/v1/object/public/{path}?v={}", self.base_url(), chrono::Utc::now().timestamp());
+        self.patch_profile(serde_json::json!({ kind.column(): url })).await?;
+        Ok(url)
+    }
+
+    pub async fn remove_media(&self, kind: MediaKind) -> Result<(), ApiError> {
+        let uid = self.user_id().await;
+        self.patch_profile(serde_json::json!({ kind.column(): null })).await?;
+        let url = format!("{}/storage/v1/object/profile-media/{uid}/{}", self.base_url(), kind.file());
+        // Dosya zaten yoksa da sorun değil: profil artık onu göstermiyor.
+        let _ = self.send(self.http.delete(url)).await;
+        Ok(())
+    }
+
+    /// Tanıtım 160 karaktere, vitrin 4 öğeye kırpılır; boş tanıtım silinir.
+    pub async fn update_profile(&self, edit: &ProfileEdit) -> Result<(), ApiError> {
+        let mut body = serde_json::Map::new();
+        if let Some(bio) = &edit.bio {
+            let bio: String = bio.trim().chars().take(BIO_MAX).collect();
+            body.insert("bio".into(), if bio.is_empty() { serde_json::Value::Null } else { bio.into() });
+        }
+        let showcase: Vec<serde_json::Value> = edit
+            .showcase
+            .iter()
+            .take(SHOWCASE_MAX)
+            .map(|s| serde_json::json!({ "game_id": s.game_id, "api_name": s.api_name }))
+            .collect();
+        body.insert("showcase".into(), showcase.into());
+        if let Some(v) = edit.show_in_leaderboard {
+            body.insert("show_in_leaderboard".into(), v.into());
+        }
+        self.patch_profile(body.into()).await
+    }
+
     /// Kullanıcının açtığı başarımlar arasında adla arama (vitrin seçimi); boş sorgu → en son açılanlar.
     pub async fn search_unlocked(&self, query: &str, limit: u32) -> Result<Vec<AchCard>, ApiError> {
         let u = Self::enc(&self.user_id().await);
@@ -138,6 +208,73 @@ mod tests {
 
     fn game_json(i: usize) -> String {
         format!(r#"{{"game_id":"steam:{i}","unlocked_count":1,"is_platinum":false,"last_played":null,"playtime_minutes":5,"games":{{"name":"G{i}","external_id":"{i}","achievement_count":2,"adult":null}}}}"#)
+    }
+
+    #[tokio::test]
+    async fn upload_media_puts_to_own_folder_and_saves_url() {
+        let mut srv = mockito::Server::new_async().await;
+        let put = srv
+            .mock("POST", "/storage/v1/object/profile-media/u1/cover.webp")
+            .match_header("x-upsert", "true")
+            .match_header("content-type", "image/webp")
+            .with_status(200)
+            .with_body("{}")
+            .create_async()
+            .await;
+        let prefix = format!("{}/storage/v1/object/public/profile-media/u1/cover.webp?v=", srv.url());
+        let patch = srv
+            .mock("PATCH", "/rest/v1/profiles?id=eq.u1")
+            .match_body(Matcher::Regex(format!(r#""cover_url":"{}\d+""#, regex_escape(&prefix))))
+            .with_status(204)
+            .create_async()
+            .await;
+        let api = Api::new(&srv.url(), session());
+        let url = api.upload_media(MediaKind::Cover, vec![1, 2, 3]).await.unwrap();
+        assert!(url.starts_with(&prefix), "{url}");
+        put.assert_async().await;
+        patch.assert_async().await;
+    }
+
+    fn regex_escape(s: &str) -> String {
+        s.chars().map(|c| if r"\.+*?()|[]{}^$".contains(c) { format!(r"\{c}") } else { c.to_string() }).collect()
+    }
+
+    #[tokio::test]
+    async fn upload_over_5mb_is_rejected_without_request() {
+        let mut srv = mockito::Server::new_async().await;
+        let none = srv.mock("POST", Matcher::Any).expect(0).create_async().await;
+        let api = Api::new(&srv.url(), session());
+        assert_eq!(api.upload_media(MediaKind::Avatar, vec![0; MAX_MEDIA_BYTES + 1]).await, Err(ApiError::TooLarge));
+        none.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn update_profile_trims_to_limits() {
+        let mut srv = mockito::Server::new_async().await;
+        let five: Vec<ShowcaseItem> = (0..5).map(|i| ShowcaseItem { game_id: format!("steam:{i}"), api_name: "A".into() }).collect();
+        let expected_showcase: Vec<serde_json::Value> = (0..4).map(|i| serde_json::json!({ "game_id": format!("steam:{i}"), "api_name": "A" })).collect();
+        let m = srv
+            .mock("PATCH", "/rest/v1/profiles?id=eq.u1")
+            .match_body(Matcher::Json(serde_json::json!({ "bio": "ğ".repeat(160), "showcase": expected_showcase, "show_in_leaderboard": false })))
+            .with_status(204)
+            .create_async()
+            .await;
+        let api = Api::new(&srv.url(), session());
+        let edit = ProfileEdit { bio: Some("ğ".repeat(161)), showcase: five, show_in_leaderboard: Some(false) };
+        api.update_profile(&edit).await.unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn showcase_invalid_maps_to_turkish_error() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("PATCH", "/rest/v1/profiles?id=eq.u1").with_status(400).with_body(r#"{"code":"P0001","message":"SHOWCASE_INVALID"}"#).create_async().await;
+        let api = Api::new(&srv.url(), session());
+        let edit = ProfileEdit { bio: None, showcase: vec![], show_in_leaderboard: None };
+        match api.update_profile(&edit).await {
+            Err(ApiError::Invalid(msg)) => assert!(msg.contains("Vitrin"), "{msg}"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
