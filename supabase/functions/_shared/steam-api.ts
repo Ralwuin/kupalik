@@ -33,7 +33,7 @@ const fromUnix = (s: number): Date | null => (s ? new Date(s * 1000) : null);
 // deno-lint-ignore no-explicit-any
 type Json = any;
 
-export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang?: string }): SteamApi {
+export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang?: string; storeTimeoutMs?: number }): SteamApi {
   const lang = opts.lang ?? 'turkish';
 
   async function call(path: string, params: Record<string, string | number>): Promise<{ status: number; body: Json }> {
@@ -140,9 +140,9 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
       const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&l=turkish`;
       let res: Response;
       try {
-        res = await opts.fetch(url);
+        res = await opts.fetch(url, { signal: AbortSignal.timeout(opts.storeTimeoutMs ?? 3000) });
       } catch {
-        throw new SteamApiError('UPSTREAM', 'Network error on appdetails');
+        throw new SteamApiError('UPSTREAM', 'Network error or timeout on appdetails');
       }
       if (res.status === 429) throw new SteamApiError('RATE_LIMITED', 'Steam store rate limit');
       if (!res.ok) throw new SteamApiError('UPSTREAM', `Steam store ${res.status}`);

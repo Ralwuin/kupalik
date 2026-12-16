@@ -41,6 +41,24 @@ impl Settings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutostartAction {
+    Nothing,
+    EnableFirstTime,
+    /// Zaten açık: kaydı bu exe'nin yolu ile yenile (ör. geliştirme sürümünden kalan eski yol).
+    Refresh,
+}
+
+/// "Windows ile başlat" açılışta ne yapılmalı. Geliştirme derlemesi kayıt defterine asla yazmaz.
+pub fn autostart_action(debug: bool, initialized: bool, enabled: bool) -> AutostartAction {
+    match (debug, initialized, enabled) {
+        (true, _, _) => AutostartAction::Nothing,
+        (false, false, _) => AutostartAction::EnableFirstTime,
+        (false, true, true) => AutostartAction::Refresh,
+        (false, true, false) => AutostartAction::Nothing,
+    }
+}
+
 /// Uygulama durumunda tutulan ayarlar ve dosya yolu.
 pub struct SettingsStore {
     pub path: std::path::PathBuf,
@@ -88,6 +106,19 @@ mod tests {
         assert_eq!(Settings::load(&p).volume, 1.0);
         std::fs::write(&p, r#"{"volume":-1}"#).unwrap();
         assert_eq!(Settings::load(&p).volume, 0.0);
+    }
+
+    #[test]
+    fn autostart_is_never_registered_from_a_debug_build() {
+        assert_eq!(autostart_action(true, false, false), AutostartAction::Nothing);
+        assert_eq!(autostart_action(true, true, true), AutostartAction::Nothing);
+    }
+
+    #[test]
+    fn release_enables_once_then_keeps_the_path_fresh() {
+        assert_eq!(autostart_action(false, false, false), AutostartAction::EnableFirstTime);
+        assert_eq!(autostart_action(false, true, false), AutostartAction::Nothing, "kullanıcı kapattıysa kapalı kalır");
+        assert_eq!(autostart_action(false, true, true), AutostartAction::Refresh, "kayıt eski bir exe'yi gösterebilir");
     }
 
     #[test]

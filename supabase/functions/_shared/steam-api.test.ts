@@ -162,3 +162,11 @@ test('getContentDescriptors returns null for removed apps and [] when there are 
 test('getContentDescriptors maps 429 to RATE_LIMITED', async () => {
   expect(await errorCode(api({ 'appdetails': { status: 429, body: null } }).steam.getContentDescriptors(1))).toBe('RATE_LIMITED');
 });
+
+test('a hung store request gives up as UPSTREAM instead of blocking', async () => {
+  const hung = ((_: unknown, init?: RequestInit) => new Promise((_r, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+  })) as typeof fetch;
+  const steam = createSteamApi({ apiKey: 'KEY', fetch: hung, storeTimeoutMs: 50 });
+  expect(await errorCode(steam.getContentDescriptors(1))).toBe('UPSTREAM');
+});

@@ -75,7 +75,8 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
 function AchLine({ a }: { a: AchRow }) {
   const [reveal, setReveal] = useState(false);
   const locked = !a.unlockedAt;
-  const secret = a.hidden && locked && !reveal;
+  const noText = !a.description.trim();
+  const secret = a.hidden && locked && !reveal && !noText;
   return (
     <div className={`aline ${locked ? "locked" : ""}`}>
       <Img src={locked ? (a.iconGrayUrl ?? a.iconUrl) : a.iconUrl} className="aic" />
@@ -84,7 +85,7 @@ function AchLine({ a }: { a: AchRow }) {
         {secret ? (
           <button className="secret" onClick={() => setReveal(true)}>Gizli başarım — göstermek için tıkla</button>
         ) : (
-          <div className="adesc">{a.description}</div>
+          <div className="adesc">{noText ? (a.hidden ? "Steam bu gizli başarımın açıklamasını paylaşmıyor." : "") : a.description}</div>
         )}
       </div>
       <div className="aside">

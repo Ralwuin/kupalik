@@ -11,6 +11,10 @@ describe("format", () => {
     expect(fmtPercent(0.3)).toBe("%0,3");
     expect(fmtPercent(12.94)).toBe("%12,9");
     expect(fmtPercent(null)).toBe("—");
+    // Çok nadir başarımlar "%0,0" görünmesin.
+    expect(fmtPercent(0.03)).toBe("%0,03");
+    expect(fmtPercent(0.004)).toBe("%0,01");
+    expect(fmtPercent(0)).toBe("%0");
   });
 
   test("time ago in Turkish", () => {

@@ -6,6 +6,8 @@ import { SteamApiError } from './steam-api.ts';
 import type { SteamApi } from './steam-api.ts';
 
 export const META_BATCH = 20;
+/** Kütüphane senkronunu bekletmemek için bu adıma ayrılan en uzun süre. */
+export const META_BUDGET_MS = 5000;
 
 /** Steam içerik etiketleri: 3 veya 4 varsa ya da 1 olup 2 (şiddet) yoksa yetişkin. */
 export function isAdult(ids: number[]): boolean {
@@ -17,10 +19,13 @@ export async function fillGameMeta(
   deps: { steam: SteamApi; repo: Repo },
   userId: string,
   limit: number = META_BATCH,
+  budgetMs: number = META_BUDGET_MS,
 ): Promise<number> {
+  const stopAt = Date.now() + budgetMs;
   const todo = await deps.repo.gamesMissingAdult(userId, limit);
   let done = 0;
   for (const g of todo) {
+    if (Date.now() >= stopAt) break;
     try {
       const ids = await deps.steam.getContentDescriptors(g.appId);
       // Mağazadan kaldırılmış oyun: bilinmiyor ama tekrar sorulmasın diye yetişkin değil sayılır.
