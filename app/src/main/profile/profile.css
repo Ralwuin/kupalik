@@ -100,3 +100,10 @@
 .ylist button:hover, .ylist button:focus-visible { background: var(--s2); }
 .ylist button.on { background: var(--tx); color: #0b0d10; }
 .ylist button.on span { color: #0b0d10; opacity: .6; }
+
+/* Vitrinler */
+.sect { margin-top: 14px; }
+.profile-empty { margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--t2); }
+.profile-empty p { margin: 0; }
+.sect .vit button { padding: 12px 8px; }
+.sect .vit img, .sect .vit .ph { width: 88px; margin: 0 auto; }

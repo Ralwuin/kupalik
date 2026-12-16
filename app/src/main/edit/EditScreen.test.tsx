@@ -6,7 +6,7 @@ const card = (n: string): AchCard => ({ gameId: "steam:1", appId: 1, gameName: "
 const profile: ProfileView = {
   personaName: "Oyuncu", avatarUrl: null, coverUrl: null, bio: "Merhaba", level: 2, levelInto: 10, levelNext: 140,
   totalPoints: 110, achievementCount: 6, platinumCount: 0, tiers: { bronze: 6, silver: 0, gold: 0 },
-  showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true, sections: [], rarest: [],
+  showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true, sections: ["featured"], rarest: [],
 };
 const saveProfile = vi.fn();
 vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(profile), loadGames: () => Promise.resolve([]), invalidate: () => {} }));
@@ -56,5 +56,22 @@ describe("EditScreen", () => {
     await waitFor(() => expect(screen.getByText("Profil kaydedilemedi.")).toBeTruthy());
     expect(bio.value).toBe("Yeni tanıtım");
     expect(nav.go).not.toHaveBeenCalled();
+  });
+});
+
+describe("EditScreen showcases", () => {
+  test("showcases are added from a list, reordered, removed, and saved in that order", async () => {
+    saveProfile.mockReset().mockResolvedValue(undefined);
+    render(<EditScreen nav={nav} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Vitrin ekle" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /En nadir başarımlarım/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Vitrin ekle" }));
+    expect(screen.queryByRole("menuitem", { name: /En nadir başarımlarım/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Son açılanlar/ }));
+    fireEvent.click(screen.getByRole("button", { name: "En nadir başarımlarım yukarı taşı" }));
+    fireEvent.click(screen.getByRole("button", { name: "Son açılanlar vitrinini kaldır" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalled());
+    expect(saveProfile.mock.calls[0][0].sections).toEqual(["rarest", "featured"]);
   });
 });
