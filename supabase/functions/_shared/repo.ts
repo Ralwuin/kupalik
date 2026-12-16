@@ -65,6 +65,9 @@ export interface Repo {
   markUnverified(userId: string, gameId: string, at: Date): Promise<void>;
   /** Kullanıcı başına istek sınırı: pencerede `limit`'i aşmadıysa true. */
   takeRateToken(userId: string, bucket: string, limit: number, windowSecs: number): Promise<boolean>;
+  /** Kullanıcının oyunlarından yetişkin bayrağı henüz bilinmeyenler. */
+  gamesMissingAdult(userId: string, limit: number): Promise<{ gameId: string; appId: number }[]>;
+  setGameAdult(gameId: string, adult: boolean): Promise<void>;
 }
 
 export const gameIdFor = (appId: number): string => `steam:${appId}`;

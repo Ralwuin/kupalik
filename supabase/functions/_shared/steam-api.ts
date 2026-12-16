@@ -23,6 +23,8 @@ export interface SteamApi {
   getGlobalPercentages(appId: number): Promise<Map<string, number>>;
   getPlayerAchievements(steamId: string, appId: number): Promise<PlayerAchievement[]>;
   getGameName(appId: number): Promise<string>;
+  /** Mağaza içerik etiketleri; uygulama mağazadan kalkmışsa null. */
+  getContentDescriptors(appId: number): Promise<number[] | null>;
 }
 
 const BASE = 'https://api.steampowered.com';
@@ -133,6 +135,29 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
         .filter((a: Json) => Number(a.achieved) === 1)
         .map((a: Json): PlayerAchievement => ({ apiName: String(a.apiname), unlockedAt: new Date(Number(a.unlocktime) * 1000) }));
     },
+    async getContentDescriptors(appId) {
+      // Mağaza API'si anahtar istemez; anahtar bu adrese hiç gönderilmez.
+      const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&l=turkish`;
+      let res: Response;
+      try {
+        res = await opts.fetch(url);
+      } catch {
+        throw new SteamApiError('UPSTREAM', 'Network error on appdetails');
+      }
+      if (res.status === 429) throw new SteamApiError('RATE_LIMITED', 'Steam store rate limit');
+      if (!res.ok) throw new SteamApiError('UPSTREAM', `Steam store ${res.status}`);
+      let body: Json = null;
+      try {
+        body = await res.json();
+      } catch {
+        throw new SteamApiError('UPSTREAM', 'Steam store returned non-JSON');
+      }
+      const entry = body?.[String(appId)];
+      if (!entry?.success) return null;
+      const ids = entry.data?.content_descriptors?.ids;
+      return Array.isArray(ids) ? ids.map(Number) : [];
+    },
+
     async getGameName(appId) {
       const path = 'ISteamUserStats/GetSchemaForGame/v2/';
       const r = await call(path, { appid: appId, l: lang });

@@ -24,6 +24,7 @@ export class FakeRepo implements Repo {
   refreshCalls = 0;
   unverified = new Map<string, Date>(); // `${userId}|${gameId}`
   rateAllowed = true;
+  adult = new Map<string, boolean>(); // gameId → yetişkin mi
 
   userGame(userId: string, gameId: string): UserGame {
     const ug = this.userGames.get(`${userId}|${gameId}`);
@@ -145,5 +146,18 @@ export class FakeRepo implements Repo {
 
   async takeRateToken(_userId: string, _bucket: string, _limit: number, _windowSecs: number) {
     return this.rateAllowed;
+  }
+
+  async gamesMissingAdult(userId: string, limit: number) {
+    const out: { gameId: string; appId: number }[] = [];
+    for (const [key, ug] of this.userGames) {
+      const [uid, gameId] = key.split('|');
+      if (uid === userId && !this.adult.has(gameId)) out.push({ gameId, appId: ug.appId });
+    }
+    return out.slice(0, limit);
+  }
+
+  async setGameAdult(gameId: string, adult: boolean) {
+    this.adult.set(gameId, adult);
   }
 }

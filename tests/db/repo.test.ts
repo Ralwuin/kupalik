@@ -200,3 +200,35 @@ describe.skipIf(!ready)('supabase repo review fixes', () => {
     expect(r.error !== null || (r.data ?? []).length === 0).toBe(true);
   });
 });
+
+describe.skipIf(!ready)('supabase repo game meta', () => {
+  let admin: SupabaseClient;
+  let userId: string;
+  const tag = Math.random().toString(36).slice(2, 10);
+  const appId = 930000000 + Math.floor(Math.random() * 99999);
+  const gameId = `steam:${appId}`;
+
+  beforeAll(async () => {
+    admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const u = await admin.auth.admin.createUser({ email: `meta-${tag}@steam.invalid`, email_confirm: true });
+    if (u.error) throw u.error;
+    userId = u.data.user.id;
+    const p = await admin.from('profiles').insert({ id: userId, steam_id: `meta${tag}`, persona_name: 'Meta' });
+    if (p.error) throw p.error;
+  });
+
+  afterAll(async () => {
+    if (userId) await admin.auth.admin.deleteUser(userId);
+    if (admin) await admin.from('games').delete().eq('id', gameId);
+  });
+
+  test('gamesMissingAdult lists games with unknown adult flag until setGameAdult', async () => {
+    const repo = createSupabaseRepo(admin);
+    await repo.addUserGame(userId, { appId, name: 'Meta Game' }, 'owned');
+    expect(await repo.gamesMissingAdult(userId, 20)).toEqual([{ gameId, appId }]);
+    await repo.setGameAdult(gameId, true);
+    expect(await repo.gamesMissingAdult(userId, 20)).toEqual([]);
+    const g = await admin.from('games').select('adult').eq('id', gameId).single();
+    expect(g.data!.adult).toBe(true);
+  });
+});

@@ -11,6 +11,8 @@ export interface FakeSteamData {
   /** `${method}:${appId}` → bir kez fırlatılacak hata */
   failOnce: Record<string, SteamErrorCode | 'BUG'>;
   names: Record<number, string>;
+  /** appId → içerik etiketleri (null = mağazadan kalkmış); tanımsızsa [] */
+  descriptors: Record<number, number[] | null>;
 }
 
 export class FakeSteam implements SteamApi {
@@ -18,7 +20,7 @@ export class FakeSteam implements SteamApi {
   data: FakeSteamData;
 
   constructor(data: Partial<FakeSteamData>) {
-    this.data = { owned: [], schemas: {}, percents: {}, player: {}, failOnce: {}, names: {}, ...data };
+    this.data = { owned: [], schemas: {}, percents: {}, player: {}, failOnce: {}, names: {}, descriptors: {}, ...data };
   }
 
   private hit(method: string, appId?: number) {
@@ -66,6 +68,11 @@ export class FakeSteam implements SteamApi {
   async getGameName(appId: number) {
     this.hit('getGameName', appId);
     return this.data.names[appId] ?? '';
+  }
+
+  async getContentDescriptors(appId: number) {
+    this.hit('getContentDescriptors', appId);
+    return appId in this.data.descriptors ? this.data.descriptors[appId] : [];
   }
 }
 

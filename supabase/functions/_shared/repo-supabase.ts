@@ -206,5 +206,16 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       if (r.error) throw new Error(`rate token: ${r.error.message}`);
       return r.data === true;
     },
+
+    async gamesMissingAdult(userId: string, limit: number) {
+      const rows = (check(await db.from('user_games').select('game_id, games!inner(external_id, adult)')
+        .eq('user_id', userId).is('games.adult', null).limit(limit), 'games missing adult') as unknown) as
+        { game_id: string; games: { external_id: string } }[];
+      return rows.map((r) => ({ gameId: r.game_id, appId: Number(r.games.external_id) }));
+    },
+
+    async setGameAdult(gameId: string, adult: boolean) {
+      check(await db.from('games').update({ adult }).eq('id', gameId), 'set game adult');
+    },
   };
 }
