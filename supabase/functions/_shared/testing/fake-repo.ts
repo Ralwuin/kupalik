@@ -13,6 +13,7 @@ interface UserGame {
   platinumAt?: Date;
   platinumPoints?: number;
   source: GameSource;
+  lastSyncedAt?: Date;
 }
 
 export class FakeRepo implements Repo {
@@ -21,6 +22,8 @@ export class FakeRepo implements Repo {
   userGames = new Map<string, UserGame>(); // `${userId}|${gameId}`
   unlocks = new Map<string, Map<string, UnlockRow>>(); // `${userId}|${gameId}`
   refreshCalls = 0;
+  unverified = new Map<string, Date>(); // `${userId}|${gameId}`
+  rateAllowed = true;
 
   userGame(userId: string, gameId: string): UserGame {
     const ug = this.userGames.get(`${userId}|${gameId}`);
@@ -105,7 +108,7 @@ export class FakeRepo implements Repo {
 
   async getUserGame(userId: string, gameId: string): Promise<UserGameInfo | null> {
     const ug = this.userGames.get(`${userId}|${gameId}`);
-    return ug ? { isPlatinum: ug.isPlatinum, platinumPoints: ug.platinumPoints ?? null, source: ug.source } : null;
+    return ug ? { isPlatinum: ug.isPlatinum, platinumPoints: ug.platinumPoints ?? null, source: ug.source, lastSyncedAt: ug.lastSyncedAt ?? null } : null;
   }
 
   async addUserGame(userId: string, game: { appId: number; name: string }, source: GameSource) {
@@ -129,5 +132,18 @@ export class FakeRepo implements Repo {
     for (const [key, m] of this.unlocks) if (key.startsWith(userId + '|')) for (const u of m.values()) { points += u.points; count++; }
     for (const [key, ug] of this.userGames) if (key.startsWith(userId + '|') && ug.isPlatinum) { plats++; points += ug.platinumPoints ?? 0; }
     return { totalPoints: points, achievementCount: count, platinumCount: plats };
+  }
+
+  async isUnverified(userId: string, gameId: string, since: Date) {
+    const at = this.unverified.get(`${userId}|${gameId}`);
+    return !!at && at >= since;
+  }
+
+  async markUnverified(userId: string, gameId: string, at: Date) {
+    this.unverified.set(`${userId}|${gameId}`, at);
+  }
+
+  async takeRateToken(_userId: string, _bucket: string, _limit: number, _windowSecs: number) {
+    return this.rateAllowed;
   }
 }

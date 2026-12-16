@@ -11,6 +11,10 @@ import { syncGame } from './sync.ts';
 type Deps = { steam: SteamApi; repo: Repo; now: () => Date };
 
 export const MAX_LOCAL_GAMES = 300;
+/** Doğrulanamayan oyun bu süre boyunca Steam'e yeniden sorulmaz. */
+export const UNVERIFIED_TTL_MS = 7 * 86_400_000;
+/** Aynı oyun bu süreden kısa aralıkla Steam'den yeniden çekilmez (toplu/tekrar istekler için). */
+export const RESYNC_MIN_MS = 10_000;
 
 export class UnlockError extends Error {
   code: 'NOT_VERIFIED';
@@ -25,6 +29,8 @@ export interface RecordResult {
   recorded: { apiName: string; tier: Tier; points: number; rarity: number | null }[];
   missing: string[];
   isPlatinum: boolean;
+  /** Bu çağrıyla ilk kez platin olduysa true (platin bildirimi yalnızca o zaman). */
+  becamePlatinum: boolean;
   platinumPoints: number | null;
   totals: ProfileTotals;
 }
@@ -50,20 +56,30 @@ export async function recordUnlocks(
   const { steam, repo } = deps;
   const gameId = gameIdFor(appId);
 
+  const now = deps.now();
   let ug = await repo.getUserGame(userId, gameId);
   if (!ug) {
+    if (await repo.isUnverified(userId, gameId, new Date(now.getTime() - UNVERIFIED_TTL_MS))) {
+      throw new UnlockError(`App ${appId} was recently found unverifiable`);
+    }
     const own = (await steam.getOwnedGames(steamId)).find((g) => g.appId === appId);
     if (own) {
       await repo.addUserGame(userId, { appId, name: own.name }, 'owned');
     } else if (await steamConfirms(steam, steamId, appId)) {
       await repo.addUserGame(userId, { appId, name: await steam.getGameName(appId) }, 'shared');
     } else {
+      await repo.markUnverified(userId, gameId, now);
       throw new UnlockError(`Steam does not confirm app ${appId} for this user`);
     }
   }
 
-  await syncGame(deps, userId, steamId, gameId, appId, ug?.isPlatinum ?? false);
-  await repo.refreshProfileStats(userId);
+  const wasPlatinum = ug?.isPlatinum ?? false;
+  const fresh = ug?.lastSyncedAt && now.getTime() - ug.lastSyncedAt.getTime() < RESYNC_MIN_MS;
+  if (!fresh) {
+    await syncGame(deps, userId, steamId, gameId, appId, wasPlatinum);
+    await repo.updateUserGame(userId, gameId, { lastSyncedAt: now });
+    await repo.refreshProfileStats(userId);
+  }
 
   const rows = await repo.getUnlocks(userId, gameId, apiNames);
   const found = new Set(rows.map((r) => r.apiName));
@@ -72,6 +88,7 @@ export async function recordUnlocks(
     recorded: rows.map((r) => ({ apiName: r.apiName, tier: r.tier, points: r.points, rarity: r.rarityAtUnlock })),
     missing: apiNames.filter((n) => !found.has(n)),
     isPlatinum: ug?.isPlatinum ?? false,
+    becamePlatinum: !wasPlatinum && (ug?.isPlatinum ?? false),
     platinumPoints: ug?.platinumPoints ?? null,
     totals: await repo.getProfileTotals(userId),
   };
@@ -94,11 +111,18 @@ export async function registerLocalGames(
       skipped.push(appId);
       continue;
     }
+    const gameId = gameIdFor(appId);
+    const now = deps.now();
+    if (await repo.isUnverified(userId, gameId, new Date(now.getTime() - UNVERIFIED_TTL_MS))) {
+      skipped.push(appId);
+      continue;
+    }
     try {
       if (await steamConfirms(steam, steamId, appId)) {
         await repo.addUserGame(userId, { appId, name: await steam.getGameName(appId) }, 'shared');
         added.push(appId);
       } else {
+        await repo.markUnverified(userId, gameId, now);
         skipped.push(appId);
       }
     } catch (e) {

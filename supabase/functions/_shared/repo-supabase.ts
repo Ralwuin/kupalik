@@ -148,6 +148,7 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       if (p.isPlatinum !== undefined) row.is_platinum = p.isPlatinum;
       if (p.platinumAt !== undefined) row.platinum_at = p.platinumAt.toISOString();
       if (p.platinumPoints !== undefined) row.platinum_points = p.platinumPoints;
+      if (p.lastSyncedAt !== undefined) row.last_synced_at = p.lastSyncedAt.toISOString();
       check(await db.from('user_games').update(row).eq('user_id', userId).eq('game_id', gameId), 'update user game');
     },
 
@@ -156,10 +157,10 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
     },
 
     async getUserGame(userId: string, gameId: string): Promise<UserGameInfo | null> {
-      const r = check(await db.from('user_games').select('is_platinum, platinum_points, source')
+      const r = check(await db.from('user_games').select('is_platinum, platinum_points, source, last_synced_at')
         .eq('user_id', userId).eq('game_id', gameId).maybeSingle(), 'get user game') as
-        { is_platinum: boolean; platinum_points: number | null; source: GameSource } | null;
-      return r ? { isPlatinum: r.is_platinum, platinumPoints: r.platinum_points, source: r.source } : null;
+        { is_platinum: boolean; platinum_points: number | null; source: GameSource; last_synced_at: string | null } | null;
+      return r ? { isPlatinum: r.is_platinum, platinumPoints: r.platinum_points, source: r.source, lastSyncedAt: toDate(r.last_synced_at) } : null;
     },
 
     async addUserGame(userId: string, game: { appId: number; name: string }, source: GameSource) {
@@ -187,6 +188,23 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       const r = check(await db.from('profiles').select('total_points, achievement_count, platinum_count').eq('id', userId).single(), 'get totals') as
         { total_points: number; achievement_count: number; platinum_count: number };
       return { totalPoints: r.total_points, achievementCount: r.achievement_count, platinumCount: r.platinum_count };
+    },
+
+    async isUnverified(userId: string, gameId: string, since: Date) {
+      const r = check(await db.from('unverified_games').select('checked_at').eq('user_id', userId).eq('game_id', gameId).maybeSingle(), 'is unverified') as
+        { checked_at: string } | null;
+      return !!r && new Date(r.checked_at) >= since;
+    },
+
+    async markUnverified(userId: string, gameId: string, at: Date) {
+      check(await db.from('unverified_games').upsert({ user_id: userId, game_id: gameId, checked_at: at.toISOString() },
+        { onConflict: 'user_id,game_id' }), 'mark unverified');
+    },
+
+    async takeRateToken(userId: string, bucket: string, limit: number, windowSecs: number) {
+      const r = await db.rpc('take_rate_token', { p_user: userId, p_bucket: bucket, p_limit: limit, p_window_secs: windowSecs });
+      if (r.error) throw new Error(`rate token: ${r.error.message}`);
+      return r.data === true;
     },
   };
 }

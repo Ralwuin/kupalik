@@ -133,6 +133,11 @@ export async function handleSyncGames(req: Request, cfg: FnConfig, fetchFn: type
 
 const isAppId = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 2 ** 31;
 const MAX_API_NAMES = 200;
+/** Kullanıcı başına istek sınırları (Steam anahtarının günlük kotasını tek bir kullanıcının tüketmesine karşı). */
+export const RATE = {
+  recordUnlock: { bucket: 'record-unlock', limit: 120, windowSecs: 600 },
+  registerLocalGames: { bucket: 'register-local-games', limit: 20, windowSecs: 3600 },
+} as const;
 
 async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   try {
@@ -155,9 +160,13 @@ export async function handleRecordUnlock(req: Request, cfg: FnConfig, fetchFn: t
   const admin = createClient(cfg.supabaseUrl, cfg.serviceKey, noSession);
   const who = await currentUser(req, admin);
   if (who instanceof Response) return who;
+  const repo = createSupabaseRepo(admin);
+  if (!(await repo.takeRateToken(who.userId, RATE.recordUnlock.bucket, RATE.recordUnlock.limit, RATE.recordUnlock.windowSecs))) {
+    return json(429, { error: 'RATE_LIMITED' });
+  }
   try {
     const steam = createSteamApi({ apiKey: cfg.steamApiKey, fetch: fetchFn });
-    const deps = { steam, repo: createSupabaseRepo(admin), now: () => new Date() };
+    const deps = { steam, repo, now: () => new Date() };
     return json(200, await recordUnlocks(deps, who.userId, who.steamId, body.app_id, [...new Set(names as string[])]));
   } catch (e) {
     if (e instanceof UnlockError) return json(409, { error: e.code });
@@ -176,9 +185,14 @@ export async function handleRegisterLocalGames(req: Request, cfg: FnConfig, fetc
   const admin = createClient(cfg.supabaseUrl, cfg.serviceKey, noSession);
   const who = await currentUser(req, admin);
   if (who instanceof Response) return who;
+  const repo = createSupabaseRepo(admin);
+  const r = RATE.registerLocalGames;
+  if (!(await repo.takeRateToken(who.userId, r.bucket, r.limit, r.windowSecs))) {
+    return json(429, { error: 'RATE_LIMITED' });
+  }
   try {
     const steam = createSteamApi({ apiKey: cfg.steamApiKey, fetch: fetchFn });
-    const deps = { steam, repo: createSupabaseRepo(admin), now: () => new Date() };
+    const deps = { steam, repo, now: () => new Date() };
     return json(200, await registerLocalGames(deps, who.userId, who.steamId, ids as number[]));
   } catch (e) {
     return steamErrorResponse(e);

@@ -31,11 +31,12 @@ export interface UserGamePatch {
   isPlatinum?: boolean;
   platinumAt?: Date;
   platinumPoints?: number;
+  lastSyncedAt?: Date;
 }
 
 export type GameSource = 'owned' | 'shared';
 
-export interface UserGameInfo { isPlatinum: boolean; platinumPoints: number | null; source: GameSource }
+export interface UserGameInfo { isPlatinum: boolean; platinumPoints: number | null; source: GameSource; lastSyncedAt: Date | null }
 
 export interface ProfileTotals { totalPoints: number; achievementCount: number; platinumCount: number }
 
@@ -59,6 +60,11 @@ export interface Repo {
   addUserGame(userId: string, game: { appId: number; name: string }, source: GameSource): Promise<void>;
   getUnlocks(userId: string, gameId: string, apiNames: string[]): Promise<UnlockRow[]>;
   getProfileTotals(userId: string): Promise<ProfileTotals>;
+  /** Steam bu oyunu kullanıcı için `since`'ten beri doğrulamadıysa true (tekrar sorma). */
+  isUnverified(userId: string, gameId: string, since: Date): Promise<boolean>;
+  markUnverified(userId: string, gameId: string, at: Date): Promise<void>;
+  /** Kullanıcı başına istek sınırı: pencerede `limit`'i aşmadıysa true. */
+  takeRateToken(userId: string, bucket: string, limit: number, windowSecs: number): Promise<boolean>;
 }
 
 export const gameIdFor = (appId: number): string => `steam:${appId}`;
