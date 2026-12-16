@@ -63,5 +63,5 @@
 .secret { all: unset; font-size: 12.5px; color: var(--t3); cursor: pointer; border-bottom: 1px dashed var(--ln2); }
 .secret:hover { color: var(--t2); }
 .secret:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
-.aside { display: grid; grid-template-columns: 70px 84px 112px; gap: 10px; align-items: center; text-align: right; font-size: 12.5px; }
+.aside { display: grid; grid-template-columns: 70px 112px; gap: 10px; align-items: center; text-align: right; font-size: 12.5px; }
 .aside .when { color: var(--t3); font-size: 12px; }

@@ -18,4 +18,10 @@ describe("GameCover", () => {
     expect(screen.getByText("How to Fish")).toBeTruthy();
     expect(container.querySelector("img")).toBeNull();
   });
+
+  test("when the standard covers fail, the store header image is used", () => {
+    const { container } = render(<GameCover appId={30} name="Yeni Oyun" adult={false} headerUrl="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/30/abc/header.jpg?t=1" />);
+    for (let i = 0; i < 4; i++) fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")!.getAttribute("src")).toBe("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/30/abc/header.jpg?t=1");
+  });
 });

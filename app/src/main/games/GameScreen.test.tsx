@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { GameDetail } from "../api";
 
 const detail: GameDetail = {
-  game: { gameId: "steam:5", appId: 5, name: "Örnek Oyun", unlocked: 1, total: 2, isPlatinum: false, lastPlayed: null, playtimeMinutes: 90, adult: false },
+  game: { gameId: "steam:5", appId: 5, name: "Örnek Oyun", unlocked: 1, total: 2, isPlatinum: false, lastPlayed: null, playtimeMinutes: 90, adult: false, headerUrl: null },
   tiers: { bronze: 1, silver: 0, gold: 0 },
   achievements: [
     { apiName: "U", name: "İlk Adım", description: "Oyuna başla.", hidden: false, iconUrl: null, iconGrayUrl: null, percent: 80, tier: "bronze", points: 15, unlockedAt: "2026-01-01T00:00:00Z" },
@@ -32,6 +32,12 @@ describe("GameScreen", () => {
     await screen.findByText("Boş Sır");
     expect(screen.getByText("Steam bu gizli başarımın açıklamasını paylaşmıyor.")).toBeTruthy();
     detail.achievements.pop();
+  });
+
+  test("achievement rows do not show points", async () => {
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Sır");
+    expect(document.body.textContent).not.toMatch(/puan/i);
   });
 
   test("filters narrow the list", async () => {

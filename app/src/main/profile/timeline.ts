@@ -3,16 +3,19 @@ import type { MonthCount } from "../api";
 
 export interface YearData { year: number; total: number; months: number[]; platinumMonths: boolean[] }
 
+/** Steam başarımları 2007'de başladı; daha eski tarihler (ör. boş tarihin okunduğu 1970) yok sayılır. */
+export const MIN_YEAR = 2007;
+
 export function firstYear(rows: MonthCount[]): number | null {
-  return rows.length ? Math.min(...rows.map((r) => r.year)) : null;
+  const ys = rows.map((r) => r.year).filter((y) => y >= MIN_YEAR);
+  return ys.length ? Math.min(...ys) : null;
 }
 
-/** İlk yıldan bu yıla kesintisiz, yeniden eskiye; veri yoksa yalnızca bu yıl. */
+/** Bu yıldan 2007'ye, yeniden eskiye. */
 export function buildYears(rows: MonthCount[], now: Date): YearData[] {
   const thisYear = now.getFullYear();
-  const from = Math.min(firstYear(rows) ?? thisYear, thisYear);
   const out: YearData[] = [];
-  for (let y = thisYear; y >= from; y--) {
+  for (let y = thisYear; y >= MIN_YEAR; y--) {
     const months = Array(12).fill(0);
     const platinumMonths = Array(12).fill(false);
     for (const r of rows) {

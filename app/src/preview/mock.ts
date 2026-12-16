@@ -16,7 +16,7 @@ const showcase: AchCard[] = [
   { ...cards[2], apiName: "s3", name: "Anadolu'ya Gelmeyecektin", gameId: "steam:214950", appId: 214950, gameName: "Total War: ROME II", iconUrl: icon(214950, "50ebc8488f7cee0e615e371f1143e32c46c9d77b"), percent: 0.6, tier: "gold" },
   cards[2],
 ];
-const plat = (appId: number, name: string, adult = false) => ({ gameId: `steam:${appId}`, appId, name, adult });
+const plat = (appId: number, name: string, adult = false) => ({ gameId: `steam:${appId}`, appId, name, adult, headerUrl: null });
 
 const profile: ProfileView = {
   personaName: "Örnek Oyuncu", avatarUrl: null, coverUrl: "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/1245620/library_hero.jpg",
@@ -25,10 +25,10 @@ const profile: ProfileView = {
   tiers: { bronze: 5607, silver: 5412, gold: 807 }, showcase, recent: cards,
   platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli", true), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
     plat(1245620, "ELDEN RING"), plat(1172470, "Apex Legends"), plat(40800, "Super Meat Boy"), ...Array.from({ length: 32 }, (_, i) => plat(1000 + i, `Oyun ${i}`))],
-  showInLeaderboard: true,
+  showInLeaderboard: true, sections: ["featured", "recent", "platinums"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
 };
 const emptyProfile: ProfileView = { ...profile, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100, totalPoints: 0, achievementCount: 0, platinumCount: 0,
-  tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [] };
+  tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], sections: [], rarest: [] };
 
 const Y: Record<number, number[]> = { 2013: [0,0,6,11,1,0,0,0,0,0,8,15], 2014: [0,1,0,1,12,2,2,5,0,0,12,188], 2015: [412,407,2,0,0,15,8,9,1,1,0,0], 2016: [6,5,0,0,8,9,57,369,31,24,82,39], 2017: [10,17,64,33,21,0,0,2,0,19,7,8], 2018: [69,5,3,8,0,5,1,0,0,2,3,0], 2019: [7,0,0,0,0,0,0,0,0,0,0,0], 2021: [0,0,0,0,0,9,1857,386,73,81,61,107], 2022: [82,58,52,59,81,47,94,55,54,42,73,106], 2023: [145,39,33,75,48,143,105,24,47,103,51,93], 2024: [53,120,58,25,55,326,58,43,20,29,20,100], 2025: [44,84,115,60,42,83,126,97,3494,81,6,6], 2026: [98,13,3,28,40,24,20,54,26,26,21,12] };
 const timeline: MonthCount[] = Object.entries(Y).flatMap(([y, ms]) => ms.map((n, i) => ({ year: +y, month: i + 1, unlocks: n, platinums: (+y === 2026 && (i === 4 || i === 9)) || (+y === 2025 && i === 8) ? 1 : 0 })).filter((m) => m.unlocks > 0 || m.platinums > 0));
@@ -40,8 +40,8 @@ const gameNames: [number, string, number, number][] = [
   [892970, "Valheim", 4, 41], [105600, "Terraria", 88, 115], [250900, "The Binding of Isaac: Rebirth", 401, 637], [1794680, "Vampire Survivors", 204, 204], [1, "How to Fish", 12, 12],
 ];
 const games: GameRow[] = gameNames.map(([appId, name, u, t], i) => ({ gameId: `steam:${appId}`, appId, name, unlocked: u, total: t, isPlatinum: t > 0 && u === t,
-  lastPlayed: i < 15 ? ago(i * 9) : null, playtimeMinutes: 600 + i * 300, adult: false }));
-games.push({ gameId: "steam:2", appId: 2, name: "Yetişkin Oyun", unlocked: 3, total: 20, isPlatinum: false, lastPlayed: ago(40), playtimeMinutes: 120, adult: true });
+  lastPlayed: i < 15 ? ago(i * 9) : null, playtimeMinutes: 600 + i * 300, adult: false, headerUrl: null }));
+games.push({ gameId: "steam:2", appId: 2, name: "Yetişkin Oyun", unlocked: 3, total: 20, isPlatinum: false, lastPlayed: ago(40), playtimeMinutes: 120, adult: true, headerUrl: null });
 
 function detail(gameId: string): GameDetail {
   const g = games.find((x) => x.gameId === gameId) ?? games[0];

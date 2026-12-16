@@ -4,9 +4,9 @@ import type { Nav } from "../nav";
 import { useLoad } from "../useLoad";
 import { fmtDate, fmtInt, fmtPercent } from "../format";
 import { GameCover } from "../ui/GameCover";
-import { coverCandidates } from "../ui/steamImg";
+import { coverCandidates, steamAlternates } from "../ui/steamImg";
 import { Img } from "../ui/Img";
-import { EmptyState, ErrorState, Loading, TierDot, tierColor } from "../ui/States";
+import { EmptyState, ErrorState, Loading, TierDot } from "../ui/States";
 import { filterAchievements, type AchFilter } from "./games";
 import "./games.css";
 
@@ -33,11 +33,11 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
   return (
     <div className="game">
       <div className="ghero">
-        {!g.adult && <Img src={coverCandidates(g.appId, "hero")} className="hero" />}
+        {!g.adult && <Img src={[...coverCandidates(g.appId, "hero"), ...(g.headerUrl ? steamAlternates(g.headerUrl) : [])]} className="hero" />}
         <button className="back" onClick={() => nav.back()} aria-label="Geri">← Geri</button>
       </div>
       <div className="ghead">
-        <GameCover appId={g.appId} name={g.name} adult={g.adult} className="gcov" />
+        <GameCover appId={g.appId} name={g.name} adult={g.adult} headerUrl={g.headerUrl} className="gcov" />
         <div className="ginfo">
           <h1 className="serif">{g.name}{g.isPlatinum && <span className="plat">Platin</span>}</h1>
           <div className="gprog big">
@@ -90,7 +90,6 @@ function AchLine({ a }: { a: AchRow }) {
       </div>
       <div className="aside">
         <span className="mono" style={{ color: a.tier === "gold" ? "var(--go)" : "var(--t2)" }}><TierDot tier={a.tier} />{fmtPercent(a.percent)}</span>
-        <span className="mono pts" style={{ color: locked ? "var(--t3)" : tierColor[a.tier] }}>{locked ? "" : "+"}{fmtInt(a.points)} puan</span>
         <span className="when">{a.unlockedAt ? fmtDate(a.unlockedAt) : "Açılmadı"}</span>
       </div>
     </div>

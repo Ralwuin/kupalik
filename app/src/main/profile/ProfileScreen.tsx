@@ -103,12 +103,10 @@ function Header({ p, onEdit }: { p: ProfileView; onEdit: () => void }) {
           <div className="lv">
             <b>Seviye {fmtInt(p.level)}</b>
             <div className="bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>
-            <span className="mono t3">{fmtInt(p.levelInto)} / {fmtInt(p.levelNext)}</span>
           </div>
           {p.bio && <p className="bio t2">{p.bio}</p>}
         </div>
         <div className="stt">
-          <div><span>Puan</span><strong>{fmtInt(p.totalPoints)}</strong></div>
           <div><span>Başarım</span><strong>{fmtInt(p.achievementCount)}</strong></div>
           <div><span>Platin</span><strong style={{ color: "var(--pl)" }}>{fmtInt(p.platinumCount)}</strong></div>
         </div>

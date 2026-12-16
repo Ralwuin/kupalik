@@ -8,17 +8,20 @@ export interface AchCard {
   gameId: string; appId: number; gameName: string; apiName: string; name: string;
   iconUrl: string | null; percent: number | null; tier: Tier; points: number; unlockedAt: string | null;
 }
-export interface GameCard { gameId: string; appId: number; name: string; adult: boolean }
+export interface GameCard { gameId: string; appId: number; name: string; adult: boolean; headerUrl: string | null }
 export interface ProfileView {
   personaName: string; avatarUrl: string | null; coverUrl: string | null; bio: string | null;
   level: number; levelInto: number; levelNext: number;
   totalPoints: number; achievementCount: number; platinumCount: number;
   tiers: Tiers; showcase: AchCard[]; recent: AchCard[]; platinums: GameCard[]; showInLeaderboard: boolean;
+  /** Profilde görünen vitrinler, kullanıcının sırasıyla. */
+  sections: SectionType[]; rarest: AchCard[];
 }
+export type SectionType = "featured" | "rarest" | "platinums" | "recent";
 export interface MonthCount { year: number; month: number; unlocks: number; platinums: number }
 export interface GameRow {
   gameId: string; appId: number; name: string; unlocked: number; total: number; isPlatinum: boolean;
-  lastPlayed: string | null; playtimeMinutes: number; adult: boolean;
+  lastPlayed: string | null; playtimeMinutes: number; adult: boolean; headerUrl: string | null;
 }
 export interface AchRow {
   apiName: string; name: string; description: string; hidden: boolean; iconUrl: string | null; iconGrayUrl: string | null;
@@ -26,7 +29,7 @@ export interface AchRow {
 }
 export interface GameDetail { game: GameRow; tiers: Tiers; achievements: AchRow[] }
 export interface ShowcaseItem { gameId: string; apiName: string }
-export interface ProfileEdit { bio: string | null; showcase: ShowcaseItem[]; showInLeaderboard: boolean | null }
+export interface ProfileEdit { bio: string | null; showcase: ShowcaseItem[]; showInLeaderboard: boolean | null; sections?: SectionType[] }
 export type MediaKind = "cover" | "avatar";
 export interface SettingsView { notifications: boolean; sound: boolean; volume: number; autostart: boolean; showInLeaderboard: boolean | null }
 export type UpdateState = "checking" | "upToDate" | "downloading" | "readyAfterGame" | "failed" | "disabled";

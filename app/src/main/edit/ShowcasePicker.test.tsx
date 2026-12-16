@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { GameDetail, GameRow } from "../api";
 
 const row = (appId: number, name: string, unlocked: number, lastPlayed: string | null): GameRow => ({
-  gameId: `steam:${appId}`, appId, name, unlocked, total: 10, isPlatinum: false, lastPlayed, playtimeMinutes: 0, adult: false,
+  gameId: `steam:${appId}`, appId, name, unlocked, total: 10, isPlatinum: false, lastPlayed, playtimeMinutes: 0, adult: false, headerUrl: null,
 });
 const games = [row(1, "Eski Oyun", 4, "2014-05-01T00:00:00Z"), row(2, "Yeni Oyun", 2, "2026-12-01T00:00:00Z"), row(3, "Hiç Açılmamış", 0, null)];
 const detail: GameDetail = {
