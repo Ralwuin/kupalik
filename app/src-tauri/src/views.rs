@@ -200,6 +200,38 @@ pub struct ShowcaseItem {
     pub api_name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaKind {
+    Cover,
+    Avatar,
+}
+
+impl MediaKind {
+    pub fn file(self) -> &'static str {
+        match self {
+            MediaKind::Cover => "cover.webp",
+            MediaKind::Avatar => "avatar.webp",
+        }
+    }
+
+    pub fn column(self) -> &'static str {
+        match self {
+            MediaKind::Cover => "cover_url",
+            MediaKind::Avatar => "avatar_custom_url",
+        }
+    }
+}
+
+/// Profil düzenleme ekranından gelen değişiklik (`None` = dokunma; vitrin her zaman tamamıyla yazılır).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileEdit {
+    pub bio: Option<String>,
+    pub showcase: Vec<ShowcaseItem>,
+    pub show_in_leaderboard: Option<bool>,
+}
+
 /// `steam:123` → 123 (başka biçim → 0).
 pub fn app_id_of(game_id: &str) -> u32 {
     game_id.strip_prefix("steam:").and_then(|s| s.parse().ok()).unwrap_or(0)
