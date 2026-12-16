@@ -23,7 +23,7 @@ const profile: ProfileView = {
   bio: "Nadir başarım avcısı. Platinleri sırayla topluyorum.",
   level: 143, levelInto: 1362, levelNext: 5780, totalPoints: 416002, achievementCount: 11826, platinumCount: 40,
   tiers: { bronze: 5607, silver: 5412, gold: 807 }, showcase, recent: cards,
-  platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli", true), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
+  platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli Oyun"), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
     plat(1245620, "ELDEN RING"), plat(1172470, "Apex Legends"), plat(40800, "Super Meat Boy"), ...Array.from({ length: 32 }, (_, i) => plat(1000 + i, `Oyun ${i}`))],
   showInLeaderboard: true, sections: ["featured", "recent", "platinums"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
 };
@@ -41,7 +41,7 @@ const gameNames: [number, string, number, number][] = [
 ];
 const games: GameRow[] = gameNames.map(([appId, name, u, t], i) => ({ gameId: `steam:${appId}`, appId, name, unlocked: u, total: t, isPlatinum: t > 0 && u === t,
   lastPlayed: i < 15 ? ago(i * 9) : null, playtimeMinutes: 600 + i * 300, adult: false, headerUrl: null }));
-games.push({ gameId: "steam:2", appId: 2, name: "Yetişkin Oyun", unlocked: 3, total: 20, isPlatinum: false, lastPlayed: ago(40), playtimeMinutes: 120, adult: true, headerUrl: null });
+games.push({ gameId: "steam:2", appId: 2, name: "The Witcher 3", unlocked: 3, total: 20, isPlatinum: false, lastPlayed: ago(40), playtimeMinutes: 120, adult: true, headerUrl: null });
 
 function detail(gameId: string): GameDetail {
   const g = games.find((x) => x.gameId === gameId) ?? games[0];

@@ -100,7 +100,7 @@ function Section({ type, p, nav }: { type: SectionType; p: ProfileView; nav: Nav
         <div className="shelf">
           {p.platinums.slice(0, p.platinums.length > SHELF + 1 ? SHELF : SHELF + 1).map((g) => (
             <button key={g.gameId} onClick={() => nav.go({ name: "game", gameId: g.gameId })} title={g.name}>
-              <GameCover appId={g.appId} name={g.name} adult={g.adult} headerUrl={g.headerUrl} />
+              <GameCover appId={g.appId} name={g.name} headerUrl={g.headerUrl} />
             </button>
           ))}
           {p.platinums.length > SHELF + 1 && (

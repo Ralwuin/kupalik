@@ -33,11 +33,11 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
   return (
     <div className="game">
       <div className="ghero">
-        {!g.adult && <Img src={[...coverCandidates(g.appId, "hero"), ...(g.headerUrl ? steamAlternates(g.headerUrl) : [])]} className="hero" />}
+        {<Img src={[...coverCandidates(g.appId, "hero"), ...(g.headerUrl ? steamAlternates(g.headerUrl) : [])]} className="hero" />}
         <button className="back" onClick={() => nav.back()} aria-label="Geri">← Geri</button>
       </div>
       <div className="ghead">
-        <GameCover appId={g.appId} name={g.name} adult={g.adult} headerUrl={g.headerUrl} className="gcov" />
+        <GameCover appId={g.appId} name={g.name} headerUrl={g.headerUrl} className="gcov" />
         <div className="ginfo">
           <h1 className="serif">{g.name}{g.isPlatinum && <span className="plat">Platin</span>}</h1>
           <div className="gprog big">
