@@ -9,6 +9,7 @@ use std::time::Duration;
 const KEYRING_SERVICE: &str = "kupalik";
 const KEYRING_USER: &str = "session";
 pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+pub const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Session {
@@ -89,17 +90,22 @@ struct TokenResponse {
 
 /// Yenileme tokenıyla yeni oturum (`base` testte değiştirilebilir).
 pub async fn refresh_at(base: &str, refresh_token: &str) -> Result<Session, AuthError> {
-    let res = reqwest::Client::new()
+    let http = reqwest::Client::builder().timeout(REFRESH_TIMEOUT).build().map_err(|e| AuthError::Network(e.to_string()))?;
+    let res = http
         .post(format!("{base}/auth/v1/token?grant_type=refresh_token"))
         .header("apikey", SUPABASE_ANON_KEY)
         .json(&serde_json::json!({ "refresh_token": refresh_token }))
         .send()
         .await
         .map_err(|e| AuthError::Network(e.to_string()))?;
-    if !res.status().is_success() {
-        return Err(AuthError::Login { code: "REFRESH".into(), message: error_message("REFRESH") });
+    // Yalnızca 400/401 (geçersiz/iptal edilmiş token) oturumu bitirir; sunucu hatası ya da ara sayfa (captive portal)
+    // geçici sayılır ve kullanıcının oturumu silinmez.
+    match res.status().as_u16() {
+        200..=299 => {}
+        400 | 401 => return Err(AuthError::Login { code: "REFRESH".into(), message: error_message("REFRESH") }),
+        s => return Err(AuthError::Network(format!("HTTP {s}"))),
     }
-    let t: TokenResponse = res.json().await.map_err(|_| AuthError::Malformed)?;
+    let t: TokenResponse = res.json().await.map_err(|e| AuthError::Network(e.to_string()))?;
     let user_id = jwt_subject(&t.access_token).ok_or(AuthError::Malformed)?;
     let expires_at = t.expires_at.unwrap_or_else(|| chrono::Utc::now().timestamp() + t.expires_in.unwrap_or(3600));
     Ok(Session { access_token: t.access_token, refresh_token: t.refresh_token, expires_at, user_id })
@@ -114,17 +120,46 @@ const CALLBACK_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>Kupal
 <p id="m">Giriş tamamlanıyor…</p>
 <script>
   const f = location.hash.slice(1);
+  const s = new URLSearchParams(location.search).get('s') || '';
   history.replaceState(null, '', location.pathname);
-  fetch('/token', { method: 'POST', body: f }).then(() => {
+  fetch('/token', { method: 'POST', body: f + '&state=' + encodeURIComponent(s) }).then(() => {
     document.getElementById('m').textContent = f.startsWith('error=') ? 'Giriş başarısız. Kupalık penceresine dönebilirsin.' : 'Giriş tamam, bu sekmeyi kapatabilirsin.';
   });
 </script></body>"#;
+
+pub const MAX_TOKEN_BODY: usize = 8 * 1024;
+
+/// Yerel geri dönüş sunucusuna gelen POST'u denetler: yalnızca kendi sayfamızdan (Origin) ve bu girişe özel
+/// rastgele `state` ile gelen gövde kabul edilir; döner: `#` parçası (state hariç).
+pub fn check_token_post(origin: Option<&str>, port: u16, expected_state: &str, body: &str) -> Option<String> {
+    if body.len() > MAX_TOKEN_BODY || origin? != format!("http://127.0.0.1:{port}") {
+        return None;
+    }
+    let mut state_ok = false;
+    let rest: Vec<(String, String)> = url::form_urlencoded::parse(body.as_bytes())
+        .into_owned()
+        .filter(|(k, v)| {
+            if k == "state" {
+                state_ok = !expected_state.is_empty() && v == expected_state;
+                false
+            } else {
+                true
+            }
+        })
+        .collect();
+    if !state_ok {
+        return None;
+    }
+    Some(url::form_urlencoded::Serializer::new(String::new()).extend_pairs(rest).finish())
+}
 
 /// Tarayıcıda Steam girişini açar, yerel geri dönüşü bekler (en fazla 5 dk) ve oturumu döner.
 pub fn login_via_browser(open_url: impl FnOnce(&str)) -> Result<Session, AuthError> {
     let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| AuthError::Network(e.to_string()))?;
     let port = server.server_addr().to_ip().map(|a| a.port()).ok_or(AuthError::Malformed)?;
-    let next = format!("http://127.0.0.1:{port}/callback");
+    // Bu girişe özel rastgele değer: başka bir sitenin yerel sunucuya sahte oturum göndermesine karşı.
+    let state = uuid::Uuid::new_v4().simple().to_string();
+    let next = format!("http://127.0.0.1:{port}/callback?s={state}");
     let login = format!("{SUPABASE_URL}/functions/v1/steam-login?next={}", url::form_urlencoded::byte_serialize(next.as_bytes()).collect::<String>());
     open_url(&login);
 
@@ -142,10 +177,19 @@ pub fn login_via_browser(open_url: impl FnOnce(&str)) -> Result<Session, AuthErr
                 let _ = req.respond(tiny_http::Response::from_string(CALLBACK_PAGE).with_header(header));
             }
             (tiny_http::Method::Post, "/token") => {
+                let origin = req.headers().iter().find(|h| h.field.equiv("Origin")).map(|h| h.value.as_str().to_string());
                 let mut body = String::new();
-                let _ = std::io::Read::read_to_string(req.as_reader(), &mut body);
-                let _ = req.respond(tiny_http::Response::empty(204));
-                return parse_fragment(&body);
+                let _ = std::io::Read::read_to_string(&mut std::io::Read::take(req.as_reader(), MAX_TOKEN_BODY as u64 + 1), &mut body);
+                match check_token_post(origin.as_deref(), port, &state, &body) {
+                    Some(fragment) => {
+                        let _ = req.respond(tiny_http::Response::empty(204));
+                        return parse_fragment(&fragment);
+                    }
+                    // Sahte ya da bozuk istek: girişi bozmadan beklemeye devam.
+                    None => {
+                        let _ = req.respond(tiny_http::Response::empty(400));
+                    }
+                }
             }
             _ => {
                 let _ = req.respond(tiny_http::Response::empty(404));
@@ -188,6 +232,42 @@ mod tests {
     fn parse_fragment_rejects_missing_tokens() {
         assert_eq!(parse_fragment("access_token=x"), Err(AuthError::Malformed));
         assert_eq!(parse_fragment(""), Err(AuthError::Malformed));
+    }
+
+    #[test]
+    fn token_post_requires_our_origin_and_state() {
+        let body = "access_token=a&refresh_token=b&expires_at=1&state=xyz";
+        assert_eq!(check_token_post(Some("http://127.0.0.1:5555"), 5555, "xyz", body).as_deref(), Some("access_token=a&refresh_token=b&expires_at=1"));
+        assert_eq!(check_token_post(Some("https://evil.example"), 5555, "xyz", body), None);
+        assert_eq!(check_token_post(None, 5555, "xyz", body), None);
+        assert_eq!(check_token_post(Some("http://127.0.0.1:5556"), 5555, "xyz", body), None);
+        assert_eq!(check_token_post(Some("http://127.0.0.1:5555"), 5555, "xyz", "access_token=a&state=nope"), None);
+        assert_eq!(check_token_post(Some("http://127.0.0.1:5555"), 5555, "xyz", "access_token=a"), None);
+    }
+
+    #[test]
+    fn token_post_keeps_error_fragments() {
+        assert_eq!(check_token_post(Some("http://127.0.0.1:5555"), 5555, "s1", "error=STALE&state=s1").as_deref(), Some("error=STALE"));
+    }
+
+    #[test]
+    fn token_post_rejects_huge_bodies() {
+        let big = format!("state=s1&x={}", "a".repeat(MAX_TOKEN_BODY));
+        assert_eq!(check_token_post(Some("http://127.0.0.1:5555"), 5555, "s1", &big), None);
+    }
+
+    #[tokio::test]
+    async fn refresh_server_error_is_network_not_logout() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("POST", mockito::Matcher::Regex("^/auth/v1/token".into())).with_status(503).create_async().await;
+        assert!(matches!(refresh_at(&srv.url(), "rt").await, Err(AuthError::Network(_))));
+    }
+
+    #[tokio::test]
+    async fn refresh_invalid_grant_is_logout() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("POST", mockito::Matcher::Regex("^/auth/v1/token".into())).with_status(400).with_body(r#"{"error":"invalid_grant"}"#).create_async().await;
+        assert!(matches!(refresh_at(&srv.url(), "rt").await, Err(AuthError::Login { .. })));
     }
 
     #[test]

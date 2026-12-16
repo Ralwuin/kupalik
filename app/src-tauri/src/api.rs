@@ -48,6 +48,8 @@ pub struct RecordResult {
     pub recorded: Vec<Recorded>,
     pub missing: Vec<String>,
     pub is_platinum: bool,
+    #[serde(default)]
+    pub became_platinum: bool,
     pub platinum_points: Option<u32>,
     pub totals: Totals,
 }
@@ -82,20 +84,42 @@ impl Api {
         self.session.lock().await.user_id.clone()
     }
 
+    async fn refresh_locked(&self, s: &mut Session) -> Result<(), ApiError> {
+        let fresh = auth::refresh_at(&self.base, &s.refresh_token).await.map_err(|e| match e {
+            AuthError::Network(_) => ApiError::Offline,
+            _ => ApiError::Unauthorized,
+        })?;
+        let _ = auth::store_refresh_token(&fresh.refresh_token);
+        *s = fresh;
+        Ok(())
+    }
+
     async fn token(&self) -> Result<String, ApiError> {
         let mut s = self.session.lock().await;
         if s.expires_at - chrono::Utc::now().timestamp() < 60 {
-            let fresh = auth::refresh_at(&self.base, &s.refresh_token).await.map_err(|e| match e {
-                AuthError::Network(_) => ApiError::Offline,
-                _ => ApiError::Unauthorized,
-            })?;
-            let _ = auth::store_refresh_token(&fresh.refresh_token);
-            *s = fresh;
+            self.refresh_locked(&mut s).await?;
         }
         Ok(s.access_token.clone())
     }
 
+    /// Sunucu 401 dedi: saat farkı ya da iptal edilmiş token olabilir; bir kez yenile.
+    async fn force_refresh(&self) -> Result<(), ApiError> {
+        let mut s = self.session.lock().await;
+        self.refresh_locked(&mut s).await
+    }
+
     async fn send(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response, ApiError> {
+        let retry = req.try_clone();
+        match self.send_once(req).await {
+            Err(ApiError::Unauthorized) if retry.is_some() => {
+                self.force_refresh().await?;
+                self.send_once(retry.expect("kopya")).await
+            }
+            other => other,
+        }
+    }
+
+    async fn send_once(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response, ApiError> {
         let token = self.token().await?;
         let res = req
             .header("apikey", SUPABASE_ANON_KEY)
@@ -257,9 +281,34 @@ mod tests {
         let mut srv = mockito::Server::new_async().await;
         srv.mock("POST", "/functions/v1/sync-games").with_status(401).create_async().await;
         srv.mock("POST", "/functions/v1/sync-library").with_status(429).create_async().await;
+        srv.mock("POST", mockito::Matcher::Regex("^/auth/v1/token".into())).with_status(401).create_async().await;
         let api = Api::new(&srv.url(), session());
         assert_eq!(api.sync_games().await, Err(ApiError::Unauthorized));
         assert_eq!(api.sync_library().await, Err(ApiError::RateLimited));
+    }
+
+    #[tokio::test]
+    async fn a_401_forces_one_refresh_and_retries_with_the_new_token() {
+        let mut srv = mockito::Server::new_async().await;
+        let old = fake_jwt("u1");
+        let new = fake_jwt("u1-new");
+        srv.mock("POST", "/functions/v1/sync-games").match_header("authorization", format!("Bearer {old}").as_str()).with_status(401).create_async().await;
+        srv.mock("POST", "/functions/v1/sync-games").match_header("authorization", format!("Bearer {new}").as_str())
+            .with_status(200).with_body(r#"{"processed":1,"remaining":0,"rateLimited":false}"#).create_async().await;
+        let refresh = srv.mock("POST", mockito::Matcher::Regex("^/auth/v1/token".into()))
+            .with_status(200).with_body(format!(r#"{{"access_token":"{new}","refresh_token":"rt2","expires_in":3600}}"#)).create_async().await;
+        let api = Api::new(&srv.url(), session());
+        assert_eq!(api.sync_games().await, Ok(SyncBatch { processed: 1, remaining: 0, rate_limited: false }));
+        refresh.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_401_after_refresh_is_unauthorized() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("POST", "/functions/v1/sync-games").with_status(401).create_async().await;
+        srv.mock("POST", mockito::Matcher::Regex("^/auth/v1/token".into())).with_status(400).create_async().await;
+        let api = Api::new(&srv.url(), session());
+        assert_eq!(api.sync_games().await, Err(ApiError::Unauthorized));
     }
 
     #[tokio::test]
@@ -270,7 +319,7 @@ mod tests {
             .match_header("authorization", format!("Bearer {}", fake_jwt("u1")).as_str())
             .match_header("apikey", SUPABASE_ANON_KEY)
             .with_status(200)
-            .with_body(r#"{"recorded":[{"apiName":"A","tier":"gold","points":150,"rarity":1}],"missing":["B"],"isPlatinum":false,"platinumPoints":null,"totals":{"totalPoints":10,"achievementCount":2,"platinumCount":0}}"#)
+            .with_body(r#"{"recorded":[{"apiName":"A","tier":"gold","points":150,"rarity":1}],"missing":["B"],"isPlatinum":false,"becamePlatinum":false,"platinumPoints":null,"totals":{"totalPoints":10,"achievementCount":2,"platinumCount":0}}"#)
             .create_async()
             .await;
         let api = Api::new(&srv.url(), session());
