@@ -123,7 +123,7 @@ uygulamanın içine gömülür, internetten yüklenmez).
   çıkış yap, sürüm ve güncelleme durumu.
 - **İlk kurulum:** Steam ile giriş → "Oyun ayrıntıları herkese açık mı" kontrolü (değilse adım adım nereden açılacağı) →
   ilk aktarım ilerlemesi (oyun sayısı) → profil.
-- Yetişkin içerik kuralı (ana tasarım bölüm 9) uygulamada da geçerli (benim kararım: ekran paylaşımında sürpriz olmasın).
+- Yetişkin içerik filtresi yok (kullanıcı kararı, 2026-12-16): kapak görselleri her oyunda gösterilir.
 
 ## 8. Sunucu tarafı eklemeler (Supabase)
 

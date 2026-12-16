@@ -3,11 +3,10 @@ import { Img } from "./Img";
 
 export { type CoverKind } from "./steamImg";
 
-/** Steam kapak görseli; yetişkin oyunda "18+" kutusu, görsel yoksa oyun adı yazılı kutu. */
-export function GameCover(props: { appId: number; name: string; adult: boolean; kind?: CoverKind; className?: string; headerUrl?: string | null }) {
+/** Steam kapak görseli; hiçbir adres açılmazsa oyun adı yazılı kutu. (18+ filtresi yok — kullanıcı kararı.) */
+export function GameCover(props: { appId: number; name: string; kind?: CoverKind; className?: string; headerUrl?: string | null }) {
   const kind = props.kind ?? "portrait";
   const cls = `cover-${kind} ${props.className ?? ""}`;
-  if (props.adult) return <div className={`${cls} cover-box adult`}>18+</div>;
   if (!props.appId) return <div className={`${cls} cover-box`}>{props.name}</div>;
   // Yeni oyunlarda standart adresler açılmaz; mağazanın verdiği başlık görseli son çare.
   const src = [...coverCandidates(props.appId, kind), ...(props.headerUrl ? steamAlternates(props.headerUrl) : [])];
