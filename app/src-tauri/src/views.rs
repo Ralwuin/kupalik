@@ -33,6 +33,8 @@ pub struct GameCard {
     pub app_id: u32,
     pub name: String,
     pub adult: bool,
+    /// Steam mağazasının verdiği başlık görseli (yeni oyunlarda standart adres açılmaz).
+    pub header_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -53,6 +55,10 @@ pub struct ProfileView {
     pub recent: Vec<AchCard>,
     pub platinums: Vec<GameCard>,
     pub show_in_leaderboard: bool,
+    /// Profilde görünen vitrinler, kullanıcının sırasıyla: "featured" | "rarest" | "platinums" | "recent".
+    pub sections: Vec<String>,
+    /// En nadir 4 başarım (vitrin türü "rarest").
+    pub rarest: Vec<AchCard>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -76,6 +82,7 @@ pub struct GameRow {
     pub playtime_minutes: u32,
     /// `games.adult` null (bilinmiyor) → false.
     pub adult: bool,
+    pub header_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -113,6 +120,8 @@ pub struct GameEmbed {
     pub achievement_count: Option<u32>,
     #[serde(default)]
     pub adult: Option<bool>,
+    #[serde(default)]
+    pub header_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -185,6 +194,8 @@ pub struct ProfileDb {
     pub showcase: Vec<ShowcaseItem>,
     #[serde(default = "yes")]
     pub show_in_leaderboard: bool,
+    #[serde(default)]
+    pub sections: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -230,6 +241,9 @@ pub struct ProfileEdit {
     pub bio: Option<String>,
     pub showcase: Vec<ShowcaseItem>,
     pub show_in_leaderboard: Option<bool>,
+    /// Profilde görünecek vitrinler (None = dokunma).
+    #[serde(default)]
+    pub sections: Option<Vec<String>>,
 }
 
 /// `steam:123` → 123 (başka biçim → 0).
@@ -269,6 +283,7 @@ pub fn game_row_from(row: &UserGameDb) -> GameRow {
         last_played: row.last_played.clone(),
         playtime_minutes: row.playtime_minutes,
         adult: g.adult.unwrap_or(false),
+        header_url: g.header_url.filter(|u| !u.is_empty()),
     }
 }
 
@@ -315,7 +330,7 @@ pub fn build_detail(game: GameRow, achs: Vec<AchievementDb>, own: Vec<OwnUnlockD
     GameDetail { game, tiers, achievements: rows }
 }
 
-pub fn build_profile(p: ProfileDb, tiers: Tiers, showcase: Vec<AchCard>, recent: Vec<AchCard>, platinums: Vec<GameCard>) -> ProfileView {
+pub fn build_profile(p: ProfileDb, tiers: Tiers, showcase: Vec<AchCard>, recent: Vec<AchCard>, platinums: Vec<GameCard>, rarest: Vec<AchCard>) -> ProfileView {
     let l = level_for(p.total_points);
     ProfileView {
         persona_name: p.persona_name,
@@ -333,6 +348,8 @@ pub fn build_profile(p: ProfileDb, tiers: Tiers, showcase: Vec<AchCard>, recent:
         recent,
         platinums,
         show_in_leaderboard: p.show_in_leaderboard,
+        sections: p.sections,
+        rarest,
     }
 }
 
@@ -369,6 +386,7 @@ mod tests {
             platinum_count: 1,
             showcase: vec![],
             show_in_leaderboard: true,
+            sections: vec![],
         }
     }
 
@@ -380,13 +398,13 @@ mod tests {
 
     #[test]
     fn profile_view_prefers_custom_avatar_and_computes_level() {
-        let v = build_profile(profile_db(), Tiers::default(), vec![], vec![], vec![]);
+        let v = build_profile(profile_db(), Tiers::default(), vec![], vec![], vec![], vec![]);
         assert_eq!(v.avatar_url.as_deref(), Some("https://x.supabase.co/storage/v1/object/public/profile-media/u/avatar.webp?v=1"));
         let l = level_for(5780);
         assert_eq!((v.level, v.level_into, v.level_next), (l.level, l.into, l.next));
         let mut p = profile_db();
         p.avatar_custom_url = None;
-        assert_eq!(build_profile(p, Tiers::default(), vec![], vec![], vec![]).avatar_url.as_deref(), Some("https://avatars.steamstatic.com/a.jpg"));
+        assert_eq!(build_profile(p, Tiers::default(), vec![], vec![], vec![], vec![]).avatar_url.as_deref(), Some("https://avatars.steamstatic.com/a.jpg"));
     }
 
     #[test]
@@ -405,10 +423,21 @@ mod tests {
             is_platinum: false,
             last_played: None,
             playtime_minutes: 60,
-            games: Some(GameEmbed { name: "G".into(), external_id: Some("5".into()), achievement_count: Some(9), adult: None }),
+            games: Some(GameEmbed { name: "G".into(), external_id: Some("5".into()), achievement_count: Some(9), adult: None, header_url: None }),
         };
         let g = game_row_from(&row);
         assert_eq!((g.app_id, g.unlocked, g.total, g.adult), (5, 3, 9, false));
+    }
+
+    #[test]
+    fn game_row_carries_the_store_header_image_and_ignores_empty_ones() {
+        let mk = |h: Option<&str>| UserGameDb {
+            game_id: "steam:7".into(), unlocked_count: 0, is_platinum: false, last_played: None, playtime_minutes: 0,
+            games: Some(GameEmbed { name: "G".into(), header_url: h.map(Into::into), ..Default::default() }),
+        };
+        assert_eq!(game_row_from(&mk(Some("https://x/h.jpg"))).header_url.as_deref(), Some("https://x/h.jpg"));
+        assert_eq!(game_row_from(&mk(Some(""))).header_url, None);
+        assert_eq!(game_row_from(&mk(None)).header_url, None);
     }
 
     #[test]
