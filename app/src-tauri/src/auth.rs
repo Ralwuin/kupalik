@@ -6,7 +6,8 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-const KEYRING_SERVICE: &str = "kupalik";
+/// Testler ayrı bir kasa girdisi kullanır: gerçek oturumun üzerine asla yazmazlar.
+const KEYRING_SERVICE: &str = if cfg!(test) { "kupalik-test" } else { "kupalik" };
 const KEYRING_USER: &str = "session";
 pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 pub const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
@@ -268,6 +269,12 @@ mod tests {
         let mut srv = mockito::Server::new_async().await;
         srv.mock("POST", mockito::Matcher::Regex("^/auth/v1/token".into())).with_status(400).with_body(r#"{"error":"invalid_grant"}"#).create_async().await;
         assert!(matches!(refresh_at(&srv.url(), "rt").await, Err(AuthError::Login { .. })));
+    }
+
+    #[test]
+    fn tests_never_touch_the_real_saved_session() {
+        // Testler (ör. 401 sonrası yenileme) gerçek Windows kimlik kasasındaki oturumun üzerine yazmamalı.
+        assert_ne!(KEYRING_SERVICE, "kupalik");
     }
 
     #[test]
