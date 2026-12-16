@@ -96,3 +96,39 @@ test('shared games are synced by the normal batch', async () => {
   await syncGamesBatch(deps, U, SID);
   expect(repo.unlocksOf(U, 'steam:50').get('A')).toMatchObject({ tier: 'silver' });
 });
+
+test('a game Steam cannot confirm is remembered and not re-checked for a week', async () => {
+  const { deps, steam } = setup({ owned: [] });
+  await expect(recordUnlocks(deps, U, SID, 60, ['A'])).rejects.toMatchObject({ code: 'NOT_VERIFIED' });
+  const calls = steam.calls.getPlayerAchievements ?? 0;
+  await expect(recordUnlocks(deps, U, SID, 60, ['A'])).rejects.toMatchObject({ code: 'NOT_VERIFIED' });
+  expect(steam.calls.getPlayerAchievements ?? 0).toBe(calls);
+});
+
+test('registerLocalGames skips games recently found unverifiable', async () => {
+  const { deps, steam } = setup({ owned: [] });
+  expect(await registerLocalGames(deps, U, SID, [61])).toEqual({ added: [], skipped: [61] });
+  const calls = steam.calls.getPlayerAchievements ?? 0;
+  expect(await registerLocalGames(deps, U, SID, [61])).toEqual({ added: [], skipped: [61] });
+  expect(steam.calls.getPlayerAchievements ?? 0).toBe(calls);
+});
+
+test('becamePlatinum is true only on the call that completes the set', async () => {
+  const { deps, steam } = setup({ owned: [owned(62)], schemas: { 62: ['A', 'B'] }, percents: { 62: { A: 40, B: 4 } }, player: { 62: { A: at('2026-01-01'), B: at('2026-12-15T11:59:00Z') } } });
+  const first = await recordUnlocks(deps, U, SID, 62, ['B']);
+  expect(first).toMatchObject({ isPlatinum: true, becamePlatinum: true });
+  steam.data.schemas[62] = ['A', 'B', 'DLC'];
+  steam.data.player[62] = { ...steam.data.player[62], DLC: at('2026-12-15T11:59:30Z') };
+  const later = await recordUnlocks({ ...deps, now: () => new Date(T0.getTime() + 60_000) }, U, SID, 62, ['DLC']);
+  expect(later).toMatchObject({ isPlatinum: true, becamePlatinum: false });
+});
+
+test('record-unlock skips the Steam sync when the game was synced seconds ago', async () => {
+  const { deps, steam } = setup({ owned: [owned(63)], schemas: { 63: ['A', 'B'] }, percents: { 63: { A: 10, B: 10 } }, player: { 63: { A: at('2026-12-15T11:59:00Z') } } });
+  await recordUnlocks(deps, U, SID, 63, ['A']);
+  const n = steam.calls.getPlayerAchievements;
+  await recordUnlocks({ ...deps, now: () => new Date(T0.getTime() + 3_000) }, U, SID, 63, ['A']);
+  expect(steam.calls.getPlayerAchievements).toBe(n);
+  await recordUnlocks({ ...deps, now: () => new Date(T0.getTime() + 15_000) }, U, SID, 63, ['A']);
+  expect(steam.calls.getPlayerAchievements).toBe(n + 1);
+});
