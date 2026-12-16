@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, errorText, type AchCard, type MonthCount, type ProfileView } from "../api";
+import { api, errorText, type AchCard, type MonthCount, type ProfileView, type SectionType } from "../api";
+import { SECTION_INFO } from "../sections";
 import type { Nav } from "../nav";
 import { loadProfile } from "../store";
 import { useLoad } from "../useLoad";
@@ -35,55 +36,80 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
       <div className="pad">
         <TierBar p={p} />
         <History rows={rows} error={histErr} total={p.achievementCount} onRetry={loadHistory} />
-        <div className="grid2">
-          <div className="box">
-            <div className="hd"><h3>Son açılanlar</h3>{p.recent.length > 0 && <button className="link" onClick={() => nav.go({ name: "games" })}>Tümü</button>}</div>
-            {p.recent.length === 0 ? (
-              <EmptyState>Henüz başarım yok</EmptyState>
-            ) : (
-              p.recent.map((a) => <RecentRow key={`${a.gameId}/${a.apiName}`} a={a} onOpen={() => nav.go({ name: "game", gameId: a.gameId })} />)
-            )}
+        {p.sections.length === 0 ? (
+          <div className="box profile-empty">
+            <p>Profilin henüz boş. Vitrin ekleyip neleri göstereceğini sen seç.</p>
+            <button className="btn" onClick={() => nav.go({ name: "edit" })}>Vitrin ekle</button>
           </div>
-          <div className="box">
-            <div className="hd"><h3>Vitrin</h3>{p.showcase.length > 0 && <button className="link" onClick={() => nav.go({ name: "edit" })}>Düzenle</button>}</div>
-            {p.showcase.length === 0 ? (
-              <button className="vit-empty" onClick={() => nav.go({ name: "edit" })}>Vitrine başarım ekle</button>
-            ) : (
-              <div className="vit">
-                {p.showcase.map((a) => (
-                  <button key={`${a.gameId}/${a.apiName}`} onClick={() => nav.go({ name: "game", gameId: a.gameId })} title={`${a.name} · ${a.gameName}`}>
-                    <Img src={a.iconUrl} style={{ boxShadow: `0 0 0 1.5px ${tierColor[a.tier]}` }} />
-                    <b>{a.name}</b>
-                    <span style={{ color: tierColor[a.tier] }}>{fmtPercent(a.percent)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="box shelf-box">
-          <div className="hd">
-            <h3>Platin rafı</h3>
-            {p.platinums.length > 0 && <button className="link" onClick={() => nav.go({ name: "games", filter: "platinum" })}>Tümü ({fmtInt(p.platinums.length)})</button>}
-          </div>
-          {p.platinums.length === 0 ? (
-            <EmptyState>Henüz platin yok. Bir oyunun bütün başarımlarını açınca burada görünür.</EmptyState>
+        ) : (
+          p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} />)
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Section({ type, p, nav }: { type: SectionType; p: ProfileView; nav: Nav }) {
+  const title = SECTION_INFO[type].title;
+  if (type === "featured" || type === "rarest") {
+    const cards = type === "featured" ? p.showcase : p.rarest;
+    return (
+      <div className="box sect">
+        <div className="hd"><h3>{title}</h3>{type === "featured" && <button className="link" onClick={() => nav.go({ name: "edit" })}>Düzenle</button>}</div>
+        {cards.length === 0 ? (
+          type === "featured" ? (
+            <button className="vit-empty" onClick={() => nav.go({ name: "edit" })}>Bu vitrine başarım seç</button>
           ) : (
-            <div className="shelf">
-              {p.platinums.slice(0, p.platinums.length > SHELF + 1 ? SHELF : SHELF + 1).map((g) => (
-                <button key={g.gameId} onClick={() => nav.go({ name: "game", gameId: g.gameId })} title={g.name}>
-                  <GameCover appId={g.appId} name={g.name} adult={g.adult} />
-                </button>
-              ))}
-              {p.platinums.length > SHELF + 1 && (
-                <button className="cover-portrait cover-box more" onClick={() => nav.go({ name: "games", filter: "platinum" })}>
-                  +{fmtInt(p.platinums.length - SHELF)}
-                </button>
-              )}
-            </div>
+            <EmptyState>Henüz başarım yok</EmptyState>
+          )
+        ) : (
+          <div className="vit">
+            {cards.map((a) => (
+              <button key={`${a.gameId}/${a.apiName}`} onClick={() => nav.go({ name: "game", gameId: a.gameId })} title={`${a.name} · ${a.gameName}`}>
+                <Img src={a.iconUrl} style={{ boxShadow: `0 0 0 1.5px ${tierColor[a.tier]}` }} />
+                <b>{a.name}</b>
+                <span style={{ color: tierColor[a.tier] }}>{fmtPercent(a.percent)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (type === "recent") {
+    return (
+      <div className="box sect">
+        <div className="hd"><h3>{title}</h3>{p.recent.length > 0 && <button className="link" onClick={() => nav.go({ name: "games" })}>Oyunlar</button>}</div>
+        {p.recent.length === 0 ? (
+          <EmptyState>Henüz başarım yok</EmptyState>
+        ) : (
+          p.recent.map((a) => <RecentRow key={`${a.gameId}/${a.apiName}`} a={a} onOpen={() => nav.go({ name: "game", gameId: a.gameId })} />)
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="box sect">
+      <div className="hd">
+        <h3>{title}</h3>
+        {p.platinums.length > 0 && <button className="link" onClick={() => nav.go({ name: "games", filter: "platinum" })}>Tümü ({fmtInt(p.platinums.length)})</button>}
+      </div>
+      {p.platinums.length === 0 ? (
+        <EmptyState>Henüz platin yok. Bir oyunun bütün başarımlarını açınca burada görünür.</EmptyState>
+      ) : (
+        <div className="shelf">
+          {p.platinums.slice(0, p.platinums.length > SHELF + 1 ? SHELF : SHELF + 1).map((g) => (
+            <button key={g.gameId} onClick={() => nav.go({ name: "game", gameId: g.gameId })} title={g.name}>
+              <GameCover appId={g.appId} name={g.name} adult={g.adult} headerUrl={g.headerUrl} />
+            </button>
+          ))}
+          {p.platinums.length > SHELF + 1 && (
+            <button className="cover-portrait cover-box more" onClick={() => nav.go({ name: "games", filter: "platinum" })}>
+              +{fmtInt(p.platinums.length - SHELF)}
+            </button>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

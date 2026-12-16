@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { api, errorText, type AchCard, type MediaKind, type ProfileView } from "../api";
+import { api, errorText, type AchCard, type MediaKind, type ProfileView, type SectionType } from "../api";
+import { SECTION_INFO, SECTION_TYPES } from "../sections";
 import type { Nav } from "../nav";
 import { invalidate, loadProfile } from "../store";
 import { useLoad } from "../useLoad";
@@ -24,6 +25,16 @@ export function EditScreen({ nav }: { nav: Nav }) {
 function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
   const [bio, setBio] = useState(p.bio ?? "");
   const [showcase, setShowcase] = useState<AchCard[]>(p.showcase);
+  const [sections, setSections] = useState<SectionType[]>(p.sections);
+  const [adding, setAdding] = useState(false);
+  const move = (i: number, d: -1 | 1) =>
+    setSections((s) => {
+      const j = i + d;
+      if (j < 0 || j >= s.length) return s;
+      const n = [...s];
+      [n[i], n[j]] = [n[j], n[i]];
+      return n;
+    });
   const [media, setMedia] = useState<Record<MediaKind, Media>>({ cover: { kind: "keep" }, avatar: { kind: "keep" } });
   const [crop, setCrop] = useState<{ kind: MediaKind; img: HTMLImageElement; src: string } | null>(null);
   const [picker, setPicker] = useState(false);
@@ -56,7 +67,7 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
         if (m.kind === "set") await api.uploadMedia(kind, m.bytes);
         if (m.kind === "remove") await api.removeMedia(kind);
       }
-      await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null });
+      await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null, sections });
       invalidate();
       nav.go({ name: "profile" });
     } catch (e) {
@@ -99,27 +110,62 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
         </label>
 
         <div className="field">
-          <span className="lbl">Vitrin <span className="t3">· profilinde öne çıkan en fazla 4 başarım</span></span>
-          <div className="slots">
-            {Array.from({ length: SHOWCASE_MAX }, (_, i) => {
-              const a = showcase[i];
-              if (a) {
-                return (
-                  <div className="slot" key={cardKey(a)}>
-                    <Img src={a.iconUrl} className="sic" style={{ boxShadow: `0 0 0 1.5px ${tierColor[a.tier]}` }} />
-                    <b>{a.name}</b>
-                    <span style={{ color: tierColor[a.tier] }}>{fmtPercent(a.percent)}</span>
-                    <button className="x" aria-label={`${a.name} vitrinden çıkar`} onClick={() => toggle(a)}>×</button>
+          <span className="lbl">Vitrinler <span className="t3">· profilinde yalnızca eklediklerin, bu sırayla görünür</span></span>
+          {sections.length === 0 && <p className="t3 sect-none">Henüz vitrin eklemedin; profilinde yalnızca üst kısım görünür.</p>}
+          <div className="sect-list">
+            {sections.map((s, i) => (
+              <div className="sect-row" key={s}>
+                <div className="sect-head">
+                  <div>
+                    <b>{SECTION_INFO[s].title}</b>
+                    <span className="t3">{SECTION_INFO[s].hint}</span>
                   </div>
-                );
-              }
-              return i === showcase.length ? (
-                <button className="slot add" key={`e${i}`} aria-label="Vitrine başarım ekle" onClick={() => setPicker(true)}>+<span>Ekle</span></button>
-              ) : (
-                <div className="slot empty" key={`e${i}`} />
-              );
-            })}
+                  <div className="sect-tools">
+                    <button className="icon-btn" aria-label={`${SECTION_INFO[s].title} yukarı taşı`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                    <button className="icon-btn" aria-label={`${SECTION_INFO[s].title} aşağı taşı`} disabled={i === sections.length - 1} onClick={() => move(i, 1)}>↓</button>
+                    <button className="icon-btn" aria-label={`${SECTION_INFO[s].title} vitrinini kaldır`} onClick={() => setSections((x) => x.filter((y) => y !== s))}>×</button>
+                  </div>
+                </div>
+                {s === "featured" && (
+                <div className="slots">
+                  {Array.from({ length: SHOWCASE_MAX }, (_, i) => {
+                    const a = showcase[i];
+                    if (a) {
+                      return (
+                        <div className="slot" key={cardKey(a)}>
+                          <Img src={a.iconUrl} className="sic" style={{ boxShadow: `0 0 0 1.5px ${tierColor[a.tier]}` }} />
+                          <b>{a.name}</b>
+                          <span style={{ color: tierColor[a.tier] }}>{fmtPercent(a.percent)}</span>
+                          <button className="x" aria-label={`${a.name} vitrinden çıkar`} onClick={() => toggle(a)}>×</button>
+                        </div>
+                      );
+                    }
+                    return i === showcase.length ? (
+                      <button className="slot add" key={`e${i}`} aria-label="Vitrine başarım ekle" onClick={() => setPicker(true)}>+<span>Ekle</span></button>
+                    ) : (
+                      <div className="slot empty" key={`e${i}`} />
+                    );
+                  })}
+                </div>
+                )}
+              </div>
+            ))}
           </div>
+          {sections.length < SECTION_TYPES.length && (
+            <div className="add-wrap">
+              <button className="btn" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>Vitrin ekle</button>
+              {adding && (
+                <div className="add-menu" role="menu">
+                  {SECTION_TYPES.filter((t) => !sections.includes(t)).map((t) => (
+                    <button key={t} role="menuitem" onClick={() => { setSections((x) => [...x, t]); setAdding(false); }}>
+                      <b>{SECTION_INFO[t].title}</b>
+                      <span>{SECTION_INFO[t].hint}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {err && <p className="err" role="alert">{err}</p>}
