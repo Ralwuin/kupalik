@@ -71,7 +71,7 @@ pub struct AchInfo {
 
 pub struct Api {
     base: String,
-    http: reqwest::Client,
+    pub(crate) http: reqwest::Client,
     session: Mutex<Session>,
 }
 
@@ -108,7 +108,7 @@ impl Api {
         self.refresh_locked(&mut s).await
     }
 
-    async fn send(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response, ApiError> {
+    pub(crate) async fn send(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response, ApiError> {
         let retry = req.try_clone();
         match self.send_once(req).await {
             Err(ApiError::Unauthorized) if retry.is_some() => {
@@ -145,11 +145,11 @@ impl Api {
         }
     }
 
-    fn rest(&self, path: &str) -> String {
+    pub(crate) fn rest(&self, path: &str) -> String {
         format!("{}/rest/v1/{path}", self.base)
     }
 
-    fn enc(v: &str) -> String {
+    pub(crate) fn enc(v: &str) -> String {
         url::form_urlencoded::byte_serialize(v.as_bytes()).collect()
     }
 
