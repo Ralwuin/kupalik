@@ -1,4 +1,5 @@
 import "./toast.css";
+import { Img } from "../main/ui/Img";
 
 export type ToastTier = "bronze" | "silver" | "gold" | "platinum";
 
@@ -37,7 +38,7 @@ export function Toast({ p, leaving }: { p: ToastPayload; leaving: boolean }) {
   return (
     <div className={cls} role="status" aria-live="polite">
       <div className="ic">
-        {p.iconUrl ? <img src={p.iconUrl} alt="" /> : <div className="gem"><i /></div>}
+        {p.iconUrl ? <Img src={p.iconUrl} fallback={<i />} className="tic" /> : <div className="gem"><i /></div>}
       </div>
       <div>
         <div className="k">{kicker(p)}</div>

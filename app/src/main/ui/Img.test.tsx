@@ -15,3 +15,17 @@ describe("Img", () => {
     expect(getByText("Ö")).toBeTruthy();
   });
 });
+
+describe("Img fallback hosts", () => {
+  test("a failed Steam host moves on to the next one", () => {
+    const { container } = render(<Img src="https://shared.akamai.steamstatic.com/community_assets/images/apps/1/a.jpg" />);
+    const img = () => container.querySelector("img")!;
+    expect(img().getAttribute("src")).toContain("shared.fastly.");
+    fireEvent.error(img());
+    expect(img().getAttribute("src")).toContain("shared.akamai.");
+    fireEvent.error(img());
+    expect(img().getAttribute("src")).toContain("shared.cloudflare.");
+    fireEvent.error(img());
+    expect(container.querySelector("img")).toBeNull();
+  });
+});

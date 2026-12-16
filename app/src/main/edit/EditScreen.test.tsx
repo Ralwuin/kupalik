@@ -9,7 +9,7 @@ const profile: ProfileView = {
   showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true,
 };
 const saveProfile = vi.fn();
-vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(profile), invalidate: () => {} }));
+vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(profile), loadGames: () => Promise.resolve([]), invalidate: () => {} }));
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
   api: {
@@ -38,6 +38,7 @@ describe("EditScreen", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<EditScreen nav={nav} />);
     fireEvent.click(await screen.findByRole("button", { name: "Vitrine başarım ekle" }));
+    fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "x" } });
     await act(async () => { vi.advanceTimersByTime(400); });
     fireEvent.click(await screen.findByRole("button", { name: /^D/ }));
     const e = screen.getByRole("button", { name: /^E/ }) as HTMLButtonElement;
