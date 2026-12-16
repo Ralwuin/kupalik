@@ -146,3 +146,19 @@ test('getGameName reads gameName from the schema response', async () => {
   const empty = api({ 'GetSchemaForGame': { body: { game: {} } } });
   expect(await empty.steam.getGameName(1)).toBe('');
 });
+
+test('getContentDescriptors reads the store app details without the API key', async () => {
+  const { steam, calls } = api({ 'store.steampowered.com/api/appdetails': { body: { 570: { success: true, data: { content_descriptors: { ids: [1, 5], notes: null } } } } } });
+  expect(await steam.getContentDescriptors(570)).toEqual([1, 5]);
+  expect(calls[0]).toContain('appids=570');
+  expect(calls[0]).not.toContain('KEY');
+});
+
+test('getContentDescriptors returns null for removed apps and [] when there are no descriptors', async () => {
+  expect(await api({ 'appdetails': { body: { 9: { success: false } } } }).steam.getContentDescriptors(9)).toBeNull();
+  expect(await api({ 'appdetails': { body: { 8: { success: true, data: {} } } } }).steam.getContentDescriptors(8)).toEqual([]);
+});
+
+test('getContentDescriptors maps 429 to RATE_LIMITED', async () => {
+  expect(await errorCode(api({ 'appdetails': { status: 429, body: null } }).steam.getContentDescriptors(1))).toBe('RATE_LIMITED');
+});

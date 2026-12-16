@@ -7,6 +7,7 @@ import { createSupabaseRepo } from './repo-supabase.ts';
 import { createSessionForSteamUser } from './session.ts';
 import { createSteamApi, SteamApiError } from './steam-api.ts';
 import { syncGamesBatch, syncLibrary } from './sync.ts';
+import { fillGameMeta } from './game-meta.ts';
 import { recordUnlocks, registerLocalGames, UnlockError, MAX_LOCAL_GAMES } from './unlocks.ts';
 
 export interface FnConfig {
@@ -110,7 +111,11 @@ export async function handleSyncLibrary(req: Request, cfg: FnConfig, fetchFn: ty
   if (who instanceof Response) return who;
   try {
     const steam = createSteamApi({ apiKey: cfg.steamApiKey, fetch: fetchFn });
-    return json(200, await syncLibrary({ steam, repo: createSupabaseRepo(admin) }, who.userId, who.steamId));
+    const repo = createSupabaseRepo(admin);
+    const result = await syncLibrary({ steam, repo }, who.userId, who.steamId);
+    // Yetişkin içerik bayrağı: küçük bir parti; hatası kütüphane senkronunu asla bozmaz.
+    await fillGameMeta({ steam, repo }, who.userId).catch(() => 0);
+    return json(200, result);
   } catch (e) {
     return steamErrorResponse(e);
   }
