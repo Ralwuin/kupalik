@@ -1,0 +1,101 @@
+//! Yerel ayarlar (`settings.json`): bildirimler, ses, ses seviyesi. Bozuk ya da eksik dosya varsayılana döner.
+
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub notifications: bool,
+    pub sound: bool,
+    /// 0.0–1.0
+    pub volume: f32,
+    /// "Windows ile başlat" ilk açılışta bir kez açıldı mı (kullanıcı kapatırsa yeniden açılmaz).
+    pub autostart_initialized: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { notifications: true, sound: true, volume: 0.7, autostart_initialized: false }
+    }
+}
+
+impl Settings {
+    pub fn load(path: &Path) -> Settings {
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Settings>(&t).ok()).unwrap_or_default().clamped()
+    }
+
+    pub fn save(&self, path: &Path) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        }
+    }
+
+    pub fn clamped(mut self) -> Settings {
+        self.volume = if self.volume.is_finite() { self.volume.clamp(0.0, 1.0) } else { Settings::default().volume };
+        self
+    }
+}
+
+/// Uygulama durumunda tutulan ayarlar ve dosya yolu.
+pub struct SettingsStore {
+    pub path: std::path::PathBuf,
+    pub current: std::sync::Mutex<Settings>,
+}
+
+impl SettingsStore {
+    pub fn open(path: std::path::PathBuf) -> Self {
+        let current = std::sync::Mutex::new(Settings::load(&path));
+        Self { path, current }
+    }
+
+    pub fn get(&self) -> Settings {
+        self.current.lock().expect("ayarlar").clone()
+    }
+
+    pub fn set(&self, s: Settings) -> Settings {
+        let s = s.clamped();
+        s.save(&self.path);
+        *self.current.lock().expect("ayarlar") = s.clone();
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_default_when_missing_or_corrupt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("settings.json");
+        assert_eq!(Settings::load(&p), Settings::default());
+        std::fs::write(&p, "{bozuk").unwrap();
+        assert_eq!(Settings::load(&p), Settings::default());
+        std::fs::write(&p, r#"{"sound":false}"#).unwrap();
+        assert_eq!(Settings::load(&p), Settings { sound: false, ..Settings::default() });
+    }
+
+    #[test]
+    fn settings_volume_is_clamped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("settings.json");
+        std::fs::write(&p, r#"{"volume":3.5}"#).unwrap();
+        assert_eq!(Settings::load(&p).volume, 1.0);
+        std::fs::write(&p, r#"{"volume":-1}"#).unwrap();
+        assert_eq!(Settings::load(&p).volume, 0.0);
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("sub").join("settings.json");
+        let s = Settings { notifications: false, sound: true, volume: 0.25, autostart_initialized: true };
+        s.save(&p);
+        assert_eq!(Settings::load(&p), s);
+    }
+}

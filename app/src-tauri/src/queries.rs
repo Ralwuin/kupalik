@@ -57,6 +57,20 @@ impl Api {
         }
     }
 
+    pub async fn leaderboard_visible(&self) -> Result<bool, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            show_in_leaderboard: bool,
+        }
+        let u = Self::enc(&self.user_id().await);
+        let rows: Vec<Row> = self.get_json(&format!("profiles?id=eq.{u}&select=show_in_leaderboard")).await?;
+        Ok(rows.first().map(|r| r.show_in_leaderboard).unwrap_or(true))
+    }
+
+    pub async fn set_leaderboard_visible(&self, visible: bool) -> Result<(), ApiError> {
+        self.patch_profile(serde_json::json!({ "show_in_leaderboard": visible })).await
+    }
+
     pub async fn profile_view(&self) -> Result<ProfileView, ApiError> {
         let uid = self.user_id().await;
         let u = Self::enc(&uid);
