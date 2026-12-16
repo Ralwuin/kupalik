@@ -11,6 +11,7 @@ pub mod fullscreen;
 pub mod kv;
 pub mod pending;
 pub mod presence;
+pub mod queries;
 pub mod scoring;
 pub mod sound;
 pub mod stats;
@@ -20,6 +21,7 @@ pub mod toast_queue;
 mod tray;
 pub mod updater;
 pub mod util;
+pub mod views;
 pub mod watcher;
 
 use std::sync::Arc;
