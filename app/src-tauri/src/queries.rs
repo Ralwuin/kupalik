@@ -25,7 +25,7 @@ impl Api {
     }
 
     /// Bütün sayfaları sırayla okur (`Range: a-b`), bir sayfa 1000'den az dönünce durur.
-    async fn get_all<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>, ApiError> {
+    pub(crate) async fn get_all<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>, ApiError> {
         let mut out = Vec::new();
         loop {
             let from = out.len();
@@ -50,9 +50,9 @@ impl Api {
         match self.send(self.http.patch(url).json(&body)).await {
             Ok(_) => Ok(()),
             Err(ApiError::Invalid(m)) if m.contains("SHOWCASE_INVALID") => {
-                Err(ApiError::Invalid("Vitrine yalnızca açtığın başarımları ekleyebilirsin.".into()))
+                Err(ApiError::Rejected("Vitrine yalnızca açtığın başarımları ekleyebilirsin.".into()))
             }
-            Err(ApiError::Invalid(_)) => Err(ApiError::Invalid("Profil kaydedilemedi: tanıtım en fazla 160 karakter, vitrin en fazla 4 başarım olabilir.".into())),
+            Err(ApiError::Invalid(_)) => Err(ApiError::Rejected("Profil kaydedilemedi: tanıtım en fazla 160 karakter, vitrin en fazla 4 başarım olabilir.".into())),
             Err(e) => Err(e),
         }
     }
@@ -110,7 +110,7 @@ impl Api {
             })
             .collect();
         let rarest: Vec<UnlockRowDb> = self
-            .get_json(&format!("user_achievements?user_id=eq.{u}&rarity_at_unlock=not.is.null&select={UNLOCK_SELECT}&order=rarity_at_unlock.asc&limit=4"))
+            .get_json(&format!("user_achievements?user_id=eq.{u}&rarity_at_unlock=not.is.null&select={UNLOCK_SELECT}&order=rarity_at_unlock.asc&limit=50"))
             .await?;
         Ok(build_profile(
             p,
@@ -118,7 +118,7 @@ impl Api {
             showcase,
             recent.iter().map(card_from).collect(),
             platinums,
-            rarest.iter().map(card_from).collect(),
+            rarest_cards(&rarest, 4),
         ))
     }
 
@@ -159,10 +159,10 @@ impl Api {
             .post(format!("{}/storage/v1/object/{path}", self.base_url()))
             .header("x-upsert", "true")
             .header("content-type", "image/webp")
-            .header("cache-control", "3600")
+            .header("cache-control", "max-age=3600")
             .body(bytes);
         self.send(req).await.map_err(|e| match e {
-            ApiError::Invalid(_) => ApiError::Invalid("Görsel yüklenemedi: yalnızca JPEG, PNG ya da WebP, en fazla 5 MB.".into()),
+            ApiError::Invalid(_) => ApiError::Rejected("Görsel yüklenemedi: yalnızca JPEG, PNG ya da WebP, en fazla 5 MB.".into()),
             e => e,
         })?;
         // Sürüm eki: aynı dosya adı yeniden yüklenince önbellekteki eski görsel gösterilmesin.
@@ -314,7 +314,7 @@ mod tests {
         let api = Api::new(&srv.url(), session());
         let edit = ProfileEdit { bio: None, showcase: vec![], show_in_leaderboard: None, sections: None };
         match api.update_profile(&edit).await {
-            Err(ApiError::Invalid(msg)) => assert!(msg.contains("Vitrin"), "{msg}"),
+            Err(ApiError::Rejected(msg)) => assert!(msg.contains("Vitrin"), "{msg}"),
             other => panic!("{other:?}"),
         }
     }

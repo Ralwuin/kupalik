@@ -20,7 +20,8 @@ pub fn err_text(e: &ApiError) -> String {
         ApiError::Unauthorized => "Oturumun sona erdi. Steam ile yeniden giriş yap.".into(),
         ApiError::RateLimited => "Çok sık istek gönderildi. Biraz sonra yeniden dene.".into(),
         ApiError::TooLarge => "Görsel en fazla 5 MB olabilir.".into(),
-        ApiError::Invalid(m) if !m.is_empty() => m.clone(),
+        ApiError::Rejected(m) => m.clone(),
+        ApiError::Invalid(_) => "İstek kabul edilmedi. Biraz sonra yeniden dene.".into(),
         ApiError::GameDetailsPrivate => "Steam'de «Oyun ayrıntıları» gizli. Herkese açık yapınca yeniden dene.".into(),
         _ => "Sunucuya ulaşılamadı. Biraz sonra yeniden dene.".into(),
     }
@@ -170,7 +171,8 @@ mod tests {
         assert!(err_text(&ApiError::Offline).contains("İnternet"));
         assert!(err_text(&ApiError::Unauthorized).contains("yeniden giriş"));
         assert!(err_text(&ApiError::TooLarge).contains("5 MB"));
-        assert_eq!(err_text(&ApiError::Invalid("Vitrine yalnızca açtığın başarımları ekleyebilirsin.".into())), "Vitrine yalnızca açtığın başarımları ekleyebilirsin.");
+        assert_eq!(err_text(&ApiError::Rejected("Vitrine yalnızca açtığın başarımları ekleyebilirsin.".into())), "Vitrine yalnızca açtığın başarımları ekleyebilirsin.");
+        assert!(!err_text(&ApiError::Invalid("invalid input syntax for type uuid".into())).contains("invalid"), "ham İngilizce sunucu mesajı gösterilmez");
         assert!(err_text(&ApiError::Server(500)).contains("Sunucu"));
     }
 }

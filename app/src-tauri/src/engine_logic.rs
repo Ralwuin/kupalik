@@ -1,7 +1,7 @@
 //! Motorun saf parçaları (Tauri'siz, test edilebilir): "Sen yokken" özeti, bekleyen kayıtların gönderimi,
 //! bildirim içeriğinin hazırlanması.
 
-use crate::api::{AchInfo, ApiError, RecordResult};
+use crate::api::{AchInfo, ApiError, RecordResult, SyncBatch};
 use crate::pending::PendingStore;
 use crate::scoring::{points_for, tier_for};
 use crate::toast_queue::{ToastKind, ToastPayload};
@@ -20,6 +20,55 @@ pub struct LocalState {
     pub last_total_points: u64,
     /// Bağlı hesabın SteamID64'ü: internet yokken de izleyici hemen başlasın diye saklanır.
     pub steam_id: Option<u64>,
+    /// Durumun ait olduğu Kupalık hesabı: başka bir hesapla girişte yerel durum sıfırlanır.
+    pub user_id: Option<String>,
+}
+
+/// Sunucunun tek istekte kabul ettiği en çok başarım adı (`record-unlock`).
+pub const MAX_NAMES_PER_REQUEST: usize = 200;
+
+/// Adları sunucunun kabul ettiği boyutta parçalara böler.
+pub fn name_chunks(names: &[String]) -> std::slice::Chunks<'_, String> {
+    names.chunks(MAX_NAMES_PER_REQUEST)
+}
+
+/// Yerel durum başka bir hesaba mı ait? Kullanıcı kimliği farklıysa ya da (eski sürümden kalan durumda)
+/// saklı SteamID sunucunun bildirdiğinden farklıysa evet.
+pub fn account_switched(state: &LocalState, user_id: &str, server_steam_id: Option<u64>) -> bool {
+    if state.user_id.as_deref().is_some_and(|u| u != user_id) {
+        return true;
+    }
+    matches!((state.steam_id, server_steam_id), (Some(a), Some(b)) if a != b)
+}
+
+/// İlk aktarımın ihtiyaç duyduğu tek işlem (testte sahtesi kullanılır).
+pub trait SyncPort: Send + Sync {
+    fn sync_games(&self) -> impl Future<Output = Result<SyncBatch, ApiError>> + Send;
+}
+
+impl SyncPort for crate::api::Api {
+    fn sync_games(&self) -> impl Future<Output = Result<SyncBatch, ApiError>> + Send {
+        crate::api::Api::sync_games(self)
+    }
+}
+
+/// `sync-games`'i kalan kalmayana kadar çağırır; Steam ya da sunucu yavaşla derse `pause` bekler.
+/// Başka bir hata olursa onu döndürür (aktarım bitmiş sayılmasın).
+pub async fn drain_sync(api: &impl SyncPort, mut on_progress: impl FnMut(u32), pause: Duration) -> Result<(), ApiError> {
+    loop {
+        match api.sync_games().await {
+            Ok(b) => {
+                on_progress(b.remaining);
+                if b.rate_limited {
+                    tokio::time::sleep(pause).await;
+                } else if b.remaining == 0 {
+                    return Ok(());
+                }
+            }
+            Err(ApiError::RateLimited) => tokio::time::sleep(pause).await,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// İlk kurulum gibi işlerin yeniden deneme aralığı: 30 sn'den başlayıp ikiye katlanır, en fazla 5 dk.
@@ -54,21 +103,23 @@ pub async fn flush_pending(api: &impl ApiPort, store: &mut PendingStore) -> Resu
         by_app.entry(p.app_id).or_default().push(p.api_name);
     }
     let mut recorded = 0;
-    for (app, names) in by_app {
-        match api.record_unlock(app, &names).await {
-            Ok(r) => {
-                for x in &r.recorded {
-                    store.remove(app, &x.api_name);
-                    recorded += 1;
+    for (app, all) in by_app {
+        for names in name_chunks(&all) {
+            match api.record_unlock(app, names).await {
+                Ok(r) => {
+                    for x in &r.recorded {
+                        store.remove(app, &x.api_name);
+                        recorded += 1;
+                    }
                 }
-            }
-            Err(ApiError::NotVerified) => {
-                for n in &names {
-                    store.remove(app, n);
+                Err(ApiError::NotVerified) => {
+                    for n in names {
+                        store.remove(app, n);
+                    }
                 }
+                Err(ApiError::Unauthorized) => return Err(ApiError::Unauthorized),
+                Err(_) => {}
             }
-            Err(ApiError::Unauthorized) => return Err(ApiError::Unauthorized),
-            Err(_) => {}
         }
     }
     Ok(recorded)
@@ -230,5 +281,67 @@ mod tests {
         let t = unlock_toast(10, "A", None, Some(&info), "");
         assert_eq!(t.points, Some(15));
         let _ = BTreeMap::<u8, u8>::new();
+    }
+
+    #[test]
+    fn a_different_account_is_detected_by_user_or_steam_id() {
+        let mine = LocalState { user_id: Some("u1".into()), steam_id: Some(7), setup_done: true, ..Default::default() };
+        assert!(!account_switched(&mine, "u1", Some(7)));
+        assert!(!account_switched(&mine, "u1", None), "SteamID öğrenilemediyse kullanıcı kimliği yeter");
+        assert!(account_switched(&mine, "u2", Some(7)));
+        let legacy = LocalState { steam_id: Some(7), setup_done: true, ..Default::default() };
+        assert!(!account_switched(&legacy, "u1", Some(7)), "eski sürümden kalan durum aynı SteamID'yle sahiplenilir");
+        assert!(account_switched(&legacy, "u1", Some(8)));
+        assert!(!account_switched(&LocalState::default(), "u1", Some(8)));
+    }
+
+    #[test]
+    fn names_are_sent_in_chunks_the_server_accepts() {
+        let names: Vec<String> = (0..450).map(|i| format!("N{i}")).collect();
+        let sizes: Vec<usize> = name_chunks(&names).map(|c| c.len()).collect();
+        assert_eq!(sizes, vec![200, 200, 50]);
+    }
+
+    #[tokio::test]
+    async fn flush_splits_a_large_game_into_server_sized_requests() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = PendingStore::open(tmp.path().join("p.json"));
+        for i in 0..250 {
+            store.add(10, &format!("N{i}"));
+        }
+        let api = FakeApi { offline: Mutex::new(false), calls: Mutex::new(vec![]), not_verified: 0, unauthorized: Mutex::new(false) };
+        assert_eq!(flush_pending(&api, &mut store).await, Ok(250));
+        let calls = api.calls.lock().unwrap();
+        assert!(calls.iter().all(|(_, n)| n.len() <= MAX_NAMES_PER_REQUEST));
+        assert!(store.all().is_empty());
+    }
+
+    struct FakeSync {
+        answers: Mutex<Vec<Result<SyncBatch, ApiError>>>,
+    }
+
+    impl SyncPort for FakeSync {
+        fn sync_games(&self) -> impl Future<Output = Result<SyncBatch, ApiError>> + Send {
+            let next = self.answers.lock().unwrap().remove(0);
+            async move { next }
+        }
+    }
+
+    fn batch(remaining: u32, rate_limited: bool) -> Result<SyncBatch, ApiError> {
+        Ok(SyncBatch { processed: 1, remaining, rate_limited })
+    }
+
+    #[tokio::test]
+    async fn drain_reports_progress_and_finishes_at_zero() {
+        let api = FakeSync { answers: Mutex::new(vec![batch(5, false), batch(2, true), Err(ApiError::RateLimited), batch(0, false)]) };
+        let mut seen = vec![];
+        assert_eq!(drain_sync(&api, |n| seen.push(n), Duration::ZERO).await, Ok(()));
+        assert_eq!(seen, vec![5, 2, 0]);
+    }
+
+    #[tokio::test]
+    async fn drain_returns_the_error_instead_of_finishing_silently() {
+        let api = FakeSync { answers: Mutex::new(vec![batch(5, false), Err(ApiError::Offline)]) };
+        assert_eq!(drain_sync(&api, |_| {}, Duration::ZERO).await, Err(ApiError::Offline));
     }
 }

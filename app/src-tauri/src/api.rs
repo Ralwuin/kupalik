@@ -17,8 +17,10 @@ pub enum ApiError {
     Server(u16),
     /// Gönderilmeden reddedildi: görsel 5 MB'tan büyük.
     TooLarge,
-    /// Sunucu isteği geçersiz buldu (400); kullanıcıya gösterilecek Türkçe metin.
+    /// Sunucu isteği geçersiz buldu (400); ham sunucu mesajı, kullanıcıya gösterilmez.
     Invalid(String),
+    /// Kullanıcıya gösterilecek Türkçe ret metni (bilinen 400 nedenleri çevrildikten sonra).
+    Rejected(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -77,11 +79,32 @@ pub struct Api {
     base: String,
     pub(crate) http: reqwest::Client,
     session: Mutex<Session>,
+    /// Oturum bittiğinde ya da başka bir oturum başladığında kapatılır: eski arka plan işleri artık token
+    /// yenileyip yeni hesabın kayıtlı oturumunu ezemez.
+    active: std::sync::atomic::AtomicBool,
 }
 
 impl Api {
     pub fn new(base: &str, session: Session) -> Self {
-        Self { base: base.trim_end_matches('/').to_string(), http: reqwest::Client::new(), session: Mutex::new(session) }
+        Self {
+            base: base.trim_end_matches('/').to_string(),
+            http: reqwest::Client::new(),
+            session: Mutex::new(session),
+            active: std::sync::atomic::AtomicBool::new(true),
+        }
+    }
+
+    /// Bu oturumu emekliye ayırır: bundan sonra token yenilenmez, istekler `Unauthorized` döner.
+    pub fn retire(&self) {
+        self.active.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub async fn access_token(&self) -> String {
+        self.session.lock().await.access_token.clone()
     }
 
     pub async fn user_id(&self) -> String {
@@ -89,10 +112,17 @@ impl Api {
     }
 
     async fn refresh_locked(&self, s: &mut Session) -> Result<(), ApiError> {
+        if !self.is_active() {
+            return Err(ApiError::Unauthorized);
+        }
         let fresh = auth::refresh_at(&self.base, &s.refresh_token).await.map_err(|e| match e {
             AuthError::Network(_) => ApiError::Offline,
             _ => ApiError::Unauthorized,
         })?;
+        // Yenileme sürerken oturum kapandıysa yeni token kaydedilmez (yeni hesabın oturumunu ezmesin).
+        if !self.is_active() {
+            return Err(ApiError::Unauthorized);
+        }
         let _ = auth::store_refresh_token(&fresh.refresh_token);
         *s = fresh;
         Ok(())
@@ -124,6 +154,9 @@ impl Api {
     }
 
     async fn send_once(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response, ApiError> {
+        if !self.is_active() {
+            return Err(ApiError::Unauthorized);
+        }
         let token = self.token().await?;
         let res = req
             .header("apikey", SUPABASE_ANON_KEY)
@@ -228,8 +261,8 @@ impl Api {
     }
 
     pub async fn game_achievements(&self, game_id: &str) -> Result<Vec<AchInfo>, ApiError> {
-        let url = self.rest(&format!("achievements?game_id=eq.{}&select=api_name,name,description,icon_url,global_percent", Self::enc(game_id)));
-        self.send(self.http.get(url)).await?.json().await.map_err(|_| ApiError::Server(200))
+        // 1000'den fazla başarımı olan oyunlar için sayfa sayfa (sunucu yanıtı 1000 satırla sınırlı).
+        self.get_all(&format!("achievements?game_id=eq.{}&select=api_name,name,description,icon_url,global_percent&order=api_name", Self::enc(game_id))).await
     }
 
     pub async fn set_now_playing(&self, game_id: Option<&str>) -> Result<(), ApiError> {
@@ -274,6 +307,18 @@ mod tests {
 
     fn session() -> Session {
         Session { access_token: fake_jwt("u1"), refresh_token: "rt".into(), expires_at: chrono::Utc::now().timestamp() + 3600, user_id: "u1".into() }
+    }
+
+    #[tokio::test]
+    async fn a_retired_api_neither_calls_the_server_nor_refreshes() {
+        let mut srv = mockito::Server::new_async().await;
+        let call = srv.mock("POST", "/functions/v1/sync-games").expect(0).create_async().await;
+        let refresh = srv.mock("POST", mockito::Matcher::Regex("^/auth/v1/token".into())).expect(0).create_async().await;
+        let api = Api::new(&srv.url(), session());
+        api.retire();
+        assert_eq!(api.sync_games().await, Err(ApiError::Unauthorized));
+        call.assert_async().await;
+        refresh.assert_async().await;
     }
 
     #[tokio::test]
@@ -353,6 +398,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn game_achievements_reads_past_the_1000_row_page() {
+        let mut srv = mockito::Server::new_async().await;
+        let row = |i: usize| format!(r#"{{"api_name":"A{i}","name":"N","description":"","icon_url":null,"global_percent":1.0}}"#);
+        let first: Vec<String> = (0..1000).map(row).collect();
+        srv.mock("GET", mockito::Matcher::Regex(r"^/rest/v1/achievements".into()))
+            .match_header("range", "0-999")
+            .with_body(format!("[{}]", first.join(",")))
+            .create_async()
+            .await;
+        srv.mock("GET", mockito::Matcher::Regex(r"^/rest/v1/achievements".into()))
+            .match_header("range", "1000-1999")
+            .with_body(format!("[{}]", row(1000)))
+            .create_async()
+            .await;
+        let api = Api::new(&srv.url(), session());
+        assert_eq!(api.game_achievements("steam:10").await.unwrap().len(), 1001);
+    }
+
+    #[tokio::test]
     async fn game_achievements_reads_rest_rows() {
         let mut srv = mockito::Server::new_async().await;
         srv.mock("GET", mockito::Matcher::Regex(r"^/rest/v1/achievements\?game_id=eq\.steam%3A10&select=.*".into()))
@@ -375,7 +439,7 @@ mod tests {
             .create_async()
             .await;
         let api = Api::new(&srv.url(), session());
-        assert_eq!(api.own_steam_id().await, Ok(76_561_198_085_250_987));
+        assert_eq!(api.own_steam_id().await, Ok(76_561_198_000_000_001));
     }
 
     #[tokio::test]

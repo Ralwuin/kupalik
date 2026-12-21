@@ -112,6 +112,21 @@ pub async fn refresh_at(base: &str, refresh_token: &str) -> Result<Session, Auth
     Ok(Session { access_token: t.access_token, refresh_token: t.refresh_token, expires_at, user_id })
 }
 
+/// Sunucudaki oturumu kapatır (yenileme tokenı iptal olur). Hata sessizce yutulur: çıkış yerelde her durumda tamamlanır.
+pub async fn logout_at(base: &str, access_token: &str) {
+    let Ok(http) = reqwest::Client::builder().timeout(REFRESH_TIMEOUT).build() else { return };
+    let _ = http
+        .post(format!("{base}/auth/v1/logout"))
+        .header("apikey", SUPABASE_ANON_KEY)
+        .bearer_auth(access_token)
+        .send()
+        .await;
+}
+
+pub async fn logout(access_token: &str) {
+    logout_at(SUPABASE_URL, access_token).await
+}
+
 pub async fn refresh(refresh_token: &str) -> Result<Session, AuthError> {
     refresh_at(SUPABASE_URL, refresh_token).await
 }
@@ -208,6 +223,14 @@ pub(crate) fn fake_jwt(sub: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn logout_revokes_the_session_on_the_server() {
+        let mut srv = mockito::Server::new_async().await;
+        let m = srv.mock("POST", "/auth/v1/logout").match_header("authorization", "Bearer AT").with_status(204).create_async().await;
+        logout_at(&srv.url(), "AT").await;
+        m.assert_async().await;
+    }
 
     #[test]
     fn parse_fragment_reads_tokens_and_expiry() {

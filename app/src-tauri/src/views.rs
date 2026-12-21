@@ -271,6 +271,15 @@ pub fn card_from(row: &UnlockRowDb) -> AchCard {
     }
 }
 
+/// "En nadir başarımlarım" vitrini: ekranda görünen (güncel) yüzdeye göre en nadir `n` başarım; yüzdesi
+/// bilinmeyenler sona. Sunucu açılış anındaki nadirliğe göre geniş bir aday listesi verir, son sıralama burada.
+pub fn rarest_cards(rows: &[UnlockRowDb], n: usize) -> Vec<AchCard> {
+    let mut cards: Vec<AchCard> = rows.iter().map(card_from).collect();
+    cards.sort_by(|a, b| a.percent.unwrap_or(f64::INFINITY).total_cmp(&b.percent.unwrap_or(f64::INFINITY)));
+    cards.truncate(n);
+    cards
+}
+
 pub fn game_row_from(row: &UserGameDb) -> GameRow {
     let g = row.games.clone().unwrap_or_default();
     GameRow {
@@ -388,6 +397,21 @@ mod tests {
             show_in_leaderboard: true,
             sections: vec![],
         }
+    }
+
+    #[test]
+    fn rarest_cards_follow_the_shown_percent_not_the_rarity_at_unlock() {
+        let mut once_rare = unlock("steam:1", "X", None);
+        once_rare.rarity_at_unlock = Some(1.0);
+        once_rare.achievements.as_mut().unwrap().global_percent = Some(10.0);
+        let mut now_rare = unlock("steam:1", "Y", None);
+        now_rare.rarity_at_unlock = Some(2.0);
+        now_rare.achievements.as_mut().unwrap().global_percent = Some(0.5);
+        let mut unknown = unlock("steam:1", "Z", None);
+        unknown.rarity_at_unlock = None;
+        unknown.achievements.as_mut().unwrap().global_percent = None;
+        let names: Vec<String> = rarest_cards(&[once_rare, unknown, now_rare], 2).into_iter().map(|c| c.api_name).collect();
+        assert_eq!(names, vec!["Y", "X"]);
     }
 
     #[test]

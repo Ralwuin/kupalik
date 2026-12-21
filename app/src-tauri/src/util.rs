@@ -21,7 +21,7 @@ mod tests {
 
     #[test]
     fn account_id_from_steam_id64() {
-        assert_eq!(account_id(76_561_198_085_250_987), 124_985_259);
+        assert_eq!(account_id(76_561_198_000_000_001), 39_734_273);
     }
 
     #[test]

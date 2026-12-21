@@ -5,7 +5,7 @@ use crate::api::{AchInfo, Api, ApiError};
 use crate::auth;
 use crate::config::SUPABASE_URL;
 use crate::detect::{Detector, Unlock};
-use crate::engine_logic::{flush_pending, offline_summary, retry_backoff, unlock_toast, LocalState};
+use crate::engine_logic::{account_switched, drain_sync, flush_pending, name_chunks, offline_summary, retry_backoff, unlock_toast, LocalState};
 use crate::pending::{retry_delays, PendingStore};
 use crate::presence::{PresenceAction, PresenceTracker, POLL_SECS};
 use crate::scoring::{level_for, points_for};
@@ -56,6 +56,8 @@ enum FirstRun {
     Private,
     /// Geçici hata (ağ, Steam): kendiliğinden yeniden denenir.
     Failed,
+    /// Oturum geçersiz: yeniden giriş istendi, aktarım durdu.
+    SessionLost,
 }
 
 pub struct Engine {
@@ -145,9 +147,15 @@ impl Engine {
         if let Some(steam_id) = cached {
             self.start_watcher(steam_id);
         }
+        // Bu sırada kullanıcı çıkış yapar ya da başka hesapla girerse bu döngü sessizce çekilir.
+        let gen0 = self.generation.load(Ordering::SeqCst);
         let mut attempt = 0;
         loop {
-            match auth::refresh(&rt).await {
+            let result = auth::refresh(&rt).await;
+            if !self.alive(gen0) || *self.started.lock().expect("başlangıç") {
+                return;
+            }
+            match result {
                 Ok(session) => {
                     let _ = auth::store_refresh_token(&session.refresh_token);
                     self.start_signed_in(session).await;
@@ -195,8 +203,43 @@ impl Engine {
             *started = true;
         }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let user_id = session.user_id.clone();
         let api = Arc::new(Api::new(SUPABASE_URL, session));
-        *self.api.write().await = Some(api.clone());
+
+        // Yerel durum başka bir hesaba aitse (oturum düştükten sonra farklı hesapla giriş) sıfırla:
+        // eski hesabın izleyicisi, bekleyenleri ve "kurulum bitti" bilgisi yeni hesaba karışmasın.
+        // Yeni oturum ancak temizlikten sonra devreye girer (eski izleyicinin paketi yeni hesaba gitmesin).
+        let server_steam_id = api.own_steam_id().await.ok();
+        let switched = account_switched(&self.local.lock().expect("yerel"), &user_id, server_steam_id);
+        if switched {
+            if let Some(old) = self.api.write().await.take() {
+                old.retire();
+            }
+            self.clear_account_data().await;
+            *self.open_session.lock().expect("oturum") = None;
+            self.set_status(|s| {
+                s.privacy_ok = None;
+                s.last_sync = None;
+                s.now_playing = None;
+            });
+        }
+        {
+            let mut l = self.local.lock().expect("yerel");
+            // Kimliği bilinmeyen eski durum, SteamID doğrulanmadan bu hesaba bağlanmaz.
+            if l.user_id.is_some() || server_steam_id.is_some() || !l.setup_done {
+                l.user_id = Some(user_id);
+            }
+            if server_steam_id.is_some() {
+                l.steam_id = server_steam_id;
+            }
+        }
+        self.save_local();
+        if !self.alive(generation) {
+            return; // bu arada çıkış yapıldı
+        }
+        if let Some(old) = self.api.write().await.replace(api.clone()) {
+            old.retire();
+        }
         let setup_done = self.local.lock().expect("yerel").setup_done;
         self.set_status(|s| {
             s.signed_in = true;
@@ -207,19 +250,8 @@ impl Engine {
             }
         });
 
-        // Hesabın SteamID'si bir kez öğrenilip saklanır: sonraki açılışlarda izleyici internetsiz başlar.
-        let cached = self.local.lock().expect("yerel").steam_id;
-        let steam_id = match cached {
-            Some(id) => Some(id),
-            None => {
-                let id = api.own_steam_id().await.ok();
-                if id.is_some() {
-                    self.local.lock().expect("yerel").steam_id = id;
-                    self.save_local();
-                }
-                id
-            }
-        };
+        // Hesabın SteamID'si saklanır: sonraki açılışlarda izleyici internetsiz başlar.
+        let steam_id = self.local.lock().expect("yerel").steam_id;
         if let Some(id) = steam_id {
             self.start_watcher(id);
         }
@@ -239,6 +271,10 @@ impl Engine {
                         *self.started.lock().expect("başlangıç") = false;
                         return;
                     }
+                    FirstRun::SessionLost => {
+                        self.set_status(|s| s.importing = None);
+                        return;
+                    }
                     FirstRun::Failed => {
                         tokio::time::sleep(retry_backoff(attempt)).await;
                         attempt += 1;
@@ -255,13 +291,23 @@ impl Engine {
     /// Oturum yenilenemiyor (token iptal/süresi dolmuş): yeniden giriş istenir, açılışlar bekleyende kalır.
     pub(crate) async fn session_lost(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
-        *self.api.write().await = None;
+        if let Some(old) = self.api.write().await.take() {
+            old.retire();
+        }
         *self.started.lock().expect("başlangıç") = false;
         auth::clear();
         self.set_status(|s| {
             s.signed_in = false;
             s.error = Some(SESSION_LOST.into());
         });
+    }
+
+    /// Oturum düştü ama yalnızca bu istek hâlâ geçerli oturuma aitse: eski bir oturumun 401'i yeni girişi bozmasın.
+    async fn session_lost_for(&self, api: &Api) {
+        let current = self.api().await.is_some_and(|a| std::ptr::eq(Arc::as_ptr(&a), api));
+        if current && api.is_active() {
+            self.session_lost().await;
+        }
     }
 
     async fn flush(&self, api: &Api) {
@@ -272,7 +318,7 @@ impl Engine {
         let res = flush_pending(api, &mut store).await;
         drop(store);
         if res == Err(ApiError::Unauthorized) {
-            self.session_lost().await;
+            self.session_lost_for(api).await;
         }
     }
 
@@ -300,7 +346,17 @@ impl Engine {
                 let _ = api.register_local_games(chunk).await;
             }
         }
-        self.drain_sync(api).await;
+        match self.drain(api).await {
+            Ok(()) => {}
+            Err(ApiError::Unauthorized) => {
+                self.session_lost_for(api).await;
+                return FirstRun::SessionLost;
+            }
+            Err(_) => {
+                self.set_status(|s| s.error = Some("Aktarım yarıda kaldı. Birazdan kaldığı yerden devam edecek.".into()));
+                return FirstRun::Failed;
+            }
+        }
         let Ok(t) = api.profile_totals().await else { return FirstRun::Failed };
         {
             let mut l = self.local.lock().expect("yerel");
@@ -316,26 +372,16 @@ impl Engine {
         FirstRun::Done
     }
 
-    /// `sync-games`'i kalan kalmayana kadar çağırır; Steam yavaşla derse 60 sn bekler.
-    async fn drain_sync(&self, api: &Arc<Api>) {
-        loop {
-            match api.sync_games().await {
-                Ok(b) => {
-                    self.set_status(|s| {
-                        if s.importing.is_some() {
-                            s.importing = Some(b.remaining);
-                        }
-                    });
-                    if b.rate_limited {
-                        tokio::time::sleep(RATE_LIMIT_PAUSE).await;
-                    } else if b.remaining == 0 {
-                        return;
-                    }
+    /// `sync-games`'i kalan kalmayana kadar çağırır; aktarım sürüyorsa kalan sayıyı pencereye yansıtır.
+    async fn drain(&self, api: &Arc<Api>) -> Result<(), ApiError> {
+        let progress = |remaining: u32| {
+            self.set_status(|s| {
+                if s.importing.is_some() {
+                    s.importing = Some(remaining);
                 }
-                Err(ApiError::RateLimited) => tokio::time::sleep(RATE_LIMIT_PAUSE).await,
-                Err(_) => return,
-            }
-        }
+            })
+        };
+        drain_sync(api.as_ref(), progress, RATE_LIMIT_PAUSE).await
     }
 
     /// Tam senkron; açılıştaysa uygulama kapalıyken kazanılanlar için tek "Sen yokken" bildirimi.
@@ -344,7 +390,9 @@ impl Engine {
         if api.sync_library().await.is_err() {
             return;
         }
-        self.drain_sync(api).await;
+        if self.drain(api).await.is_err() {
+            return;
+        }
         let Ok(t) = api.profile_totals().await else { return };
         if at_startup {
             if let Some(n) = offline_summary(before, t.achievement_count, self.caught_live.load(Ordering::Relaxed)) {
@@ -458,16 +506,27 @@ impl Engine {
         for app in apps {
             let names: Vec<String> = batch.iter().filter(|u| u.app_id == app).map(|u| u.api_name.clone()).collect();
             let celebrate = batch.iter().any(|u| u.app_id == app && u.celebrate);
-            let me = self.clone();
-            let api = api.clone();
-            tauri::async_runtime::spawn(async move { me.record_with_retries(api, app, names, celebrate).await });
+            // Sunucu tek istekte en çok 200 ad kabul eder.
+            for chunk in name_chunks(&names) {
+                let me = self.clone();
+                let api = api.clone();
+                let chunk = chunk.to_vec();
+                tauri::async_runtime::spawn(async move { me.record_with_retries(api, app, chunk, celebrate).await });
+            }
         }
     }
 
     async fn record_with_retries(&self, api: Arc<Api>, app_id: u32, mut names: Vec<String>, celebrate: bool) {
         for delay in retry_delays() {
             tokio::time::sleep(Duration::from_secs(delay)).await;
-            match api.record_unlock(app_id, &names).await {
+            if !api.is_active() {
+                return; // Oturum değişti; açılışlar bekleyende, yeni oturum gönderir.
+            }
+            let res = api.record_unlock(app_id, &names).await;
+            if !api.is_active() {
+                return; // yanıt gelene kadar oturum değişti: yeni hesabın sayaçlarına dokunma
+            }
+            match res {
                 Ok(r) => {
                     {
                         let mut p = self.pending.lock().await;
@@ -498,7 +557,7 @@ impl Engine {
                     return;
                 }
                 Err(ApiError::Unauthorized) => {
-                    self.session_lost().await;
+                    self.session_lost_for(&api).await;
                     return;
                 }
                 Err(_) => {}
@@ -627,14 +686,35 @@ impl Engine {
     /// Ayarlardan "Çıkış yap": bekleyenleri bir kez göndermeyi dener, oyunda bilgisini temizler, oturumu ve
     /// bu hesaba ait yerel durumu siler (başka bir hesapla girişte karışmasın).
     pub async fn sign_out(&self) {
-        if let Some(api) = self.api().await {
-            self.flush(&api).await;
-        }
+        let token = match self.api().await {
+            Some(api) => {
+                self.flush(&api).await;
+                Some(api.access_token().await)
+            }
+            None => None,
+        };
         self.shutdown().await;
         self.generation.fetch_add(1, Ordering::SeqCst);
-        *self.api.write().await = None;
-        *self.started.lock().expect("başlangıç") = false;
+        if let Some(old) = self.api.write().await.take() {
+            old.retire();
+        }
+        // Sunucudaki oturumu da kapat: yenileme tokenı başka bir yerde kullanılamasın. Bu bitmeden yeni giriş
+        // başlamasın diye `started` en sonda bırakılır.
+        if let Some(t) = token {
+            auth::logout(&t).await;
+        }
         auth::clear();
+        self.clear_account_data().await;
+        *self.open_session.lock().expect("oturum") = None;
+        *self.started.lock().expect("başlangıç") = false;
+        self.set_status(|s| {
+            let steam_found = s.steam_found;
+            *s = Status { steam_found, ..Status::default() };
+        });
+    }
+
+    /// Bu bilgisayardaki hesaba ait yerel durumu siler: izleyici, temel çizgi, bekleyenler, platin listesi.
+    async fn clear_account_data(&self) {
         *self.watch.lock().expect("izleyici") = None;
         for f in ["state.json", "baseline.json", "pending.json", "platinum_shown.json"] {
             let _ = std::fs::remove_file(self.data_dir.join(f));
@@ -644,10 +724,6 @@ impl Engine {
         *self.platinum_seen.lock().expect("platin") = None;
         self.info.lock().await.clear();
         self.caught_live.store(0, Ordering::Relaxed);
-        self.set_status(|s| {
-            let steam_found = s.steam_found;
-            *s = Status { steam_found, ..Status::default() };
-        });
     }
 
     /// "Tekrar dene": gizlilik ayarı düzeltildikten ya da bir hatadan sonra.
