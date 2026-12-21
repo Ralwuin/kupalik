@@ -21,7 +21,7 @@ const plat = (appId: number, name: string, adult = false) => ({ gameId: `steam:$
 const profile: ProfileView = {
   personaName: "Örnek Oyuncu", avatarUrl: null, coverUrl: "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/1245620/library_hero.jpg",
   bio: "Nadir başarım avcısı. Platinleri sırayla topluyorum.",
-  level: 143, levelInto: 1362, levelNext: 5780, totalPoints: 416002, achievementCount: 11826, platinumCount: 40,
+  level: 58, levelInto: 410, levelNext: 2380, totalPoints: 69950, achievementCount: 3638, platinumCount: 9,
   tiers: { bronze: 5607, silver: 5412, gold: 807 }, showcase, recent: cards,
   platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli Oyun"), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
     plat(1245620, "ELDEN RING"), plat(1172470, "Apex Legends"), plat(40800, "Super Meat Boy"), ...Array.from({ length: 32 }, (_, i) => plat(1000 + i, `Oyun ${i}`))],
@@ -30,7 +30,7 @@ const profile: ProfileView = {
 const emptyProfile: ProfileView = { ...profile, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100, totalPoints: 0, achievementCount: 0, platinumCount: 0,
   tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], sections: [], rarest: [] };
 
-const Y: Record<number, number[]> = { 2013: [0,0,6,11,1,0,0,0,0,0,8,15], 2014: [0,1,0,1,12,2,2,5,0,0,12,188], 2015: [412,407,2,0,0,15,8,9,1,1,0,0], 2016: [6,5,0,0,8,9,57,369,31,24,82,39], 2017: [10,17,64,33,21,0,0,2,0,19,7,8], 2018: [69,5,3,8,0,5,1,0,0,2,3,0], 2019: [7,0,0,0,0,0,0,0,0,0,0,0], 2021: [0,0,0,0,0,9,1857,386,73,81,61,107], 2022: [82,58,52,59,81,47,94,55,54,42,73,106], 2023: [145,39,33,75,48,143,105,24,47,103,51,93], 2024: [53,120,58,25,55,326,58,43,20,29,20,100], 2025: [44,84,115,60,42,83,126,97,3494,81,6,6], 2026: [98,13,3,28,40,24,20,54,26,26,21,12] };
+const Y: Record<number, number[]> = { 2015: [19,19,20,31,20,1,26,18,18,23,25,38], 2016: [31,23,11,7,25,40,22,20,29,1,17,28], 2017: [34,18,27,25,32,6,29,0,0,13,9,34], 2018: [31,4,33,7,20,17,23,33,30,26,31,28], 2019: [13,11,15,28,18,180,10,6,32,41,29,33], 2020: [41,20,2,14,35,1,22,25,17,32,30,54], 2021: [30,13,14,10,35,14,21,32,11,17,0,6], 2022: [14,27,38,21,25,24,37,34,25,7,34,27], 2023: [39,21,49,16,44,23,14,6,19,41,240,31], 2024: [0,31,29,14,13,21,46,7,16,41,15,16], 2025: [23,4,25,5,34,22,53,25,41,3,20,26], 2026: [46,0,35,30,43,31,22,14,4,24,19,50] };
 const timeline: MonthCount[] = Object.entries(Y).flatMap(([y, ms]) => ms.map((n, i) => ({ year: +y, month: i + 1, unlocks: n, platinums: (+y === 2026 && (i === 4 || i === 9)) || (+y === 2025 && i === 8) ? 1 : 0 })).filter((m) => m.unlocks > 0 || m.platinums > 0));
 
 const gameNames: [number, string, number, number][] = [
