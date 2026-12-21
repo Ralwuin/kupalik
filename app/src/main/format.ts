@@ -18,6 +18,12 @@ export function fmtPercent(p: number | null | undefined): string {
   return `%${oneDecimal.format(p)}`;
 }
 
+/** Oynama süresi: bir saatin altında dakika, üstünde yuvarlanmış saat ("0 saat" görünmez). */
+export function fmtPlaytime(minutes: number): string {
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} dk`;
+  return `${fmtInt(Math.round(minutes / 60))} saat`;
+}
+
 export const fmtDate = (iso: string): string => longDate.format(new Date(iso));
 
 export function timeAgoTr(iso: string, now: number = Date.now()): string {

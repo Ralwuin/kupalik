@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fmtInt, fmtPercent, monthsTr, timeAgoTr } from "./format";
+import { fmtInt, fmtPercent, fmtPlaytime, monthsTr, timeAgoTr } from "./format";
 
 describe("format", () => {
   test("numbers use Turkish grouping", () => {
@@ -30,5 +30,12 @@ describe("format", () => {
 
   test("short month names", () => {
     expect(monthsTr).toEqual(["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]);
+  });
+
+  test("play time under an hour is shown in minutes, never as 0 hours", () => {
+    expect(fmtPlaytime(20)).toBe("20 dk");
+    expect(fmtPlaytime(59)).toBe("59 dk");
+    expect(fmtPlaytime(90)).toBe("2 saat");
+    expect(fmtPlaytime(60 * 1234)).toBe("1.234 saat");
   });
 });

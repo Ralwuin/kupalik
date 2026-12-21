@@ -20,7 +20,7 @@ const timeAgo = (ts: number) => {
   return `${Math.round(s / 3600)} sa önce`;
 };
 
-// Faz 2a: giriş, ilk kurulum ve durum. Profil, oyunlar ve ayarlar ekranları Faz 2b'de gelir.
+// Giriş, ilk kurulum ve durum; kurulum bitince pencere profil, oyunlar ve ayarlar ekranlarına geçer.
 export function Setup() {
   const [st, setSt] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,7 +87,7 @@ export function Setup() {
           </>
         )}
 
-        {st.signedIn && st.importing != null && (
+        {st.signedIn && st.privacyOk !== false && st.importing != null && (
           <>
             <h1>Başarımların aktarılıyor</h1>
             <p className="t2">İlk kurulumda bütün Steam geçmişin aktarılır. Büyük kütüphanelerde birkaç dakika sürebilir.</p>
@@ -101,13 +101,12 @@ export function Setup() {
             <h1>Kupalık çalışıyor</h1>
             <p className="t2">
               Pencereyi kapatabilirsin; Kupalık saatin yanındaki simgede çalışmaya devam eder ve bir başarım açtığın an
-              seni haber verir.
+              sana haber verir.
             </p>
             <ul className="facts">
               <li><span>Son eşitleme</span><b>{st.lastSync ? timeAgo(st.lastSync) : "—"}</b></li>
               <li><span>Şu an oyunda</span><b>{st.nowPlaying ? "Evet" : "Hayır"}</b></li>
             </ul>
-            <p className="t3 small">Profil, oyunlar ve ayarlar ekranları bir sonraki sürümde geliyor.</p>
           </>
         )}
 

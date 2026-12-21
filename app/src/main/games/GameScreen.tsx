@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type AchRow } from "../api";
 import type { Nav } from "../nav";
 import { useLoad } from "../useLoad";
-import { fmtDate, fmtInt, fmtPercent } from "../format";
+import { fmtDate, fmtInt, fmtPercent, fmtPlaytime } from "../format";
 import { GameCover } from "../ui/GameCover";
 import { coverCandidates, steamAlternates } from "../ui/steamImg";
 import { Img } from "../ui/Img";
@@ -48,7 +48,7 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
             <span><TierDot tier="bronze" />Bronz {fmtInt(t.bronze)}</span>
             <span><TierDot tier="silver" />Gümüş {fmtInt(t.silver)}</span>
             <span><TierDot tier="gold" />Altın {fmtInt(t.gold)}</span>
-            {g.playtimeMinutes > 0 && <span className="t3">{fmtInt(Math.round(g.playtimeMinutes / 60))} saat oynandı</span>}
+            {g.playtimeMinutes > 0 && <span className="t3">{fmtPlaytime(g.playtimeMinutes)} oynandı</span>}
           </div>
         </div>
       </div>

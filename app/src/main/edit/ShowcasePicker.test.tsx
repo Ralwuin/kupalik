@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { GameDetail, GameRow } from "../api";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { AchCard, GameDetail, GameRow } from "../api";
 
 const row = (appId: number, name: string, unlocked: number, lastPlayed: string | null): GameRow => ({
   gameId: `steam:${appId}`, appId, name, unlocked, total: 10, isPlatinum: false, lastPlayed, playtimeMinutes: 0, adult: false, headerUrl: null,
@@ -15,9 +15,10 @@ const detail: GameDetail = {
   ],
 };
 vi.mock("../store", () => ({ loadGames: () => Promise.resolve(games) }));
+let searchImpl: (q: string) => Promise<AchCard[]> = () => Promise.resolve([]);
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
-  api: { game: () => Promise.resolve(detail), searchUnlocked: () => Promise.resolve([]) },
+  api: { game: () => Promise.resolve(detail), searchUnlocked: (q: string) => searchImpl(q) },
 }));
 
 import { ShowcasePicker } from "./ShowcasePicker";
@@ -44,5 +45,24 @@ describe("ShowcasePicker", () => {
     fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "eski" } });
     expect(screen.queryByRole("button", { name: /Yeni Oyun/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Eski Oyun/ })).toBeTruthy();
+  });
+
+  test("a slow, older search result never replaces a newer one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const ach = (name: string): AchCard => ({ gameId: "steam:1", appId: 1, gameName: "Oyun", apiName: name, name, iconUrl: null, percent: 5, tier: "silver", points: 30, unlockedAt: null });
+    let releaseOld: (v: AchCard[]) => void = () => {};
+    searchImpl = (q) => (q === "es" ? new Promise((r) => { releaseOld = r; }) : Promise.resolve([ach("Yeni Sonuç")]));
+    render(<ShowcasePicker selected={[]} onToggle={() => {}} onClose={() => {}} />);
+    await screen.findByRole("button", { name: /Yeni Oyun/ });
+    fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "es" } });
+    await act(async () => { vi.advanceTimersByTime(400); });
+    fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "esk" } });
+    await act(async () => { vi.advanceTimersByTime(400); });
+    expect(await screen.findByRole("button", { name: /^Yeni Sonuç/ })).toBeTruthy();
+    await act(async () => { releaseOld([ach("Eski Sonuç")]); });
+    expect(screen.queryByRole("button", { name: /^Eski Sonuç/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Yeni Sonuç/ })).toBeTruthy();
+    vi.useRealTimers();
+    searchImpl = () => Promise.resolve([]);
   });
 });

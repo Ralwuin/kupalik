@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText, type AchCard, type MediaKind, type ProfileView, type SectionType } from "../api";
 import { SECTION_INFO, SECTION_TYPES } from "../sections";
 import type { Nav } from "../nav";
@@ -10,6 +10,9 @@ import { ErrorState, Loading, tierColor } from "../ui/States";
 import { Cropper } from "./Cropper";
 import { openImage } from "./image";
 import { cardKey, SHOWCASE_MAX, ShowcasePicker } from "./ShowcasePicker";
+
+/** Kullanıcının kendi yüklediği görsel mi (Steam fotoğrafı değil)? */
+const isOwnMedia = (url: string | null) => !!url && url.includes("/storage/v1/object/public/profile-media/");
 import "./edit.css";
 
 const BIO_MAX = 160;
@@ -27,6 +30,23 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
   const [showcase, setShowcase] = useState<AchCard[]>(p.showcase);
   const [sections, setSections] = useState<SectionType[]>(p.sections);
   const [adding, setAdding] = useState(false);
+  const addWrap = useRef<HTMLDivElement>(null);
+  // "Vitrin ekle" menüsü dışarı tıklayınca ya da Esc ile kapanır.
+  useEffect(() => {
+    if (!adding) return;
+    const onDown = (e: PointerEvent) => {
+      if (!addWrap.current?.contains(e.target as Node)) setAdding(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAdding(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [adding]);
   const move = (i: number, d: -1 | 1) =>
     setSections((s) => {
       const j = i + d;
@@ -95,7 +115,7 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
             <h1 className="serif">{p.personaName}</h1>
             <div className="row-btns">
               <button className="btn" onClick={() => files.avatar.current?.click()}>{avatar ? "Fotoğrafı değiştir" : "Fotoğraf yükle"}</button>
-              {media.avatar.kind !== "remove" && (p.avatarUrl || media.avatar.kind === "set") && (
+              {media.avatar.kind !== "remove" && (isOwnMedia(p.avatarUrl) || media.avatar.kind === "set") && (
                 <button className="btn" onClick={() => setMedia((m) => ({ ...m, avatar: { kind: "remove" } }))}>Steam fotoğrafına dön</button>
               )}
             </div>
@@ -152,7 +172,7 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
             ))}
           </div>
           {sections.length < SECTION_TYPES.length && (
-            <div className="add-wrap">
+            <div className="add-wrap" ref={addWrap}>
               <button className="btn" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>Vitrin ekle</button>
               {adding && (
                 <div className="add-menu" role="menu">

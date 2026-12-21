@@ -74,4 +74,33 @@ describe("EditScreen showcases", () => {
     await waitFor(() => expect(saveProfile).toHaveBeenCalled());
     expect(saveProfile.mock.calls[0][0].sections).toEqual(["rarest", "featured"]);
   });
+
+  test("'Steam fotoğrafına dön' appears only when a custom photo is set", async () => {
+    render(<EditScreen nav={nav} />);
+    await screen.findByLabelText("Tanıtım");
+    expect(screen.queryByRole("button", { name: "Steam fotoğrafına dön" })).toBeNull();
+    cleanup();
+    profile.avatarUrl = "https://avatars.steamstatic.com/a.jpg";
+    render(<EditScreen nav={nav} />);
+    await screen.findByLabelText("Tanıtım");
+    expect(screen.queryByRole("button", { name: "Steam fotoğrafına dön" })).toBeNull();
+    cleanup();
+    profile.avatarUrl = "https://fqxtrauisuevupydnbjv.supabase.co/storage/v1/object/public/profile-media/u/avatar.webp?v=1";
+    render(<EditScreen nav={nav} />);
+    expect(await screen.findByRole("button", { name: "Steam fotoğrafına dön" })).toBeTruthy();
+    profile.avatarUrl = null;
+  });
+
+  test("the add-showcase menu closes with Escape and with a click outside", async () => {
+    render(<EditScreen nav={nav} />);
+    const open = await screen.findByRole("button", { name: "Vitrin ekle" });
+    fireEvent.click(open);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(open);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
 });

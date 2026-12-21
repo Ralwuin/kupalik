@@ -32,9 +32,11 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
   useEffect(() => {
     if (!game) return;
     setGameAchs(null);
+    let live = true; // başka bir oyuna geçildiyse geç gelen yanıt yok sayılır
     api
       .game(game.gameId)
       .then((d) =>
+        live &&
         setGameAchs(
           d.achievements
             .filter((a) => a.unlockedAt)
@@ -42,15 +44,25 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
             .map((a) => ({ gameId: game.gameId, appId: game.appId, gameName: game.name, apiName: a.apiName, name: a.name, iconUrl: a.iconUrl, percent: a.percent, tier: a.tier, points: a.points, unlockedAt: a.unlockedAt })),
         ),
       )
-      .catch((e) => setErr(errorText(e)));
+      .catch((e) => live && setErr(errorText(e)));
+    return () => {
+      live = false;
+    };
   }, [game]);
 
   // Oyun listesindeyken yazılan metin başarım adlarında da aranır (sunucuda, 300 ms gecikmeli).
   useEffect(() => {
     setFound(null);
     if (game || !q.trim()) return;
-    const t = setTimeout(() => api.searchUnlocked(q).then(setFound).catch((e) => setErr(errorText(e))), 300);
-    return () => clearTimeout(t);
+    let live = true; // yazı değiştiyse eski aramanın geç gelen sonucu yok sayılır
+    const t = setTimeout(
+      () => api.searchUnlocked(q).then((r) => live && setFound(r)).catch((e) => live && setErr(errorText(e))),
+      300,
+    );
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [q, game]);
 
   useEffect(() => {
