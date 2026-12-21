@@ -23,7 +23,6 @@
 .toast .r { text-align: right; }
 .toast .tr { width: 11px; height: 11px; transform: rotate(45deg); border-radius: 2px; background: var(--c); margin: 0 0 6px auto; }
 .toast .p { font: 500 11px var(--sans); font-variant-numeric: tabular-nums; color: var(--t2); }
-.toast .pts { font: 500 10.5px var(--sans); color: var(--t3); margin-top: 2px; }
 .toast::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; background: var(--c); opacity: .6; width: 100%; animation: life 5s linear both; }
 
 .t-bronze { --c: var(--br); --glow: rgba(201, 133, 82, .22); }
