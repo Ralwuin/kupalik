@@ -110,6 +110,8 @@ export async function registerLocalGames(
   userId: string,
   steamId: string,
   appIds: number[],
+  /** Steam'e sorulacak her oyun için bir hak harcar; hak bitince kalanlar atlanır. */
+  allowSteamCheck: () => Promise<boolean> = async () => true,
 ): Promise<{ added: number[]; skipped: number[] }> {
   const { steam, repo } = deps;
   const ids = [...new Set(appIds)].slice(0, MAX_LOCAL_GAMES);
@@ -127,6 +129,10 @@ export async function registerLocalGames(
     if (await repo.isUnverified(userId, gameId, new Date(now.getTime() - UNVERIFIED_TTL_MS))) {
       skipped.push(appId);
       continue;
+    }
+    if (!(await allowSteamCheck())) {
+      skipped.push(...ids.slice(i));
+      break;
     }
     try {
       if (await steamConfirms(steam, steamId, appId)) {

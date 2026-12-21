@@ -1,4 +1,5 @@
-import { handleSteamLogin, handleSteamCallback, type FnConfig } from './handlers.ts';
+import { handleSteamLogin, handleSteamCallback, rateGate, RATE, type FnConfig } from './handlers.ts';
+import { FakeRepo } from './testing/fake-repo.ts';
 
 const cfg: FnConfig = {
   supabaseUrl: 'https://ref.supabase.co', anonKey: 'anon', serviceKey: 'service', steamApiKey: 'steam', allowedOrigins: [],
@@ -71,4 +72,19 @@ test('register-local-games rejects a malformed body with 400', async () => {
     const res = await handleRegisterLocalGames(new Request('https://x/register-local-games', { method: 'POST', body }), cfg, neverFetch);
     expect(res.status).toBe(400);
   }
+});
+
+test('sync-library and sync-games have per-user rate limits', () => {
+  expect(RATE.syncLibrary.limit).toBeGreaterThan(0);
+  expect(RATE.syncGames.limit).toBeGreaterThan(0);
+  expect(RATE.localGameCheck.limit).toBeLessThan(RATE.registerLocalGames.limit * 300);
+});
+
+test('rateGate answers 429 when the bucket is empty and nothing when it is not', async () => {
+  const repo = new FakeRepo();
+  expect(await rateGate(repo, 'u', RATE.syncLibrary)).toBeNull();
+  repo.rateAllowed = false;
+  const r = await rateGate(repo, 'u', RATE.syncLibrary);
+  expect(r!.status).toBe(429);
+  expect(await r!.json()).toEqual({ error: 'RATE_LIMITED' });
 });

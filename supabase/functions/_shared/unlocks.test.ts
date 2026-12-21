@@ -147,3 +147,12 @@ test('registerLocalGames also uses the store name, and the schema name when the 
   expect(repo.games.get('steam:15')!.name).toBe('Gerçek Ad');
   expect(repo.games.get('steam:16')!.name).toBe('Kaldırılmış Oyun');
 });
+
+test('registerLocalGames stops checking with Steam when the per-app allowance runs out', async () => {
+  const { deps } = setup({
+    owned: [], names: { 50: 'a', 51: 'b', 52: 'c' }, schemas: { 50: ['A'], 51: ['A'], 52: ['A'] }, player: { 50: {}, 51: {}, 52: {} },
+  });
+  let left = 1;
+  const allow = async () => left-- > 0;
+  expect(await registerLocalGames(deps, U, SID, [50, 51, 52], allow)).toEqual({ added: [50], skipped: [51, 52] });
+});
