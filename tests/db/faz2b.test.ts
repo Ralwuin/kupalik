@@ -117,6 +117,23 @@ describe.skipIf(!ready)('faz2b database additions', () => {
     expect(other.error).not.toBeNull();
   });
 
+  test('an account without a Steam profile cannot upload', async () => {
+    const pw = `pw-np-${tag}-${Math.random().toString(36)}`;
+    const u = await admin.auth.admin.createUser({ email: `f2b-np-${tag}@steam.invalid`, password: pw, email_confirm: true });
+    if (u.error) throw u.error;
+    const id = u.data.user.id;
+    try {
+      const c = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
+      const s = await c.auth.signInWithPassword({ email: `f2b-np-${tag}@steam.invalid`, password: pw });
+      if (s.error) throw s.error;
+      const r = await c.storage.from('profile-media').upload(`${id}/cover.webp`, PNG, { contentType: 'image/png', upsert: true });
+      expect(r.error).not.toBeNull();
+    } finally {
+      await admin.storage.from('profile-media').remove([`${id}/cover.webp`]);
+      await admin.auth.admin.deleteUser(id);
+    }
+  });
+
   test('only cover.webp and avatar.webp may be stored in the own folder', async () => {
     const r = await me.storage.from('profile-media').upload(`${myId}/extra-1.png`, PNG, { contentType: 'image/png', upsert: true });
     expect(r.error).not.toBeNull();

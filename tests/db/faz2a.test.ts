@@ -79,6 +79,37 @@ describe.skipIf(!ready)('faz2a database additions', () => {
     expect(r.error).not.toBeNull();
   });
 
+  test('play sessions are readable only by their owner', async () => {
+    const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
+    must(await admin.from('play_sessions').insert({ user_id: otherId, game_id: gameId, started_at: new Date().toISOString() }));
+    const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
+    const a = await anon.from('play_sessions').select('id').eq('user_id', otherId);
+    expect(a.data ?? []).toHaveLength(0);
+    const m = await me.from('play_sessions').select('id').eq('user_id', otherId);
+    expect(m.data ?? []).toHaveLength(0);
+  });
+
+  test('server sets session times; client-supplied times are ignored', async () => {
+    const old = '2020-01-01T00:00:00Z';
+    const ins = await me.from('play_sessions').insert({ game_id: gameId, started_at: old, ended_at: old }).select('id, started_at, ended_at').single();
+    expect(ins.error).toBeNull();
+    expect(Date.now() - new Date(ins.data!.started_at).getTime()).toBeLessThan(60_000);
+    expect(ins.data!.ended_at).toBeNull();
+    const up = await me.from('play_sessions').update({ ended_at: '2099-01-01T00:00:00Z' }).eq('id', ins.data!.id).select('ended_at').single();
+    expect(Math.abs(Date.now() - new Date(up.data!.ended_at).getTime())).toBeLessThan(60_000);
+    const again = await me.from('play_sessions').update({ ended_at: '2099-01-01T00:00:00Z' }).eq('id', ins.data!.id).select('ended_at').single();
+    expect(again.data!.ended_at).toBe(up.data!.ended_at);
+  });
+
+  test('opening a session closes the previous open one', async () => {
+    const a = await me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }).select('id').single();
+    const b = await me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }).select('id').single();
+    expect(b.error).toBeNull();
+    const open = await me.from('play_sessions').select('id').eq('user_id', myId).is('ended_at', null);
+    expect(open.data!.map((r) => r.id)).toEqual([b.data!.id]);
+    expect(a.data!.id).not.toBe(b.data!.id);
+  });
+
   test('source defaults to owned and accepts shared', async () => {
     const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
     must(await admin.from('user_games').insert({ user_id: myId, game_id: gameId }));
