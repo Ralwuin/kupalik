@@ -7,6 +7,6 @@ profillere, oyunlara ve başarımlara bakılan sosyal bir site.
 - Kupa seviyesi (bronz, gümüş, altın) başarımın Steam'deki nadirliğinden gelir; oyunun hepsi bitince platin.
 - Kişiselleştirilebilir profil, arkadaş akışı, tebrikler, başarım notları, yıllık özet.
 
-Durum: tasarım aşaması. Tasarım belgesi: [docs/superpowers/specs/2026-12-15-kupalik-design.md](docs/superpowers/specs/2026-12-15-kupalik-design.md)
+Durum: Windows uygulaması yayında ([indir](https://github.com/Ralwuin/kupalik/releases/latest)), site henüz yok. Tasarım belgesi: [docs/superpowers/specs/2026-12-15-kupalik-design.md](docs/superpowers/specs/2026-12-15-kupalik-design.md)
 
 *"Kupalık" geçici bir addır.*

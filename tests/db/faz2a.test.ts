@@ -79,6 +79,67 @@ describe.skipIf(!ready)('faz2a database additions', () => {
     expect(r.error).not.toBeNull();
   });
 
+  test('play sessions are readable only by their owner', async () => {
+    const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
+    must(await admin.from('play_sessions').insert({ user_id: otherId, game_id: gameId, started_at: new Date().toISOString() }));
+    const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
+    const a = await anon.from('play_sessions').select('id').eq('user_id', otherId);
+    expect(a.data ?? []).toHaveLength(0);
+    const m = await me.from('play_sessions').select('id').eq('user_id', otherId);
+    expect(m.data ?? []).toHaveLength(0);
+  });
+
+  test('server sets session times; client-supplied times are ignored', async () => {
+    const old = '2020-01-01T00:00:00Z';
+    const ins = await me.from('play_sessions').insert({ game_id: gameId, started_at: old, ended_at: old }).select('id, started_at, ended_at').single();
+    expect(ins.error).toBeNull();
+    expect(Date.now() - new Date(ins.data!.started_at).getTime()).toBeLessThan(60_000);
+    expect(ins.data!.ended_at).toBeNull();
+    const up = await me.from('play_sessions').update({ ended_at: '2099-01-01T00:00:00Z' }).eq('id', ins.data!.id).select('ended_at').single();
+    expect(Math.abs(Date.now() - new Date(up.data!.ended_at).getTime())).toBeLessThan(60_000);
+    const again = await me.from('play_sessions').update({ ended_at: '2099-01-01T00:00:00Z' }).eq('id', ins.data!.id).select('ended_at').single();
+    expect(again.data!.ended_at).toBe(up.data!.ended_at);
+  });
+
+  test('opening a session closes the previous open one', async () => {
+    const a = await me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }).select('id').single();
+    const b = await me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }).select('id').single();
+    expect(b.error).toBeNull();
+    const open = await me.from('play_sessions').select('id').eq('user_id', myId).is('ended_at', null);
+    expect(open.data!.map((r) => r.id)).toEqual([b.data!.id]);
+    expect(a.data!.id).not.toBe(b.data!.id);
+  });
+
+  test('parallel opens still leave exactly one open session', async () => {
+    const open = () => me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }).select('id').single();
+    const rs = await Promise.all([open(), open(), open(), open()]);
+    expect(rs.map((r) => r.error)).toEqual([null, null, null, null]);
+    const left = await me.from('play_sessions').select('id').eq('user_id', myId).is('ended_at', null);
+    expect(left.data).toHaveLength(1);
+  });
+
+  test('an abandoned session ends when the game was last seen, not when the next game starts', async () => {
+    const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
+    const a = await me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }).select('id').single();
+    must(a);
+    const seen = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    must(await admin.from('play_sessions').update({ started_at: new Date(Date.now() - 2 * 86_400_000 - 3_600_000).toISOString(), last_seen_at: seen }).eq('id', a.data!.id));
+    must(await me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }));
+    const r = await admin.from('play_sessions').select('ended_at').eq('id', a.data!.id).single();
+    expect(new Date(r.data!.ended_at).getTime()).toBe(new Date(seen).getTime());
+  });
+
+  test('a heartbeat keeps the open session of the same game alive', async () => {
+    const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
+    must(await me.from('profiles').update({ now_playing_game_id: gameId }).eq('id', myId));
+    const a = await me.from('play_sessions').insert({ game_id: gameId, started_at: new Date().toISOString() }).select('id').single();
+    must(a);
+    must(await admin.from('play_sessions').update({ last_seen_at: new Date(Date.now() - 3_600_000).toISOString() }).eq('id', a.data!.id));
+    must(await me.from('profiles').update({ now_playing_seen_at: new Date().toISOString() }).eq('id', myId));
+    const r = await admin.from('play_sessions').select('last_seen_at').eq('id', a.data!.id).single();
+    expect(Date.now() - new Date(r.data!.last_seen_at).getTime()).toBeLessThan(60_000);
+  });
+
   test('source defaults to owned and accepts shared', async () => {
     const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
     must(await admin.from('user_games').insert({ user_id: myId, game_id: gameId }));

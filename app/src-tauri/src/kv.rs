@@ -17,6 +17,8 @@ pub enum Kv {
 pub enum KvError {
     Truncated,
     UnknownType(u8),
+    /// Bozuk dosya: nesneler anlamsız derinlikte iç içe.
+    TooDeep,
 }
 
 impl Kv {
@@ -54,8 +56,11 @@ impl Kv {
 
 pub fn parse(bytes: &[u8]) -> Result<Kv, KvError> {
     let mut r = Reader { b: bytes, i: 0 };
-    r.object()
+    r.object(0)
 }
+
+/// Steam dosyalarında gerçek derinlik 10'u geçmez; bozuk bir dosya yığını taşırıp uygulamayı kapatamasın.
+const MAX_DEPTH: u32 = 64;
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -86,7 +91,10 @@ impl Reader<'_> {
         Ok(self.take(N)?.try_into().expect("uzunluk"))
     }
 
-    fn object(&mut self) -> Result<Kv, KvError> {
+    fn object(&mut self, depth: u32) -> Result<Kv, KvError> {
+        if depth > MAX_DEPTH {
+            return Err(KvError::TooDeep);
+        }
         let mut m = BTreeMap::new();
         loop {
             let t = self.byte()?;
@@ -95,7 +103,7 @@ impl Reader<'_> {
             }
             let key = self.cstr()?;
             let v = match t {
-                0x00 => self.object()?,
+                0x00 => self.object(depth + 1)?,
                 0x01 => Kv::Str(self.cstr()?),
                 0x02 | 0x04 | 0x06 => Kv::Int(i32::from_le_bytes(self.arr()?)),
                 0x03 => Kv::Float(f32::from_le_bytes(self.arr()?)),
@@ -188,5 +196,11 @@ mod tests {
     fn int_like_types_read_as_i64() {
         assert_eq!(Kv::Int(-3).as_i64(), Some(-3));
         assert_eq!(Kv::Str("x".into()).as_i64(), None);
+    }
+
+    #[test]
+    fn absurdly_nested_input_is_an_error_not_a_crash() {
+        let bytes: Vec<u8> = std::iter::repeat_n([0x00, b'a', 0], 300).flatten().collect();
+        assert_eq!(parse(&bytes), Err(KvError::TooDeep));
     }
 }

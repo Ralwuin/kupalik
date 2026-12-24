@@ -132,3 +132,44 @@ test('record-unlock skips the Steam sync when the game was synced seconds ago', 
   await recordUnlocks({ ...deps, now: () => new Date(T0.getTime() + 15_000) }, U, SID, 63, ['A']);
   expect(steam.calls.getPlayerAchievements).toBe(n + 1);
 });
+
+test('a family-shared game gets its Steam store name, not the internal schema name', async () => {
+  const { deps, repo } = setup({ owned: [], names: { 14: 'Resident Evil Test' }, details: { 14: { name: 'Resident Evil 4', descriptors: [], headerUrl: null } },
+    schemas: { 14: ['A'] }, percents: { 14: { A: 3 } }, player: { 14: { A: at('2026-12-15T11:00:00Z') } } });
+  await recordUnlocks(deps, U, SID, 14, ['A']);
+  expect(repo.games.get('steam:14')!.name).toBe('Resident Evil 4');
+});
+
+test('registerLocalGames also uses the store name, and the schema name when the store has none', async () => {
+  const { deps, repo } = setup({ owned: [], names: { 15: 'ValveTestApp15', 16: 'Kaldırılmış Oyun' }, details: { 15: { name: 'Gerçek Ad', descriptors: [], headerUrl: null }, 16: null },
+    schemas: { 15: ['A'], 16: ['A'] }, player: { 15: {}, 16: {} } });
+  await registerLocalGames(deps, U, SID, [15, 16]);
+  expect(repo.games.get('steam:15')!.name).toBe('Gerçek Ad');
+  expect(repo.games.get('steam:16')!.name).toBe('Kaldırılmış Oyun');
+});
+
+test('registerLocalGames stops checking with Steam when the per-app allowance runs out', async () => {
+  const { deps } = setup({
+    owned: [], names: { 50: 'a', 51: 'b', 52: 'c' }, schemas: { 50: ['A'], 51: ['A'], 52: ['A'] }, player: { 50: {}, 51: {}, 52: {} },
+  });
+  let left = 1;
+  const allow = async () => left-- > 0;
+  expect(await registerLocalGames(deps, U, SID, [50, 51, 52], allow)).toEqual({ added: [50], skipped: [51, 52] });
+});
+
+test('a temporarily private profile does not blacklist local games', async () => {
+  const { deps, repo, steam } = setup({
+    owned: 'private', names: { 80: 'x' }, schemas: { 80: ['A'], 81: ['A'] }, player: { 80: {}, 81: {} },
+    failOnce: { 'getPlayerAchievements:80': 'GAME_DETAILS_PRIVATE' },
+  });
+  expect(await registerLocalGames(deps, U, SID, [80, 81])).toEqual({ added: [], skipped: [80, 81] });
+  expect(repo.unverified.size).toBe(0);
+  steam.data.owned = []; // kullanıcı gizliliği düzeltti
+  expect((await registerLocalGames(deps, U, SID, [80, 81])).added).toEqual([80, 81]);
+});
+
+test('a game hidden by Steam on an open profile is still remembered as unverifiable', async () => {
+  const { deps, repo } = setup({ owned: [], schemas: { 82: ['A'] }, player: { 82: {} }, failOnce: { 'getPlayerAchievements:82': 'GAME_DETAILS_PRIVATE' } });
+  expect(await registerLocalGames(deps, U, SID, [82])).toEqual({ added: [], skipped: [82] });
+  expect(repo.unverified.has(`${U}|steam:82`)).toBe(true);
+});

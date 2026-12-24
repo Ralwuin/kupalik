@@ -108,22 +108,26 @@ uygulamanın içine gömülür, internetten yüklenmez).
 
 - **Üst şerit:** Steam bağlantı durumu ve şu an oynanan oyun ("Steam'e bağlı · Path of Exile 2 oynuyorsun").
 - **Sol menü:** Profilim, Oyunlar, Ayarlar (Tebrikler aşama 5'te eklenir). Altta son eşitleme zamanı.
-- **Profilim (açılış ekranı):** kapak, profil fotoğrafı, ad, seviye ve ilerleme çubuğu, puan/başarım/platin, kupa
-  dağılımı çubuğu; **"Başarım geçmişin" satırı** (kullanıcı kararı): profil açılınca grafik görünmez, yalnızca
-  "Başarım geçmişin · 2013'ten beri N başarım" satırı ve **Göster** butonu vardır; basınca sayfa değişmeden alanı açılır;
-  içinde yıl düğmeleri (düğmede o yılın toplam başarım sayısı) ve seçili yılın **aylık başarım sayısı** grafiği (puan değil);
-  varsayılan bu yıl; olağandışı aylar kesik/çizgili gösterilir; platin alınan aylarda elmas işareti; **Gizle** ile kapanır.
-  Altında son açılanlar, vitrin (4 başarım), platin rafı (Tümü bağlantısıyla).
+- **Profilim (açılış ekranı):** kapak, profil fotoğrafı, ad, seviye ve ilerleme çubuğu, başarım/platin sayısı, kupa
+  dağılımı çubuğu. **Puan hiçbir ekranda görünmez** (kullanıcı kararı, 2026-12-17): yalnızca seviye, başarım ve platin
+  sayıları; puan sunucuda seviyeyi hesaplamak için tutulur. **"Başarım geçmişin" satırı** (kullanıcı kararı): profil
+  açılınca grafik görünmez, yalnızca satır ve **Göster** butonu vardır; basınca sayfa değişmeden alanı açılır; içinde
+  seçili yılın **aylık başarım sayısı** grafiği ve küçük bir **yıl seçici** (tıklayınca yıllar güncelden 2007'ye kadar
+  sıralanır; 2007'den eskisi yok); olağandışı aylar kesik/çizgili; platin alınan aylarda elmas işareti; **Gizle** ile kapanır.
+  **Vitrinler** (kullanıcı kararı, 2026-12-17): profil boş başlar; kullanıcı düzenlemeden istediği vitrinleri ekler,
+  sıralar, kaldırır: Öne çıkan başarımlar (4 seçim), En nadir başarımlarım (kendiliğinden), Platin rafı, Son açılanlar.
+  İleride yeni vitrin türleri eklenecek.
 - **Profil düzenleme:** kapak görseli ve profil fotoğrafı yükleme + kırpma (JPEG/PNG/WebP, en fazla 5 MB), tanıtım yazısı
-  (en fazla 160 karakter), vitrine 4 başarım seçme (kullanıcının açtıkları arasından, aramalı).
+  (en fazla 160 karakter), vitrin ekleme/sıralama/kaldırma, öne çıkan başarımlara 4 başarım seçme (oyun oyun gezerek eski
+  başarımlar dahil ya da aramayla).
 - **Oyunlar:** oyun listesi (ilerleme çubuğu, platin işareti, arama, sıralama: son oynanan / tamamlanma / ad);
-  oyun ayrıntısı: kapak, kupa dağılımı, ilerleme, başarım listesi (ad, açıklama, nadirlik, kazanılan seviye ve puan,
+  oyun ayrıntısı: kapak, kupa dağılımı, ilerleme, başarım listesi (ad, açıklama, nadirlik, kupa seviyesi,
   açılış tarihi), filtreler Tümü / Açtıklarım / Kalanlar / En nadir, gizli başarımın açıklaması tıklayınca görünür.
 - **Ayarlar:** Windows ile başlat, bildirimler aç/kapa, ses aç/kapa ve ses seviyesi, "Sıralamada görünme",
   çıkış yap, sürüm ve güncelleme durumu.
 - **İlk kurulum:** Steam ile giriş → "Oyun ayrıntıları herkese açık mı" kontrolü (değilse adım adım nereden açılacağı) →
   ilk aktarım ilerlemesi (oyun sayısı) → profil.
-- Yetişkin içerik kuralı (ana tasarım bölüm 9) uygulamada da geçerli (benim kararım: ekran paylaşımında sürpriz olmasın).
+- Yetişkin içerik filtresi yok (kullanıcı kararı, 2026-12-16): kapak görselleri her oyunda gösterilir.
 
 ## 8. Sunucu tarafı eklemeler (Supabase)
 
@@ -151,7 +155,9 @@ uygulamanın içine gömülür, internetten yüklenmez).
 
 - Kurulum dosyası (NSIS) ve güncellemeler GitHub Releases'ta (ana tasarım 11.1). Windows kod imzası yok: ilk kurulumda
   SmartScreen uyarısı bir kez geçilir.
-- Uygulama açılışta ve günde bir güncelleme denetler; bulursa arka planda indirir, bir sonraki açılışta uygular.
+- Uygulama açılışta ve günde bir güncelleme denetler; bulursa indirir ve kurar, ama oyun açıkken beklemeye alır
+  (oyunu bölmemek için): oyun kapanınca kısa, sessiz kurulum çalışır ve uygulama yeni sürümle yeniden açılır.
+- Oyun adları Steam mağazasındaki adla gösterilir (kullanıcı kararı); mağazada olmayan oyunlarda şemadaki ad kalır.
 
 ## 11. Ölçütler
 

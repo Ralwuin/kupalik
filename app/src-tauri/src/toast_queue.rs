@@ -1,7 +1,7 @@
 //! Bildirim kuyruğu kuralları (Faz 2 tasarımı bölüm 6 + plan kararı):
 //! - Kuyrukta aynı anda en fazla 3 başarım kutucuğu; fazlası tek "+N başarım daha" kutucuğunda toplanır.
 //! - Platin, kendi oyununun kuyruktaki son başarımından hemen sonra gelir.
-//! - Seviye atlama yeni kutucuk açmaz; kuyruktaki son başarım kutucuğuna "Seviye N" satırı eklenir.
+//! - Seviye atlama yeni kutucuk açmaz; "Seviye N" satırı son başarımın gösterileceği kutucuğa (özete katıldıysa özete) eklenir.
 //! - Gerçek tam ekranda görsel kutucuk verilmez (ses ayrı çalar).
 
 use serde::Serialize;
@@ -17,7 +17,7 @@ pub enum ToastKind {
     Summary,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ToastTier {
     Bronze,
@@ -71,9 +71,23 @@ impl ToastPayload {
     }
 }
 
+impl ToastPayload {
+    /// "Sen yokken N başarım kazandın" özeti (taşan bildirimlerin özetinden ayrıdır).
+    pub fn away(n: u32) -> Self {
+        ToastPayload { title: format!("Sen yokken {n} başarım kazandın"), extra_count: None, ..ToastPayload::summary(n) }
+    }
+}
+
+/// "+N başarım daha" kutucuğu mu ("Sen yokken" özetinde sayı yoktur)?
+fn is_overflow(t: &ToastPayload) -> bool {
+    t.kind == ToastKind::Summary && t.extra_count.is_some()
+}
+
 #[derive(Default)]
 pub struct ToastQueue {
     q: VecDeque<ToastPayload>,
+    /// Son başarım kendi kutucuğunu alamayıp özete katıldı.
+    folded: bool,
 }
 
 impl ToastQueue {
@@ -95,12 +109,13 @@ impl ToastQueue {
         match p.kind {
             ToastKind::Unlock => {
                 let visible = self.q.iter().filter(|t| t.kind == ToastKind::Unlock).count();
-                if visible < MAX_VISIBLE_UNLOCKS {
+                self.folded = visible >= MAX_VISIBLE_UNLOCKS;
+                if !self.folded {
                     // Özet kutucuğu varsa yeni başarım onun önüne değil, sona eklenir: sıra korunur.
                     self.q.push_back(p);
                     return true;
                 }
-                if let Some(sum) = self.q.iter_mut().find(|t| t.kind == ToastKind::Summary) {
+                if let Some(sum) = self.q.iter_mut().find(|t| is_overflow(t)) {
                     let n = sum.extra_count.unwrap_or(0) + 1;
                     *sum = ToastPayload { level_up: sum.level_up, ..ToastPayload::summary(n) };
                 } else {
@@ -129,8 +144,13 @@ impl ToastQueue {
         self.q.pop_front()
     }
 
+    pub fn clear(&mut self) {
+        self.q.clear();
+    }
+
     pub fn attach_level_up(&mut self, level: u32) {
-        if let Some(t) = self.q.iter_mut().rev().find(|t| t.kind == ToastKind::Unlock) {
+        let folded = self.folded;
+        if let Some(t) = self.q.iter_mut().rev().find(|t| if folded { is_overflow(t) } else { t.kind == ToastKind::Unlock }) {
             t.level_up = Some(level);
         }
     }
@@ -239,6 +259,37 @@ mod tests {
     fn level_up_with_empty_queue_adds_nothing() {
         let mut q = ToastQueue::new();
         q.attach_level_up(144);
+        assert!(q.is_empty());
+    }
+
+    #[test]
+    fn level_up_goes_to_the_overflow_summary_when_the_unlock_was_folded() {
+        let mut q = ToastQueue::new();
+        for i in 0..4 {
+            q.push(unlock(1, &format!("U{i}")));
+        }
+        q.attach_level_up(9);
+        let all: Vec<ToastPayload> = std::iter::from_fn(|| q.next(false)).collect();
+        assert_eq!(all[2].level_up, None);
+        assert_eq!(all[3].level_up, Some(9));
+    }
+
+    #[test]
+    fn overflow_does_not_overwrite_the_away_summary() {
+        let mut q = ToastQueue::new();
+        q.push(ToastPayload::away(7));
+        for i in 0..5 {
+            q.push(unlock(1, &format!("U{i}")));
+        }
+        let t = titles(&mut q);
+        assert_eq!(t, vec!["Sen yokken 7 başarım kazandın", "U0", "U1", "U2", "+2 başarım daha"]);
+    }
+
+    #[test]
+    fn clearing_drops_everything_that_waits() {
+        let mut q = ToastQueue::new();
+        q.push(unlock(1, "A"));
+        q.clear();
         assert!(q.is_empty());
     }
 }

@@ -1,6 +1,7 @@
 //! Kupalık: arka planda çalışan Steam başarım uygulaması.
 
 pub mod api;
+pub mod commands;
 pub mod auth;
 pub mod config;
 pub mod debounce;
@@ -11,7 +12,9 @@ pub mod fullscreen;
 pub mod kv;
 pub mod pending;
 pub mod presence;
+pub mod queries;
 pub mod scoring;
+pub mod settings;
 pub mod sound;
 pub mod stats;
 pub mod steam_locator;
@@ -20,6 +23,7 @@ pub mod toast_queue;
 mod tray;
 pub mod updater;
 pub mod util;
+pub mod views;
 pub mod watcher;
 
 use std::sync::Arc;
@@ -38,6 +42,7 @@ pub fn open_main(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html#main".into()))
         .title("Kupalık")
+        .decorations(false)
         .inner_size(1100.0, 720.0)
         .min_inner_size(900.0, 640.0)
         .center()
@@ -75,9 +80,49 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![engine::start_login, engine::get_status, engine::retry_setup])
+        .invoke_handler(tauri::generate_handler![
+            engine::start_login,
+            engine::get_status,
+            engine::retry_setup,
+            commands::get_profile,
+            commands::get_timeline,
+            commands::get_games,
+            commands::get_game,
+            commands::search_unlocked,
+            commands::save_profile,
+            commands::upload_media,
+            commands::remove_media,
+            commands::set_leaderboard_visible,
+            commands::get_settings,
+            commands::set_settings,
+            commands::get_app_info,
+            commands::sign_out,
+            commands::preview_sound
+        ])
         .setup(|app| {
             let ctl = toast::spawn(app.handle().clone());
+            let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("kupalik"));
+            let store = std::sync::Arc::new(settings::SettingsStore::open(data_dir.join("settings.json")));
+            ctl.apply(&store.get());
+            // "Windows ile başlat" ilk açılışta bir kez açılır; kullanıcı kapatırsa öyle kalır. Açıksa kayıt bu exe'nin
+            // yoluyla yenilenir. Geliştirme derlemesi kayıt defterine hiç yazmaz.
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                let al = app.autolaunch();
+                let enabled = al.is_enabled().unwrap_or(false);
+                match settings::autostart_action(cfg!(debug_assertions), store.get().autostart_initialized, enabled) {
+                    settings::AutostartAction::EnableFirstTime => {
+                        if al.enable().is_ok() {
+                            let _ = store.set(settings::Settings { autostart_initialized: true, ..store.get() });
+                        }
+                    }
+                    settings::AutostartAction::Refresh => {
+                        let _ = al.enable();
+                    }
+                    settings::AutostartAction::Nothing => {}
+                }
+            }
+            app.manage(store);
             app.manage(ctl);
             let engine = engine::Engine::new(app.handle().clone());
             app.manage(engine.clone());

@@ -146,3 +146,27 @@ test('getGameName reads gameName from the schema response', async () => {
   const empty = api({ 'GetSchemaForGame': { body: { game: {} } } });
   expect(await empty.steam.getGameName(1)).toBe('');
 });
+
+test('getAppDetails reads the store name, header image and content descriptors without the API key', async () => {
+  const { steam, calls } = api({ 'store.steampowered.com/api/appdetails': { body: { 570: { success: true, data: { name: 'Resident Evil 4', header_image: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/570/abc/header.jpg?t=1', content_descriptors: { ids: [1, 5], notes: null } } } } } });
+  expect(await steam.getAppDetails(570)).toEqual({ name: 'Resident Evil 4', descriptors: [1, 5], headerUrl: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/570/abc/header.jpg?t=1' });
+  expect(calls[0]).toContain('appids=570');
+  expect(calls[0]).not.toContain('KEY');
+});
+
+test('getAppDetails returns null for removed apps and empty values when fields are missing', async () => {
+  expect(await api({ 'appdetails': { body: { 9: { success: false } } } }).steam.getAppDetails(9)).toBeNull();
+  expect(await api({ 'appdetails': { body: { 8: { success: true, data: {} } } } }).steam.getAppDetails(8)).toEqual({ name: '', descriptors: [], headerUrl: null });
+});
+
+test('getAppDetails maps 429 to RATE_LIMITED', async () => {
+  expect(await errorCode(api({ 'appdetails': { status: 429, body: null } }).steam.getAppDetails(1))).toBe('RATE_LIMITED');
+});
+
+test('a hung store request gives up as UPSTREAM instead of blocking', async () => {
+  const hung = ((_: unknown, init?: RequestInit) => new Promise((_r, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+  })) as typeof fetch;
+  const steam = createSteamApi({ apiKey: 'KEY', fetch: hung, storeTimeoutMs: 50 });
+  expect(await errorCode(steam.getAppDetails(1))).toBe('UPSTREAM');
+});

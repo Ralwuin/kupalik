@@ -1,7 +1,7 @@
 // Repo'nun Supabase (Postgres) uygulaması. Servis anahtarlı istemciyle kullanılır; tablolar migration 20261215144259_core.sql.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, UnlockRow, UserGameInfo, UserGamePatch } from './repo.ts';
+import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, UnlockRow, UserGameInfo, UserGamePatch, GameMeta } from './repo.ts';
 import { gameIdFor } from './repo.ts';
 import type { OwnedGame, SchemaAchievement } from './steam-api.ts';
 
@@ -152,6 +152,12 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       check(await db.from('user_games').update(row).eq('user_id', userId).eq('game_id', gameId), 'update user game');
     },
 
+    async refreshUnlockedCount(userId: string, gameId: string) {
+      const r = await db.rpc('refresh_unlocked_count', { p_user: userId, p_game: gameId });
+      if (r.error) throw new Error(`refresh unlocked count: ${r.error.message}`);
+      return Number(r.data);
+    },
+
     async refreshProfileStats(userId: string) {
       check(await db.rpc('refresh_profile_stats', { p_user: userId }), 'refresh profile stats');
     },
@@ -205,6 +211,20 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       const r = await db.rpc('take_rate_token', { p_user: userId, p_bucket: bucket, p_limit: limit, p_window_secs: windowSecs });
       if (r.error) throw new Error(`rate token: ${r.error.message}`);
       return r.data === true;
+    },
+
+    async gamesMissingAdult(userId: string, limit: number) {
+      const rows = (check(await db.from('user_games').select('game_id, games!inner(external_id, adult)')
+        .eq('user_id', userId).is('games.adult', null).limit(limit), 'games missing adult') as unknown) as
+        { game_id: string; games: { external_id: string } }[];
+      return rows.map((r) => ({ gameId: r.game_id, appId: Number(r.games.external_id) }));
+    },
+
+    async setGameMeta(gameId: string, meta: GameMeta) {
+      const row: Record<string, unknown> = { adult: meta.adult };
+      if (meta.name) row.name = meta.name;
+      if (meta.headerUrl !== undefined) row.header_url = meta.headerUrl;
+      check(await db.from('games').update(row).eq('id', gameId), 'set game meta');
     },
   };
 }

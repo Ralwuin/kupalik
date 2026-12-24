@@ -171,8 +171,7 @@ Onaylanan görsel yön: `.superpowers/brainstorm/300-1797342486/content/screens-
   başarım listesi açıklama, nadirlik, kupa ve "kim açtı" ile; filtreler (tümü/açtıklarım/kalanlar/en nadir); gizli başarımlar tıklayınca açılır.
 - **Profil:** kapak, profil fotoğrafı, ad, tanıtım, seviye/platin/başarım sayıları, vitrin, platin rafı, oyunlar ve ilerleme çubukları,
   ve **ilerleme zaman çizelgesi** (9.1). Gerçek verilerle bir önizleme sayfası yapıldı ve kullanıcıya gösterildi (depoda değil).
-- **Yetişkin içerik:** Steam içerik etiketi 3 veya 4 olan ya da 1 olup 2 (şiddet) olmayan oyunların kapak görselleri
-  herkese açık sayfalarda gösterilmez, yerine "18+" kutusu (önizlemede uygulandı; benim kararım).
+- **Yetişkin içerik:** filtre yok — kullanıcı kararı (2026-12-16): her oyunun kapak görseli gösterilir, "18+" kutusu kullanılmaz.
 - **Steam ile giriş** (yalnızca sosyal eylemler için):
   - **Tebrik/tepki:** arkadaşın platinine veya başarımına tepki bırakma; sahibi uygulamada bildirim alır.
   - **Notlar:** bir başarımı açan kişi oyun sayfasında o başarıma ipucu/not yazabilir; açmamış olanlar spoiler perdesi arkasında görür.

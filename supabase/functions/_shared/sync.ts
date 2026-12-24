@@ -103,8 +103,9 @@ export async function syncGame(
     });
   await repo.insertUnlocks(uid, gameId, rows);
 
-  const unlockedCount = have.size + rows.length;
-  const patch: Parameters<Repo['updateUserGame']>[2] = { syncState: 'done', unlockedCount };
+  // Sayı bellekteki listeden değil kayıtlardan: aynı anda çalışan başka bir istek de açılış eklemiş olabilir.
+  const unlockedCount = await repo.refreshUnlockedCount(uid, gameId);
+  const patch: Parameters<Repo['updateUserGame']>[2] = { syncState: 'done' };
 
   if (!alreadyPlatinum && game.achievementCount > 0 && unlockedCount >= game.achievementCount) {
     const known = [...percents.values()].filter((p): p is number => p !== null);

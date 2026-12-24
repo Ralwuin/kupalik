@@ -65,7 +65,25 @@ pub fn parse_fragment(f: &str) -> Result<Session, AuthError> {
     Ok(Session { access_token: at.clone(), refresh_token: rt.clone(), expires_at, user_id })
 }
 
+/// Kasaya yazma ve silme sırayla yapılır.
+static VAULT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Yenilenen tokenı yalnızca oturum hâlâ geçerliyse saklar; kontrol ile yazma arasına yeni bir giriş giremez.
+pub fn store_refresh_token_if(token: &str, active: impl Fn() -> bool) -> bool {
+    let _v = VAULT.lock().unwrap_or_else(|e| e.into_inner());
+    if !active() {
+        return false;
+    }
+    let _ = write_token(token);
+    true
+}
+
 pub fn store_refresh_token(token: &str) -> Result<(), AuthError> {
+    let _v = VAULT.lock().unwrap_or_else(|e| e.into_inner());
+    write_token(token)
+}
+
+fn write_token(token: &str) -> Result<(), AuthError> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
         .and_then(|e| e.set_password(token))
         .map_err(|e| AuthError::Keyring(e.to_string()))
@@ -76,6 +94,7 @@ pub fn load_refresh_token() -> Option<String> {
 }
 
 pub fn clear() {
+    let _v = VAULT.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(e) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
         let _ = e.delete_credential();
     }
@@ -110,6 +129,21 @@ pub async fn refresh_at(base: &str, refresh_token: &str) -> Result<Session, Auth
     let user_id = jwt_subject(&t.access_token).ok_or(AuthError::Malformed)?;
     let expires_at = t.expires_at.unwrap_or_else(|| chrono::Utc::now().timestamp() + t.expires_in.unwrap_or(3600));
     Ok(Session { access_token: t.access_token, refresh_token: t.refresh_token, expires_at, user_id })
+}
+
+/// Sunucudaki yalnızca bu oturumu kapatır (`scope=local`: başka bilgisayarlardaki oturumlar açık kalır). Hata sessizce yutulur: çıkış yerelde her durumda tamamlanır.
+pub async fn logout_at(base: &str, access_token: &str) {
+    let Ok(http) = reqwest::Client::builder().timeout(REFRESH_TIMEOUT).build() else { return };
+    let _ = http
+        .post(format!("{base}/auth/v1/logout?scope=local"))
+        .header("apikey", SUPABASE_ANON_KEY)
+        .bearer_auth(access_token)
+        .send()
+        .await;
+}
+
+pub async fn logout(access_token: &str) {
+    logout_at(SUPABASE_URL, access_token).await
 }
 
 pub async fn refresh(refresh_token: &str) -> Result<Session, AuthError> {
@@ -208,6 +242,14 @@ pub(crate) fn fake_jwt(sub: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn logout_revokes_the_session_on_the_server() {
+        let mut srv = mockito::Server::new_async().await;
+        let m = srv.mock("POST", "/auth/v1/logout?scope=local").match_header("authorization", "Bearer AT").with_status(204).create_async().await;
+        logout_at(&srv.url(), "AT").await;
+        m.assert_async().await;
+    }
 
     #[test]
     fn parse_fragment_reads_tokens_and_expiry() {

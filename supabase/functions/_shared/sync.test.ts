@@ -238,3 +238,21 @@ test('a DLC unlock is recorded even while the stored schema is still fresh', asy
   expect(repo.unlocksOf(U, 'steam:95').get('DLC')).toMatchObject({ tier: 'gold', rarityAtUnlock: 3 });
   expect(repo.games.get('steam:95')!.achievementCount).toBe(3);
 });
+
+test('a concurrent request does not lower the unlocked count or hide the platinum', async () => {
+  const { deps, repo } = setup({
+    owned: [owned(70)],
+    schemas: { 70: ['A', 'B'] },
+    percents: { 70: { A: 40, B: 4 } },
+    player: { 70: { A: at('2026-01-01') } }, // bu istek Steam'den yalnızca A'yı gördü
+  });
+  await syncLibrary(deps, U, SID);
+  const insert = repo.insertUnlocks.bind(repo);
+  repo.insertUnlocks = async (uid, gid, rows) => {
+    await insert(uid, gid, rows);
+    // Aynı anda çalışan başka bir istek B'yi kaydetti.
+    await insert(uid, gid, [{ apiName: 'B', unlockedAt: at('2026-01-02'), rarityAtUnlock: 4, tier: 'gold', points: 75, formulaVersion: 1 }]);
+  };
+  await syncGamesBatch(deps, U, SID);
+  expect(repo.userGame(U, 'steam:70')).toMatchObject({ unlockedCount: 2, isPlatinum: true });
+});

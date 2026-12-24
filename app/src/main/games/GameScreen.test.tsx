@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { GameDetail } from "../api";
+
+const detail: GameDetail = {
+  game: { gameId: "steam:5", appId: 5, name: "Örnek Oyun", unlocked: 1, total: 2, isPlatinum: false, lastPlayed: null, playtimeMinutes: 90, adult: false, headerUrl: null },
+  tiers: { bronze: 1, silver: 0, gold: 0 },
+  achievements: [
+    { apiName: "U", name: "İlk Adım", description: "Oyuna başla.", hidden: false, iconUrl: null, iconGrayUrl: null, percent: 80, tier: "bronze", points: 15, unlockedAt: "2026-01-01T00:00:00Z" },
+    { apiName: "H", name: "Sır", description: "Kötü adam aslında kardeşin.", hidden: true, iconUrl: null, iconGrayUrl: null, percent: 2, tier: "gold", points: 106, unlockedAt: null },
+  ],
+};
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail) } }));
+
+import { GameScreen } from "./GameScreen";
+
+const nav = { screen: { name: "game" as const, gameId: "steam:5" }, canBack: true, go: vi.fn(), back: vi.fn() };
+afterEach(cleanup);
+
+describe("GameScreen", () => {
+  test("a hidden locked achievement keeps its description until clicked", async () => {
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Sır");
+    expect(screen.queryByText("Kötü adam aslında kardeşin.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Gizli başarım/ }));
+    expect(screen.getByText("Kötü adam aslında kardeşin.")).toBeTruthy();
+  });
+
+  test("a hidden achievement Steam gives no description for says so instead of revealing nothing", async () => {
+    detail.achievements.push({ apiName: "E", name: "Boş Sır", description: "", hidden: true, iconUrl: null, iconGrayUrl: null, percent: 1, tier: "gold", points: 150, unlockedAt: null });
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Boş Sır");
+    expect(screen.getByText("Steam bu gizli başarımın açıklamasını paylaşmıyor.")).toBeTruthy();
+    detail.achievements.pop();
+  });
+
+  test("achievement rows do not show points", async () => {
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Sır");
+    expect(document.body.textContent).not.toMatch(/puan/i);
+  });
+
+  test("filters narrow the list", async () => {
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Sır");
+    fireEvent.click(screen.getByRole("tab", { name: /Açtıklarım/ }));
+    expect(screen.queryByText("Sır")).toBeNull();
+    expect(screen.getByText("İlk Adım")).toBeTruthy();
+  });
+
+  test("a locked achievement falls back to the coloured icon when the grey one does not open", async () => {
+    detail.achievements.push({ apiName: "I", name: "Simgeli", description: "", hidden: false, iconUrl: "https://ornek.test/renkli.jpg", iconGrayUrl: "https://ornek.test/gri.jpg", percent: 5, tier: "silver", points: 1, unlockedAt: null });
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    const img = (await screen.findByText("Simgeli")).closest(".aline")!.querySelector("img")!;
+    expect(img.src).toContain("gri");
+    fireEvent.error(img);
+    expect(document.querySelector<HTMLImageElement>(".aline img")?.src).toContain("renkli");
+    detail.achievements.pop();
+  });
+});

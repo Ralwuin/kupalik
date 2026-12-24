@@ -1,6 +1,6 @@
 // Bellekte çalışan Repo: aktarım mantığının testleri için.
 
-import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, SyncState, UnlockRow, UserGameInfo, UserGamePatch } from '../repo.ts';
+import type { GameMeta, GameRow, GameSource, PendingGame, ProfileTotals, Repo, SyncState, UnlockRow, UserGameInfo, UserGamePatch } from '../repo.ts';
 import { gameIdFor } from '../repo.ts';
 import type { OwnedGame, SchemaAchievement } from '../steam-api.ts';
 
@@ -24,6 +24,8 @@ export class FakeRepo implements Repo {
   refreshCalls = 0;
   unverified = new Map<string, Date>(); // `${userId}|${gameId}`
   rateAllowed = true;
+  adult = new Map<string, boolean>(); // gameId → yetişkin mi
+  meta = new Map<string, GameMeta>(); // gameId → son yazılan mağaza bilgisi
 
   userGame(userId: string, gameId: string): UserGame {
     const ug = this.userGames.get(`${userId}|${gameId}`);
@@ -102,6 +104,12 @@ export class FakeRepo implements Repo {
     Object.assign(this.userGame(userId, gameId), patch);
   }
 
+  async refreshUnlockedCount(userId: string, gameId: string) {
+    const n = this.unlocksOf(userId, gameId).size;
+    this.userGame(userId, gameId).unlockedCount = n;
+    return n;
+  }
+
   async refreshProfileStats(_userId: string) {
     this.refreshCalls++;
   }
@@ -145,5 +153,21 @@ export class FakeRepo implements Repo {
 
   async takeRateToken(_userId: string, _bucket: string, _limit: number, _windowSecs: number) {
     return this.rateAllowed;
+  }
+
+  async gamesMissingAdult(userId: string, limit: number) {
+    const out: { gameId: string; appId: number }[] = [];
+    for (const [key, ug] of this.userGames) {
+      const [uid, gameId] = key.split('|');
+      if (uid === userId && !this.adult.has(gameId)) out.push({ gameId, appId: ug.appId });
+    }
+    return out.slice(0, limit);
+  }
+
+  async setGameMeta(gameId: string, meta: GameMeta) {
+    this.adult.set(gameId, meta.adult);
+    this.meta.set(gameId, meta);
+    const g = this.games.get(gameId);
+    if (g && meta.name) g.name = meta.name;
   }
 }

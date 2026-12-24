@@ -37,6 +37,15 @@ impl Detector {
         self.known.contains_key(&app_id)
     }
 
+    pub fn knows(&self, app_id: u32, name: &str) -> bool {
+        self.known.get(&app_id).is_some_and(|k| k.contains(name))
+    }
+
+    /// Hiç taban yok: ilk açılış.
+    pub fn is_empty(&self) -> bool {
+        self.known.is_empty()
+    }
+
     /// Başlangıç tabanı: olay üretmez.
     pub fn seed(&mut self, app_id: u32, names: impl IntoIterator<Item = String>) {
         self.known.entry(app_id).or_default().extend(names);

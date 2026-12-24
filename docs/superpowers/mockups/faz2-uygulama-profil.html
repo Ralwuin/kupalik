@@ -72,7 +72,7 @@
       <div class="nv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M8 12h3M9.5 10.5v3M15 11h.01M17 13h.01"/></svg>Oyunlar</div>
       <div class="nv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>Tebrikler<span class="bd">2</span></div>
       <div class="nv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Ayarlar</div>
-      <div class="sync">Son eşitleme: az önce<br>11.826 başarım · 820 oyun</div>
+      <div class="sync">Son eşitleme: az önce<br>3.638 başarım · 214 oyun</div>
     </nav>
 
     <div class="main">
@@ -80,15 +80,15 @@
       <div class="id">
         <div class="av" style="background:#2a3442"></div>
         <div><h1 class="serif">Örnek Oyuncu</h1>
-          <div class="lv"><b>Seviye 143</b><div class="bar"><i></i></div><span class="mono t3" style="font-size:12px">1.362 / 5.780</span></div></div>
-        <div class="stt"><div><span>Puan</span><strong>416.002</strong></div><div><span>Başarım</span><strong>11.826</strong></div><div><span>Platin</span><strong style="color:var(--pl)">40</strong></div></div>
+          <div class="lv"><b>Seviye 58</b><div class="bar"><i></i></div><span class="mono t3" style="font-size:12px">410 / 2.380</span></div></div>
+        <div class="stt"><div><span>Puan</span><strong>69.950</strong></div><div><span>Başarım</span><strong>3.638</strong></div><div><span>Platin</span><strong style="color:var(--pl)">9</strong></div></div>
       </div>
 
       <div class="pad">
         <div class="tbar"><i style="width:47.4%;background:var(--br)"></i><i style="width:45.8%;background:var(--si)"></i><i style="width:6.8%;background:var(--go)"></i></div>
         <div class="tlab"><span><i class="d b"></i>Bronz 5.607</span><span><i class="d s"></i>Gümüş 5.412</span><span><i class="d g"></i>Altın 807</span><span><i class="d p"></i>Platin 40</span></div>
 
-        <div class="box hist" style="margin-top:16px"><button class="hb" id="hb" onclick="tog()"><span><b>Başarım geçmişin</b><span class="t3"> · 2013'ten beri 11.826 başarım</span></span><span class="yb" id="yb">Göster ▾</span></button><div class="yp" id="yp"><div class="chips" id="chips"></div><div class="chart" id="ych"></div><div class="mon" id="ymo"></div></div></div>
+        <div class="box hist" style="margin-top:16px"><button class="hb" id="hb" onclick="tog()"><span><b>Başarım geçmişin</b><span class="t3"> · 2015'ten beri 3.638 başarım</span></span><span class="yb" id="yb">Göster ▾</span></button><div class="yp" id="yp"><div class="chips" id="chips"></div><div class="chart" id="ych"></div><div class="mon" id="ymo"></div></div></div>
 
         <div class="grid2">
           <div class="box">
@@ -133,7 +133,7 @@
 const M=[["2026-01",98],["2026-02",13],["2026-03",3],["2026-04",28],["2026-05",40,"The Room"],["2026-06",24],["2026-07",20],["2026-08",54],["2026-09",26],["2026-10",26,"How to Fish"],["2026-11",21],["2026-12",12]];
 const cap=Math.max(...M.map(x=>x[1])), tr=["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 
-const Y={"2013":[0,0,6,11,1,0,0,0,0,0,8,15],"2014":[0,1,0,1,12,2,2,5,0,0,12,188],"2015":[412,407,2,0,0,15,8,9,1,1,0,0],"2016":[6,5,0,0,8,9,57,369,31,24,82,39],"2017":[10,17,64,33,21,0,0,2,0,19,7,8],"2018":[69,5,3,8,0,5,1,0,0,2,3,0],"2019":[7,0,0,0,0,0,0,0,0,0,0,0],"2020":[0,0,0,0,0,0,0,0,0,0,0,0],"2021":[0,0,0,0,0,9,1857,386,73,81,61,107],"2022":[82,58,52,59,81,47,94,55,54,42,73,106],"2023":[145,39,33,75,48,143,105,24,47,103,51,93],"2024":[53,120,58,25,55,326,58,43,20,29,20,100],"2025":[44,84,115,60,42,83,126,97,3494,81,6,6],"2026":[98,13,3,28,40,24,20,54,26,26,21,12]};
+const Y={"2015":[19,19,20,31,20,1,26,18,18,23,25,38],"2016":[31,23,11,7,25,40,22,20,29,1,17,28],"2017":[34,18,27,25,32,6,29,0,0,13,9,34],"2018":[31,4,33,7,20,17,23,33,30,26,31,28],"2019":[13,11,15,28,18,180,10,6,32,41,29,33],"2020":[41,20,2,14,35,1,22,25,17,32,30,54],"2021":[30,13,14,10,35,14,21,32,11,17,0,6],"2022":[14,27,38,21,25,24,37,34,25,7,34,27],"2023":[39,21,49,16,44,23,14,6,19,41,240,31],"2024":[0,31,29,14,13,21,46,7,16,41,15,16],"2025":[23,4,25,5,34,22,53,25,41,3,20,26],"2026":[46,0,35,30,43,31,22,14,4,24,19,50]};
 function draw(el,mo,vals,marks){const sorted=[...vals].sort((a,b)=>b-a);const cap=Math.max(1,sorted[0]>sorted[1]*3?sorted[1]*1.3:sorted[0]);
  el.innerHTML=vals.map((p,i)=>{const big=p>cap,h=Math.max(p?3:0,Math.min(p,cap)/cap*100);return `<div class="col ${big?'big':''}" title="${tr[i]}: ${p} başarım"><span class="top">${p?(big?'↑ ':'')+p.toLocaleString('tr-TR'):''}</span>${marks&&marks[i]?'<span class="pm"></span>':''}<i style="height:${h}%"></i></div>`}).join('');
  mo.innerHTML=tr.map(t=>'<span>'+t+'</span>').join('');}

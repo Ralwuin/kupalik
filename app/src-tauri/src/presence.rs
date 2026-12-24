@@ -25,6 +25,8 @@ pub struct PresenceTracker {
     session_id: Option<i64>,
     registered: HashSet<u32>,
     ticks: u32,
+    /// Son "şu an oyunda" güncellemesi sunucuya ulaşmadı: dakikada bir yeniden denenir.
+    unsaved: bool,
 }
 
 impl PresenceTracker {
@@ -39,15 +41,24 @@ impl PresenceTracker {
     /// `running` = `RunningAppID` (oyun yoksa 0).
     pub fn on_tick(&mut self, running: u32) -> Vec<PresenceAction> {
         if running == self.current {
-            if running == 0 {
+            if running == 0 && !self.unsaved {
                 return vec![];
             }
             self.ticks += 1;
-            if self.ticks >= HEARTBEAT_TICKS {
-                self.ticks = 0;
-                return vec![PresenceAction::Heartbeat];
+            if self.ticks < HEARTBEAT_TICKS {
+                return vec![];
             }
-            return vec![];
+            self.ticks = 0;
+            let mut out = Vec::new();
+            if self.unsaved {
+                out.push(PresenceAction::SetNowPlaying((running != 0).then_some(running)));
+            } else {
+                out.push(PresenceAction::Heartbeat);
+            }
+            if running != 0 && self.session_id.is_none() {
+                out.push(PresenceAction::OpenSession(running));
+            }
+            return out;
         }
         self.ticks = 0;
         let mut out = Vec::new();
@@ -66,6 +77,15 @@ impl PresenceTracker {
         }
         out.push(PresenceAction::OpenSession(running));
         out
+    }
+
+    /// Son `SetNowPlaying` sunucuya ulaştı mı?
+    pub fn now_playing_saved(&mut self, ok: bool) {
+        self.unsaved = !ok;
+    }
+
+    pub fn needs_now_playing(&self) -> bool {
+        self.unsaved
     }
 
     pub fn session_opened(&mut self, id: i64) {
@@ -106,6 +126,7 @@ mod tests {
     fn a_heartbeat_is_sent_every_minute_while_playing() {
         let mut t = PresenceTracker::new();
         t.on_tick(10);
+        t.session_opened(7);
         let beats = (0..HEARTBEAT_TICKS * 2).filter(|_| t.on_tick(10) == vec![Heartbeat]).count();
         assert_eq!(beats, 2);
         assert_eq!(HEARTBEAT_TICKS as u64 * POLL_SECS, 60);
@@ -124,5 +145,35 @@ mod tests {
         t.on_tick(0);
         let again = t.on_tick(10);
         assert!(!again.contains(&RegisterGame(10)));
+    }
+
+    fn after_a_minute(t: &mut PresenceTracker, running: u32) -> Vec<PresenceAction> {
+        (0..HEARTBEAT_TICKS).flat_map(|_| t.on_tick(running)).collect()
+    }
+
+    #[test]
+    fn a_failed_now_playing_update_is_retried_until_it_is_saved() {
+        let mut t = PresenceTracker::new();
+        t.on_tick(10);
+        t.session_opened(7);
+        t.now_playing_saved(false);
+        assert!(t.needs_now_playing());
+        assert_eq!(after_a_minute(&mut t, 10), vec![SetNowPlaying(Some(10))]);
+        t.now_playing_saved(true);
+        assert_eq!(after_a_minute(&mut t, 10), vec![Heartbeat]);
+        t.on_tick(0);
+        t.now_playing_saved(false);
+        assert_eq!(after_a_minute(&mut t, 0), vec![SetNowPlaying(None)]);
+        t.now_playing_saved(true);
+        assert!(after_a_minute(&mut t, 0).is_empty());
+    }
+
+    #[test]
+    fn a_session_that_could_not_be_opened_is_retried() {
+        let mut t = PresenceTracker::new();
+        t.on_tick(10);
+        assert_eq!(after_a_minute(&mut t, 10), vec![Heartbeat, OpenSession(10)]);
+        t.session_opened(7);
+        assert_eq!(after_a_minute(&mut t, 10), vec![Heartbeat]);
     }
 }

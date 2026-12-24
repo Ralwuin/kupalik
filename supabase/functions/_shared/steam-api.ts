@@ -4,6 +4,8 @@ export interface PlayerSummary { steamId: string; personaName: string; avatarUrl
 export interface OwnedGame { appId: number; name: string; playtimeMinutes: number; lastPlayed: Date | null; iconUrl: string | null }
 export interface SchemaAchievement { apiName: string; name: string; description: string; hidden: boolean; iconUrl: string; iconGrayUrl: string }
 export interface PlayerAchievement { apiName: string; unlockedAt: Date }
+/** Steam mağazası bilgisi: oyunun mağazadaki adı, içerik etiketleri, başlık görseli. */
+export interface AppDetails { name: string; descriptors: number[]; headerUrl: string | null }
 
 export type SteamErrorCode = 'GAME_DETAILS_PRIVATE' | 'NO_STATS' | 'RATE_LIMITED' | 'UPSTREAM';
 
@@ -23,6 +25,8 @@ export interface SteamApi {
   getGlobalPercentages(appId: number): Promise<Map<string, number>>;
   getPlayerAchievements(steamId: string, appId: number): Promise<PlayerAchievement[]>;
   getGameName(appId: number): Promise<string>;
+  /** Mağaza bilgisi; uygulama mağazada yoksa null. */
+  getAppDetails(appId: number): Promise<AppDetails | null>;
 }
 
 const BASE = 'https://api.steampowered.com';
@@ -31,7 +35,7 @@ const fromUnix = (s: number): Date | null => (s ? new Date(s * 1000) : null);
 // deno-lint-ignore no-explicit-any
 type Json = any;
 
-export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang?: string }): SteamApi {
+export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang?: string; storeTimeoutMs?: number }): SteamApi {
   const lang = opts.lang ?? 'turkish';
 
   async function call(path: string, params: Record<string, string | number>): Promise<{ status: number; body: Json }> {
@@ -133,6 +137,34 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
         .filter((a: Json) => Number(a.achieved) === 1)
         .map((a: Json): PlayerAchievement => ({ apiName: String(a.apiname), unlockedAt: new Date(Number(a.unlocktime) * 1000) }));
     },
+    async getAppDetails(appId) {
+      // Mağaza API'si anahtar istemez; anahtar bu adrese hiç gönderilmez.
+      const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&l=turkish`;
+      let res: Response;
+      try {
+        res = await opts.fetch(url, { signal: AbortSignal.timeout(opts.storeTimeoutMs ?? 3000) });
+      } catch {
+        throw new SteamApiError('UPSTREAM', 'Network error or timeout on appdetails');
+      }
+      if (res.status === 429) throw new SteamApiError('RATE_LIMITED', 'Steam store rate limit');
+      if (!res.ok) throw new SteamApiError('UPSTREAM', `Steam store ${res.status}`);
+      let body: Json = null;
+      try {
+        body = await res.json();
+      } catch {
+        throw new SteamApiError('UPSTREAM', 'Steam store returned non-JSON');
+      }
+      const entry = body?.[String(appId)];
+      if (!entry?.success) return null;
+      const data = entry.data ?? {};
+      const ids = data.content_descriptors?.ids;
+      return {
+        name: typeof data.name === 'string' ? data.name.trim() : '',
+        descriptors: Array.isArray(ids) ? ids.map(Number) : [],
+        headerUrl: typeof data.header_image === 'string' && data.header_image.startsWith('https://') ? data.header_image : null,
+      };
+    },
+
     async getGameName(appId) {
       const path = 'ISteamUserStats/GetSchemaForGame/v2/';
       const r = await call(path, { appid: appId, l: lang });

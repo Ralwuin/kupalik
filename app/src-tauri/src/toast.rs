@@ -17,10 +17,34 @@ pub struct ToastController {
     queue: Mutex<ToastQueue>,
     pub volume: Mutex<f32>,
     pub sound_on: Mutex<bool>,
+    /// Kapalıysa hiçbir bildirim kutucuğu ve ses yok.
+    pub notifications_on: Mutex<bool>,
 }
 
 impl ToastController {
+    pub fn new() -> Self {
+        Self { queue: Mutex::new(ToastQueue::new()), volume: Mutex::new(0.7), sound_on: Mutex::new(true), notifications_on: Mutex::new(true) }
+    }
+
+    /// Kuyrukta bekleyen kutucuk sayısı.
+    pub fn queue_len(&self) -> usize {
+        self.queue.lock().expect("kuyruk").len()
+    }
+
+    /// Ayarlardan gelen değerleri uygular.
+    pub fn apply(&self, s: &crate::settings::Settings) {
+        *self.notifications_on.lock().expect("ayar") = s.notifications;
+        *self.sound_on.lock().expect("ayar") = s.sound;
+        *self.volume.lock().expect("ayar") = s.volume;
+        if !s.notifications {
+            self.queue.lock().expect("kuyruk").clear();
+        }
+    }
+
     pub fn push(&self, p: ToastPayload) {
+        if !*self.notifications_on.lock().expect("ayar") {
+            return;
+        }
         let tier = p.tier;
         let own_toast = self.queue.lock().expect("kuyruk").push(p);
         // Ses yalnızca kendi kutucuğu olan bildirimler için (özete katılanlar sessiz).
@@ -32,6 +56,9 @@ impl ToastController {
     }
 
     pub fn attach_level_up(&self, level: u32) {
+        if !*self.notifications_on.lock().expect("ayar") {
+            return;
+        }
         self.queue.lock().expect("kuyruk").attach_level_up(level);
     }
 }
@@ -49,7 +76,7 @@ fn place_bottom_center(app: &AppHandle) {
 
 /// Bildirim döngüsünü başlatır; denetleyiciyi uygulama durumuna da koyar.
 pub fn spawn(app: AppHandle) -> Arc<ToastController> {
-    let ctl = Arc::new(ToastController { queue: Mutex::new(ToastQueue::new()), volume: Mutex::new(0.8), sound_on: Mutex::new(true) });
+    let ctl = Arc::new(ToastController::new());
     if let Some(w) = app.get_webview_window("toast") {
         let _ = w.set_ignore_cursor_events(true);
     }
@@ -70,4 +97,47 @@ pub fn spawn(app: AppHandle) -> Arc<ToastController> {
         let _ = w.hide();
     });
     ctl
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::toast_queue::{ToastKind, ToastTier};
+
+    fn unlock() -> ToastPayload {
+        ToastPayload {
+            kind: ToastKind::Unlock,
+            app_id: 1,
+            tier: Some(ToastTier::Gold),
+            title: "A".into(),
+            description: String::new(),
+            icon_url: None,
+            game_name: String::new(),
+            percent: None,
+            points: None,
+            level_up: None,
+            extra_count: None,
+        }
+    }
+
+    #[test]
+    fn notifications_off_queues_nothing_and_plays_no_sound() {
+        let ctl = ToastController::new();
+        *ctl.sound_on.lock().unwrap() = false;
+        ctl.push(unlock());
+        assert_eq!(ctl.queue_len(), 1);
+        *ctl.notifications_on.lock().unwrap() = false;
+        ctl.push(unlock());
+        ctl.attach_level_up(5);
+        assert_eq!(ctl.queue_len(), 1);
+    }
+
+    #[test]
+    fn turning_notifications_off_drops_the_waiting_ones() {
+        let ctl = ToastController::new();
+        *ctl.sound_on.lock().unwrap() = false;
+        ctl.push(unlock());
+        ctl.apply(&crate::settings::Settings { notifications: false, ..Default::default() });
+        assert_eq!(ctl.queue_len(), 0);
+    }
 }
