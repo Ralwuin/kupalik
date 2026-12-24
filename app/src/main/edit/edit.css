@@ -16,7 +16,6 @@
 .field textarea::placeholder { color: var(--t3); }
 .count { position: absolute; right: 0; bottom: 6px; font-size: 13px; color: var(--t3); }
 .count.max { color: var(--tx); font-weight: 600; }
-.err { color: var(--bad); margin: 0 0 14px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* Vitrin listesi */

@@ -82,6 +82,7 @@ export function installMock(empty: boolean, setup: string | null) {
     get_next: () => (empty ? [] : cards.map((c, i) => ({ ...c, percent: 60 - i * 14, tier: i < 3 ? "bronze" : "silver", unlockedAt: null }))),
     get_games: () => (empty ? [] : games),
     get_game: (a) => detail(String(a.gameId)),
+    set_game_hidden: (a) => { const g = games.find((x) => x.gameId === a.gameId); if (g) g.hidden = Boolean(a.hidden); return null; },
     search_unlocked: (a) => [...cards, ...showcase].filter((c) => c.name.toLocaleLowerCase("tr").includes(String(a.query).toLocaleLowerCase("tr"))),
     save_profile: () => null,
     upload_media: () => "https://example.invalid/cover.webp",

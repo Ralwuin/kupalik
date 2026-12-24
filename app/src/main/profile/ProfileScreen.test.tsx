@@ -15,7 +15,7 @@ const full: Extras = {
 const extras = vi.fn().mockResolvedValue(full);
 const next = vi.fn().mockResolvedValue([]);
 const gameRow = (n: number, p: Partial<GameRow>): GameRow => ({ gameId: `steam:${n}`, appId: n, name: `Oyun ${n}`, unlocked: 5, total: 10, isPlatinum: false, lastPlayed: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`, playtimeMinutes: 1, adult: false, headerUrl: null, ...p });
-const games = [...Array.from({ length: 12 }, (_, i) => gameRow(i + 10, {})), gameRow(30, { name: "Başlanmamış", unlocked: 0 })];
+const games = [...Array.from({ length: 12 }, (_, i) => gameRow(i + 10, {})), gameRow(30, { name: "Başlanmamış", unlocked: 0 }), gameRow(31, { name: "Gizlenmiş", hidden: true })];
 vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(empty), loadGames: () => Promise.resolve(games) }));
 const card = (n: string) => ({ gameId: "steam:1", appId: 1, gameName: "Oyun", apiName: n, name: n, iconUrl: null, percent: 1, tier: "gold" as const, points: 0, unlockedAt: "2026-01-01T00:00:00Z" });
 vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { timeline: () => timeline(), extras: () => extras(), next: () => next() } }));
@@ -147,6 +147,7 @@ describe("ProfileScreen", () => {
     expect(rows[0]).toBe(first);
     expect(first.textContent).toContain("5/10");
     expect(screen.queryByText("Başlanmamış")).toBeNull();
+    expect(screen.queryByText("Gizlenmiş")).toBeNull();
     fireEvent.click(first);
     expect(nav.go).toHaveBeenCalledWith({ name: "game", gameId: "steam:21" });
   }));

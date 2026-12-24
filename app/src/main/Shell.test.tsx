@@ -72,6 +72,13 @@ describe("Shell", () => {
     expect(document.querySelector(".stt")?.textContent).toContain("6");
   });
 
+  test("a hidden game is not counted under the menu", async () => {
+    gameList = [game(1, "Birinci"), { ...game(2, "Gizli"), hidden: true }];
+    render(<Shell status={st({})} />);
+    await flush();
+    expect(document.querySelector(".sync")?.textContent).toContain("1 oyun");
+  });
+
   test("the previous game's name does not stay when an unknown game starts", async () => {
     const { rerender } = render(<Shell status={st({ nowPlaying: 1 })} />);
     await flush();

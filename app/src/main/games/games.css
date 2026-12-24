@@ -15,6 +15,15 @@
 .wall { display: grid; gap: 3px; padding-bottom: 48px; }
 .gline { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 272px minmax(0, 1fr); height: 88px; padding-left: var(--x); cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 88px; }
 .gline:focus-visible { outline-offset: -3px; }
+/* Gizle/Göster yalnızca satırın üstüne gelince ya da klavyeyle ulaşınca görünür. */
+.gitem { position: relative; }
+.gitem .gline { width: 100%; }
+.ghide { all: unset; position: absolute; right: var(--side); top: 50%; translate: 0 -50%; padding: 9px 14px; border-radius: 3px; background: rgba(0, 0, 0, .78); font-weight: 500; color: #e4e4e4; opacity: 0; cursor: pointer; transition: opacity .18s; }
+.gitem:hover .ghide, .ghide:focus-visible { opacity: 1; }
+.ghide:hover { color: #fff; background: #000; }
+.ghide:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
+.games-tools + .err { margin: 14px 0 0; }
+.pickable small { font-size: 14px; font-weight: 400; color: var(--t3); }
 .ginfo { align-self: center; padding-right: 20px; }
 .gname { display: flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 500; font-stretch: 108%; letter-spacing: -.01em; line-height: 1.25; }
 .gname > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -42,11 +51,11 @@
 .gsum { display: flex; align-items: baseline; gap: 24px; margin: 14px 0 0; font-size: 17px; }
 .gsum .played { font-size: 15px; color: #c8c8c8; }
 .gspan { display: flex; flex-wrap: wrap; gap: 2px 24px; margin: 8px 0 0; color: #c8c8c8; }
+.ghidden { margin: 22px 0 0; color: var(--t2); }
 .game .counts { margin-top: 24px; }
 .under { max-width: calc(1100px + var(--x)); padding: 0 var(--side) 56px var(--x); }
 .tabs { display: flex; gap: 28px; margin: 30px 0 26px; }
 .tabs .pickable { font-size: 16px; gap: 6px; }
-.tabs small { font-size: 14px; font-weight: 400; color: var(--t3); }
 
 @media (max-width: 1000px) {
   .games-tools { gap: 18px; }

@@ -1,7 +1,7 @@
 //! Ana pencerenin okumaları: profil, başarım geçmişi, oyunlar, oyun ayrıntısı ve vitrin araması.
 //! PostgREST tek yanıtta en fazla 1000 satır verir; 1000'i aşabilecek okumalar sayfalanır.
 
-use crate::api::{Api, ApiError};
+use crate::api::{Api, ApiError, Totals};
 use crate::views::*;
 use serde::de::DeserializeOwned;
 
@@ -10,8 +10,9 @@ pub const PAGE: usize = 1000;
 pub const MAX_MEDIA_BYTES: usize = 5 * 1024 * 1024;
 pub const BIO_MAX: usize = 160;
 pub const SHOWCASE_MAX: usize = 4;
+/// Başarım okumaları `shown_achievements` görünümünden: profilden gizlenen oyunlarınkiler gelmez.
 const UNLOCK_SELECT: &str = "game_id,api_name,unlocked_at,tier,points,rarity_at_unlock,achievements(name,icon_url,global_percent,games(name))";
-const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,platinum_at,last_played,playtime_minutes,games(name,external_id,achievement_count,adult,header_url)";
+const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,platinum_at,last_played,playtime_minutes,hidden,games(name,external_id,achievement_count,adult,header_url)";
 
 /// PostgREST `in.(…)` listesi: her değer çift tırnakla, içindeki `"` ve `\` kaçışlı.
 pub fn in_list(values: &[&str]) -> String {
@@ -94,7 +95,7 @@ impl Api {
             let names: Vec<&str> = p.showcase.iter().map(|s| s.api_name.as_str()).collect();
             let found: Vec<UnlockRowDb> = self
                 .get_json(&format!(
-                    "user_achievements?user_id=eq.{u}&game_id={}&api_name={}&select={UNLOCK_SELECT}",
+                    "shown_achievements?user_id=eq.{u}&game_id={}&api_name={}&select={UNLOCK_SELECT}",
                     Self::enc(&in_list(&games)),
                     Self::enc(&in_list(&names))
                 ))
@@ -104,9 +105,9 @@ impl Api {
                 .filter_map(|s| found.iter().find(|r| r.game_id == s.game_id && r.api_name == s.api_name).map(card_from))
                 .collect()
         };
-        let recent: Vec<UnlockRowDb> = self.get_json(&format!("user_achievements?user_id=eq.{u}&select={UNLOCK_SELECT}&order=unlocked_at.desc&limit=8")).await?;
+        let recent: Vec<UnlockRowDb> = self.get_json(&format!("shown_achievements?user_id=eq.{u}&select={UNLOCK_SELECT}&order=unlocked_at.desc&limit=8")).await?;
         let plats: Vec<UserGameDb> = self
-            .get_all(&format!("user_games?user_id=eq.{u}&is_platinum=is.true&select={USER_GAME_SELECT}&order=platinum_at.desc.nullslast,game_id"))
+            .get_all(&format!("user_games?user_id=eq.{u}&is_platinum=is.true&hidden=is.false&select={USER_GAME_SELECT}&order=platinum_at.desc.nullslast,game_id"))
             .await?;
         let platinums = plats
             .iter()
@@ -116,7 +117,7 @@ impl Api {
             })
             .collect();
         let rarest: Vec<UnlockRowDb> = self
-            .get_json(&format!("user_achievements?user_id=eq.{u}&rarity_at_unlock=not.is.null&select={UNLOCK_SELECT}&order=rarity_at_unlock.asc&limit=50"))
+            .get_json(&format!("shown_achievements?user_id=eq.{u}&rarity_at_unlock=not.is.null&select={UNLOCK_SELECT}&order=rarity_at_unlock.asc&limit=50"))
             .await?;
         Ok(build_profile(
             p,
@@ -149,6 +150,38 @@ impl Api {
         let u = Self::enc(&self.user_id().await);
         let rows: Vec<UserGameDb> = self.get_all(&format!("user_games?user_id=eq.{u}&select={USER_GAME_SELECT}&order=game_id")).await?;
         Ok(rows.iter().map(game_row_from).collect())
+    }
+
+    /// Oyunu profilden gizler ya da yeniden gösterir. Döner: profilin yeni toplamları.
+    pub async fn set_game_hidden(&self, game_id: &str, hidden: bool) -> Result<Totals, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            total_points: u64,
+            achievement_count: u64,
+            platinum_count: u64,
+        }
+        let r: Row = self.rpc("set_game_hidden", serde_json::json!({ "p_game": game_id, "p_hidden": hidden })).await?;
+        Ok(Totals { total_points: r.total_points, achievement_count: r.achievement_count, platinum_count: r.platinum_count })
+    }
+
+    /// Kullanıcının bütün başarımlarının sayısı, gizli oyunlar dahil (yalnızca sahibi böyle sayabilir).
+    pub async fn unlock_count(&self) -> Result<u64, ApiError> {
+        let uid = self.user_id().await;
+        let url = self.rest(&format!("user_achievements?user_id=eq.{}&select=api_name&limit=1", Self::enc(&uid)));
+        let res = self.send(self.http.get(url).header("Prefer", "count=exact")).await?;
+        let total = res.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(|v| v.rsplit('/').next()?.parse().ok());
+        total.ok_or(ApiError::Server(200))
+    }
+
+    /// Kullanıcının profilinden gizlediği oyunlar.
+    pub async fn hidden_apps(&self) -> Result<Vec<u32>, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            game_id: String,
+        }
+        let uid = self.user_id().await;
+        let rows: Vec<Row> = self.get_all(&format!("user_games?user_id=eq.{}&hidden=is.true&select=game_id&order=game_id", Self::enc(&uid))).await?;
+        Ok(rows.iter().map(|r| app_id_of(&r.game_id)).collect())
     }
 
     pub async fn game_detail(&self, game_id: &str) -> Result<GameDetail, ApiError> {
@@ -230,11 +263,11 @@ impl Api {
         let limit = limit.clamp(1, 30);
         let q = query.trim();
         let path = if q.is_empty() {
-            format!("user_achievements?user_id=eq.{u}&select={UNLOCK_SELECT}&order=unlocked_at.desc&limit={limit}")
+            format!("shown_achievements?user_id=eq.{u}&select={UNLOCK_SELECT}&order=unlocked_at.desc&limit={limit}")
         } else {
             let select = UNLOCK_SELECT.replace("achievements(", "achievements!inner(");
             format!(
-                "user_achievements?user_id=eq.{u}&select={select}&achievements.name={}&order=unlocked_at.desc&limit={limit}",
+                "shown_achievements?user_id=eq.{u}&select={select}&achievements.name={}&order=unlocked_at.desc&limit={limit}",
                 Self::enc(&format!("ilike.*{}*", like_literal(q)))
             )
         };
@@ -373,6 +406,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hiding_a_game_reports_the_new_totals() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("POST", "/rest/v1/rpc/set_game_hidden")
+            .match_body(Matcher::Json(serde_json::json!({ "p_game": "steam:5", "p_hidden": true })))
+            .with_body(r#"{"total_points":20,"achievement_count":1,"platinum_count":0}"#)
+            .create_async()
+            .await;
+        let t = Api::new(&srv.url(), session()).set_game_hidden("steam:5", true).await.unwrap();
+        assert_eq!((t.total_points, t.achievement_count, t.platinum_count), (20, 1, 0));
+    }
+
+    #[tokio::test]
+    async fn the_own_count_covers_hidden_games_and_comes_from_the_range_header() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("GET", Matcher::Regex("^/rest/v1/user_achievements".into()))
+            .match_header("prefer", "count=exact")
+            .with_status(206)
+            .with_header("content-range", "0-0/12345")
+            .with_body(r#"[{"api_name":"A"}]"#)
+            .create_async()
+            .await;
+        srv.mock("GET", Matcher::Regex("^/rest/v1/user_games.*hidden=is.true".into())).with_body(r#"[{"game_id":"steam:5"}]"#).create_async().await;
+        let api = Api::new(&srv.url(), session());
+        assert_eq!(api.unlock_count().await.unwrap(), 12345);
+        assert_eq!(api.hidden_apps().await.unwrap(), vec![5]);
+    }
+
+    #[tokio::test]
     async fn extras_reach_the_window_in_camel_case() {
         let mut srv = mockito::Server::new_async().await;
         srv.mock("POST", "/rest/v1/rpc/profile_extras")
@@ -401,7 +462,7 @@ mod tests {
     async fn search_unlocked_encodes_query() {
         let mut srv = mockito::Server::new_async().await;
         let m = srv
-            .mock("GET", Matcher::Regex("^/rest/v1/user_achievements".into()))
+            .mock("GET", Matcher::Regex("^/rest/v1/shown_achievements".into()))
             .match_query(Matcher::AllOf(vec![
                 Matcher::UrlEncoded("achievements.name".into(), "ilike.*şeker \\%*".into()),
                 Matcher::UrlEncoded("user_id".into(), "eq.u1".into()),
@@ -425,12 +486,12 @@ mod tests {
         srv.mock("POST", "/rest/v1/rpc/profile_tiers").with_body(r#"[{"bronze":1,"silver":1,"gold":0}]"#).create_async().await;
         let row = |g: &str, a: &str| format!(r#"{{"game_id":"{g}","api_name":"{a}","unlocked_at":"2026-01-01T00:00:00+00:00","tier":"bronze","points":15,"rarity_at_unlock":null,"achievements":{{"name":"{a}","icon_url":null,"global_percent":50,"games":{{"name":"G"}}}}}}"#);
         // Vitrin sorgusu (game_id=in…) ve son açılanlar (order=unlocked_at.desc) aynı tabloya gider.
-        srv.mock("GET", Matcher::Regex("^/rest/v1/user_achievements.*game_id=in".into()))
+        srv.mock("GET", Matcher::Regex("^/rest/v1/shown_achievements.*game_id=in".into()))
             .with_body(format!("[{},{}]", row("steam:1", "A"), row("steam:2", "B")))
             .create_async()
             .await;
-        srv.mock("GET", Matcher::Regex("^/rest/v1/user_achievements.*order=unlocked_at".into())).with_body(format!("[{}]", row("steam:1", "A"))).create_async().await;
-        srv.mock("GET", Matcher::Regex("^/rest/v1/user_achievements.*order=rarity_at_unlock.asc".into()))
+        srv.mock("GET", Matcher::Regex("^/rest/v1/shown_achievements.*order=unlocked_at".into())).with_body(format!("[{}]", row("steam:1", "A"))).create_async().await;
+        srv.mock("GET", Matcher::Regex("^/rest/v1/shown_achievements.*order=rarity_at_unlock.asc".into()))
             .with_body(format!("[{},{}]", row("steam:2", "B"), row("steam:1", "A")))
             .create_async()
             .await;

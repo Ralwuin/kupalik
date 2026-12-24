@@ -3,7 +3,7 @@
 
 use crate::api::{AchInfo, ApiError, RecordResult, SyncBatch, Totals};
 use crate::pending::PendingUnlock;
-use crate::scoring::{points_for, tier_for};
+use crate::scoring::{level_for, points_for, tier_for};
 use crate::toast_queue::{ToastKind, ToastPayload};
 use crate::util::fix_icon_url;
 use std::collections::BTreeMap;
@@ -16,12 +16,28 @@ use std::time::Duration;
 #[serde(default)]
 pub struct LocalState {
     pub setup_done: bool,
+    /// Gizli oyunlar dahil bütün başarımlar ("Sen yokken" sayımı için; profildeki sayı değildir).
     pub last_achievement_count: u64,
     pub last_total_points: u64,
     /// Bağlı hesabın SteamID64'ü: internet yokken de izleyici hemen başlasın diye saklanır.
     pub steam_id: Option<u64>,
     /// Durumun ait olduğu Kupalık hesabı: başka bir hesapla girişte yerel durum sıfırlanır.
     pub user_id: Option<String>,
+    /// Profilden gizlenen oyunlar: başarımları seviyeyi etkilemez.
+    pub hidden_apps: Vec<u32>,
+}
+
+impl LocalState {
+    /// Yeni başarımın puanını yerel toplama ekler; seviye atlandıysa yeni seviyeyi döner.
+    pub fn predict_level_up(&mut self, app_id: u32, points: u64) -> Option<u32> {
+        if self.hidden_apps.contains(&app_id) {
+            return None;
+        }
+        let old = level_for(self.last_total_points).level;
+        self.last_total_points += points;
+        let new = level_for(self.last_total_points).level;
+        (new > old).then_some(new)
+    }
 }
 
 /// Sunucunun tek istekte kabul ettiği en çok başarım adı (`record-unlock`).
@@ -103,7 +119,8 @@ impl ApiPort for crate::api::Api {
 }
 
 /// Uygulama kapalıyken kazanılan başarım sayısı: senkron öncesi/sonrası farkından zaten kutlananlar (canlı
-/// yakalananlar ve önceki çalışmadan gönderilmeyi bekleyenler) düşülür.
+/// yakalananlar ve önceki çalışmadan gönderilmeyi bekleyenler) düşülür. Sayılar gizli oyunları da kapsar: bir oyunu
+/// gizlemek ya da geri göstermek yeni başarım gibi görünmez.
 pub fn offline_summary(before: u64, after: u64, celebrated: u64) -> Option<u32> {
     let n = after.saturating_sub(before).saturating_sub(celebrated);
     (n > 0).then_some(n as u32)
@@ -264,6 +281,15 @@ mod tests {
         assert_eq!(offline_summary(100, 105, 2), Some(3));
         assert_eq!(offline_summary(100, 102, 2), None);
         assert_eq!(offline_summary(100, 99, 0), None);
+    }
+
+    #[test]
+    fn an_unlock_in_a_hidden_game_does_not_raise_the_level() {
+        let mut l = LocalState { last_total_points: 90, hidden_apps: vec![7], ..Default::default() };
+        assert_eq!(l.predict_level_up(7, 15), None, "gizli oyunun puanı profile girmez");
+        assert_eq!(l.last_total_points, 90);
+        assert_eq!(l.predict_level_up(8, 15), Some(2));
+        assert_eq!(l.last_total_points, 105);
     }
 
     #[tokio::test]

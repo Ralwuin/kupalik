@@ -83,6 +83,12 @@ pub async fn get_game(engine: State<'_, Arc<Engine>>, game_id: String) -> Res<Ga
 }
 
 #[tauri::command]
+pub async fn set_game_hidden(engine: State<'_, Arc<Engine>>, game_id: String, hidden: bool) -> Res<()> {
+    let me = engine.inner().clone();
+    call!(engine, |a| me.set_game_hidden(&a, &game_id, hidden))
+}
+
+#[tauri::command]
 pub async fn search_unlocked(engine: State<'_, Arc<Engine>>, query: String) -> Res<Vec<AchCard>> {
     call!(engine, |a| a.search_unlocked(&query, 30))
 }

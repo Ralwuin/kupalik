@@ -84,6 +84,8 @@ pub struct GameRow {
     /// `games.adult` null (bilinmiyor) → false.
     pub adult: bool,
     pub header_url: Option<String>,
+    /// Kullanıcı profilinden gizledi: sayılara katılmaz.
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -187,6 +189,8 @@ pub struct UserGameDb {
     pub last_played: Option<String>,
     #[serde(default)]
     pub playtime_minutes: u32,
+    #[serde(default)]
+    pub hidden: bool,
     pub games: Option<GameEmbed>,
 }
 
@@ -341,6 +345,7 @@ pub fn game_row_from(row: &UserGameDb) -> GameRow {
         playtime_minutes: row.playtime_minutes,
         adult: g.adult.unwrap_or(false),
         header_url: g.header_url.filter(|u| !u.is_empty()),
+        hidden: row.hidden,
     }
 }
 
@@ -496,16 +501,17 @@ mod tests {
             platinum_at: None,
             last_played: None,
             playtime_minutes: 60,
+            hidden: true,
             games: Some(GameEmbed { name: "G".into(), external_id: Some("5".into()), achievement_count: Some(9), adult: None, header_url: None }),
         };
         let g = game_row_from(&row);
-        assert_eq!((g.app_id, g.unlocked, g.total, g.adult), (5, 3, 9, false));
+        assert_eq!((g.app_id, g.unlocked, g.total, g.adult, g.hidden), (5, 3, 9, false, true));
     }
 
     #[test]
     fn game_row_carries_the_store_header_image_and_ignores_empty_ones() {
         let mk = |h: Option<&str>| UserGameDb {
-            game_id: "steam:7".into(), unlocked_count: 0, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0,
+            game_id: "steam:7".into(), unlocked_count: 0, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, hidden: false,
             games: Some(GameEmbed { name: "G".into(), header_url: h.map(Into::into), ..Default::default() }),
         };
         assert_eq!(game_row_from(&mk(Some("https://x/h.jpg"))).header_url.as_deref(), Some("https://x/h.jpg"));
@@ -515,7 +521,7 @@ mod tests {
 
     #[test]
     fn game_detail_computes_tier_for_locked() {
-        let game = game_row_from(&UserGameDb { game_id: "steam:5".into(), unlocked_count: 1, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, games: None });
+        let game = game_row_from(&UserGameDb { game_id: "steam:5".into(), unlocked_count: 1, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, hidden: false, games: None });
         let ach = |n: &str, p: Option<f64>| AchievementDb { api_name: n.into(), name: n.into(), description: String::new(), hidden: false, icon_url: None, icon_gray_url: None, global_percent: p };
         let d = build_detail(game, vec![ach("L1", Some(3.0)), ach("L2", Some(40.0)), ach("U", Some(12.0))], vec![OwnUnlockDb { api_name: "U".into(), unlocked_at: "2026-01-01T00:00:00+00:00".into(), tier: Tier::Silver, points: 44 }]);
         let names: Vec<&str> = d.achievements.iter().map(|a| a.api_name.as_str()).collect();

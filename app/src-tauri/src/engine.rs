@@ -8,11 +8,12 @@ use crate::detect::{Detector, Unlock};
 use crate::engine_logic::{account_switched, drain_sync, flush_pending, name_chunks, offline_summary, retry_backoff, steam_id_required, unlock_toast, LocalState};
 use crate::pending::{retry_delays, PendingStore, PendingUnlock};
 use crate::presence::{PresenceAction, PresenceTracker, POLL_SECS};
-use crate::scoring::{level_for, points_for};
+use crate::scoring::points_for;
 use crate::steam_locator::{active_user, running_app_id, running_for, stats_dir, steam_path};
 use crate::toast::ToastController;
 use crate::toast_queue::{ToastKind, ToastPayload, ToastTier};
 use crate::util::{account_id, write_atomic};
+use crate::views::app_id_of;
 use crate::watcher::{self, WatchConfig, WatchHandle};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -76,6 +77,8 @@ pub struct Engine {
     info: tokio::sync::Mutex<HashMap<u32, Arc<GameInfo>>>,
     local: Mutex<LocalState>,
     caught_live: AtomicU64,
+    /// Her gizleme/gösterme isteğinin başında ve sonunda artar: o sırada istenmiş eski toplamlar kaydedilmez.
+    hides: AtomicU64,
     stats_dir: Mutex<Option<PathBuf>>,
     watch: Mutex<Option<WatchHandle>>,
     started: Mutex<bool>,
@@ -94,6 +97,14 @@ pub struct Engine {
     logins: AtomicU64,
     /// "Sen yokken" özeti uygulama açılışı başına bir kez.
     summary_done: AtomicBool,
+}
+
+/// Sunucudan okunan sayılar ve okunmaya başlandığı andaki gizleme sayacı.
+struct OwnNumbers {
+    hides: u64,
+    totals: Totals,
+    count: u64,
+    hidden: Vec<u32>,
 }
 
 /// Oturumun nereden geldiği; içindeki sayı beklemeye başlarkenki durumdur.
@@ -127,6 +138,7 @@ impl Engine {
             info: tokio::sync::Mutex::new(HashMap::new()),
             local: Mutex::new(local),
             caught_live: AtomicU64::new(0),
+            hides: AtomicU64::new(0),
             stats_dir: Mutex::new(None),
             watch: Mutex::new(None),
             started: Mutex::new(false),
@@ -156,17 +168,67 @@ impl Engine {
         let _ = write_atomic(&self.data_dir.join("state.json"), &serde_json::to_string(&s).unwrap_or_default());
     }
 
-    /// Sunucunun bildirdiği toplamları saklar; yanıt gelene kadar oturum değiştiyse yeni hesabın sayacına dokunmaz.
-    fn save_totals(&self, api: &Api, t: &Totals) {
+    /// Yerel sayaçları değiştirip saklar; yanıt gelene kadar oturum değiştiyse yeni hesabınkilere dokunmaz.
+    fn update_local(&self, api: &Api, f: impl FnOnce(&mut LocalState)) {
         {
             let mut l = self.local.lock().expect("yerel");
             if !api.is_active() {
                 return;
             }
-            l.last_achievement_count = t.achievement_count;
-            l.last_total_points = t.total_points;
+            f(&mut l);
         }
         self.save_local();
+    }
+
+    /// Kullanıcının sayıları sunucudan: profil toplamları, gizliler dahil başarım sayısı ve gizli oyunlar.
+    async fn own_numbers(&self, api: &Api) -> Result<OwnNumbers, ApiError> {
+        let hides = self.hides.load(Ordering::SeqCst);
+        Ok(OwnNumbers { hides, totals: api.profile_totals().await?, count: api.unlock_count().await?, hidden: api.hidden_apps().await? })
+    }
+
+    fn save_own(&self, api: &Api, own: OwnNumbers) {
+        let current = self.hides.load(Ordering::SeqCst) == own.hides;
+        self.update_local(api, |l| {
+            l.last_achievement_count = own.count;
+            if current {
+                l.last_total_points = own.totals.total_points;
+                l.hidden_apps = own.hidden;
+            }
+        });
+    }
+
+    /// Yeni kaydedilen başarımlardan sonra. `hides`: kayıt isteğinden önceki gizleme sayacı.
+    async fn save_recorded(&self, api: &Api, t: &Totals, recorded: usize, hides: u64) {
+        let count = api.unlock_count().await.ok();
+        let current = self.hides.load(Ordering::SeqCst) == hides;
+        self.update_local(api, |l| {
+            l.last_achievement_count = count.unwrap_or(l.last_achievement_count + recorded as u64).max(l.last_achievement_count);
+            if current {
+                l.last_total_points = t.total_points;
+            }
+        });
+    }
+
+    /// Oyunu profilden gizler ya da gösterir; açık pencere yeni sayıları ister.
+    pub async fn set_game_hidden(&self, api: &Api, game_id: &str, hidden: bool) -> Result<(), ApiError> {
+        self.hides.fetch_add(1, Ordering::SeqCst);
+        let res = api.set_game_hidden(game_id, hidden).await;
+        self.hides.fetch_add(1, Ordering::SeqCst);
+        let t = res?;
+        let app = app_id_of(game_id);
+        self.update_local(api, |l| {
+            l.last_total_points = t.total_points;
+            l.hidden_apps.retain(|a| *a != app);
+            if hidden {
+                l.hidden_apps.push(app);
+            }
+        });
+        // Gizlenirken "şu an oynuyor" bilgisini sunucu siler; oynanan oyun geri gösterilince yeniden yazılır.
+        if !hidden && self.status().now_playing == Some(app) {
+            self.send_now_playing(api, Some(app)).await;
+        }
+        self.data_changed();
+        Ok(())
     }
 
     /// Pencere açıksa gösterdiği verileri yenilesin.
@@ -414,6 +476,7 @@ impl Engine {
         if items.is_empty() {
             return;
         }
+        let hides = self.hides.load(Ordering::SeqCst);
         let out = flush_pending(api, &items).await;
         {
             let mut p = self.pending.lock().await;
@@ -423,7 +486,7 @@ impl Engine {
             }
         }
         if let Some(t) = &out.totals {
-            self.save_totals(api, t);
+            self.save_recorded(api, t, out.done.len(), hides).await;
             self.data_changed();
         }
         for (app_id, points) in out.platinums {
@@ -481,8 +544,8 @@ impl Engine {
             Err(ApiError::Unauthorized) => return self.stopped(api).await,
             Err(_) => return failed(INTERRUPTED),
         }
-        let t = match api.profile_totals().await {
-            Ok(t) => t,
+        let own = match self.own_numbers(api).await {
+            Ok(own) => own,
             Err(ApiError::Unauthorized) => return self.stopped(api).await,
             Err(_) => return failed(INTERRUPTED),
         };
@@ -493,7 +556,7 @@ impl Engine {
             }
             l.setup_done = true;
         }
-        self.save_totals(api, &t);
+        self.save_own(api, own);
         self.set_status(|s| {
             s.importing = None;
             s.last_sync = Some(chrono::Utc::now().timestamp());
@@ -532,14 +595,14 @@ impl Engine {
     /// Döner: tamamlandı mı?
     async fn full_sync(&self, api: &Arc<Api>, before: Option<u64>) -> bool {
         match self.try_full_sync(api).await {
-            Ok(t) => {
+            Ok(own) => {
                 if let Some(before) = before.filter(|_| api.is_active() && !self.summary_done.swap(true, Ordering::SeqCst)) {
                     let celebrated = self.caught_live.load(Ordering::Relaxed) + self.carried.load(Ordering::Relaxed);
-                    if let Some(n) = offline_summary(before, t.achievement_count, celebrated) {
+                    if let Some(n) = offline_summary(before, own.count, celebrated) {
                         self.toasts().push(ToastPayload::away(n));
                     }
                 }
-                self.save_totals(api, &t);
+                self.save_own(api, own);
                 if api.is_active() {
                     self.set_status(|s| s.last_sync = Some(chrono::Utc::now().timestamp()));
                 }
@@ -553,13 +616,13 @@ impl Engine {
         }
     }
 
-    async fn try_full_sync(&self, api: &Arc<Api>) -> Result<Totals, ApiError> {
+    async fn try_full_sync(&self, api: &Arc<Api>) -> Result<OwnNumbers, ApiError> {
         api.sync_library().await?;
         let steam_id = self.local.lock().expect("yerel").steam_id;
         self.register_local(api, steam_id).await;
         self.flush(api).await;
         self.drain(api).await?;
-        api.profile_totals().await
+        self.own_numbers(api).await
     }
 
     /// Steam istatistik klasörünü izlemeye başlar (zaten başladıysa bir şey yapmaz). Ağ gerektirmez.
@@ -653,14 +716,8 @@ impl Engine {
                 let mut toast = unlock_toast(app, &u.api_name, local_names.get(&u.api_name).map(String::as_str), ach, game_name);
                 // Tahmini seviye atlama: aynı kutucuğa "Seviye N" satırı.
                 let predicted_points = ach.map(|a| points_for(a.global_percent) as u64).unwrap_or(0);
-                let (old_level, new_level) = {
-                    let mut l = self.local.lock().expect("yerel");
-                    let old = level_for(l.last_total_points).level;
-                    l.last_total_points += predicted_points;
-                    (old, level_for(l.last_total_points).level)
-                };
                 // Kuyruğa girmeden yazılır: giren kutucuk hemen gösterilebilir.
-                toast.level_up = (new_level > old_level).then_some(new_level);
+                toast.level_up = self.local.lock().expect("yerel").predict_level_up(app, predicted_points);
                 ctl.push(toast);
             }
         }
@@ -684,6 +741,7 @@ impl Engine {
             if !api.is_active() {
                 return; // Oturum değişti; açılışlar bekleyende, yeni oturum gönderir.
             }
+            let hides = self.hides.load(Ordering::SeqCst);
             let res = api.record_unlock(app_id, &names).await;
             if !api.is_active() {
                 return; // yanıt gelene kadar oturum değişti: yeni hesabın sayaçlarına dokunma
@@ -699,7 +757,7 @@ impl Engine {
                         p.remove_all(&done);
                     }
                     names.retain(|n| !r.recorded.iter().any(|x| &x.api_name == n));
-                    self.save_totals(&api, &r.totals);
+                    self.save_recorded(&api, &r.totals, done.len(), hides).await;
                     self.data_changed();
                     if r.became_platinum && celebrate {
                         self.platinum_toast(&api, app_id, r.platinum_points).await;

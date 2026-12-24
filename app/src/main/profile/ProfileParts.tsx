@@ -44,7 +44,7 @@ export function PlayedGames({ nav }: { nav: Nav }) {
       <div className="hd"><h3>Oyunların</h3><button className="link" aria-label="Oyunların tümü" onClick={() => nav.go({ name: "games" })}>Tümü</button></div>
       <Part l={games}>
         {(all) => {
-          const list = sortGames(all.filter((g) => g.unlocked > 0 && g.total > 0), "recent").slice(0, GAMES);
+          const list = sortGames(all.filter((g) => !g.hidden && g.unlocked > 0 && g.total > 0), "recent").slice(0, GAMES);
           return list.length === 0 ? <EmptyState>Başarım açtığın oyunlar burada görünür.</EmptyState> : (
             <div className="pgames">{list.map((g) => <PlayedGame key={g.gameId} g={g} onOpen={() => nav.go({ name: "game", gameId: g.gameId })} />)}</div>
           );

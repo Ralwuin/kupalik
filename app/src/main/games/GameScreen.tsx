@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, type AchRow } from "../api";
+import { useEffect, useState } from "react";
+import { api, errorText, type AchRow } from "../api";
 import type { Nav } from "../nav";
 import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
@@ -22,10 +22,28 @@ const FILTERS: { key: AchFilter; label: string }[] = [
 export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
   const { data, error, stale, reload } = useLoad(() => api.game(gameId ?? ""), [gameId, useRev()]);
   const [filter, setFilter] = useState<AchFilter>("all");
+  // Gizleme düğmesine basılınca sunucunun yanıtı; liste yeniden gelene kadar bunun dediği geçerli.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => setChosen(null), [data]);
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!data) return <Loading />;
   const g = data.game;
+  const hidden = chosen ?? !!g.hidden;
+  const toggleHidden = async () => {
+    setSaving(true);
+    setErr(null);
+    try {
+      await api.setGameHidden(g.gameId, !hidden);
+      setChosen(!hidden);
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   const list = filterAchievements(data.achievements, filter);
   const opened = data.achievements.filter((a) => a.unlockedAt).length;
   const count = (f: AchFilter) => (f === "unlocked" ? opened : f === "locked" ? data.achievements.length - opened : f === "all" ? data.achievements.length : null);
@@ -60,8 +78,11 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
           </p>
         )}
         {data.achievements.length > 0 && <Counts done={tiers(data.achievements.filter((a) => a.unlockedAt), g.isPlatinum ? 1 : 0)} total={tiers(data.achievements, 1)} />}
+        <div className="corner"><button disabled={saving} onClick={toggleHidden}>{hidden ? "Profilde göster" : "Profilden gizle"}</button></div>
       </header>
       <div className="under">
+        {err && <p className="err" role="alert">{err}</p>}
+        {hidden && <p className="ghidden">Bu oyun profilinde gizli. Başarımları ve yüzdesi sayılarına katılmıyor.</p>}
         <StaleNote show={stale} onRetry={reload} />
         {data.achievements.length === 0 ? (
           <EmptyState>Bu oyunun Steam başarımı yok.</EmptyState>

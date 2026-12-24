@@ -10,7 +10,8 @@ const detail: GameDetail = {
     { apiName: "H", name: "Sır", description: "Kötü adam aslında kardeşin.", hidden: true, iconUrl: null, iconGrayUrl: null, percent: 2, tier: "gold", points: 106, unlockedAt: null },
   ],
 };
-vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail) } }));
+const setGameHidden = vi.fn();
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail), setGameHidden: (...a: unknown[]) => setGameHidden(...a) } }));
 
 import { GameScreen } from "./GameScreen";
 
@@ -102,5 +103,25 @@ describe("GameScreen", () => {
     await screen.findByText("Tarihi bilinmiyor");
     expect(document.body.textContent).not.toMatch(/1970/);
     detail.achievements = saved;
+  });
+
+  test("the game can be hidden from the profile and shown again, and says that it is hidden", async () => {
+    setGameHidden.mockResolvedValue(undefined);
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Profilden gizle" }));
+    expect(setGameHidden).toHaveBeenLastCalledWith("steam:5", true);
+    await screen.findByText(/Bu oyun profilinde gizli/);
+    fireEvent.click(screen.getByRole("button", { name: "Profilde göster" }));
+    expect(setGameHidden).toHaveBeenLastCalledWith("steam:5", false);
+    await screen.findByRole("button", { name: "Profilden gizle" });
+    expect(screen.queryByText(/Bu oyun profilinde gizli/)).toBeNull();
+  });
+
+  test("when hiding fails the game stays as it was and the reason is shown", async () => {
+    setGameHidden.mockRejectedValue("İnternet bağlantısı yok.");
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Profilden gizle" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("İnternet bağlantısı yok.");
+    expect(screen.queryByText(/Bu oyun profilinde gizli/)).toBeNull();
   });
 });

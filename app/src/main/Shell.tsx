@@ -53,7 +53,7 @@ export function Shell(props: { status: Status }) {
   useEffect(() => {
     let live = true;
     Promise.all([loadProfile(), loadGames()])
-      .then(([p, g]) => live && setCounts({ achievements: p.achievementCount, games: g.length }))
+      .then(([p, g]) => live && setCounts({ achievements: p.achievementCount, games: g.filter((x) => !x.hidden).length }))
       .catch(() => {});
     return () => {
       live = false;

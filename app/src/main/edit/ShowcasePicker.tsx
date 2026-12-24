@@ -28,7 +28,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
   const chosen = new Set(props.selected.map(cardKey));
 
   useEffect(() => {
-    loadGames().then((g) => setGames(sortGames(g.filter((x) => x.unlocked > 0), "recent"))).catch((e) => setGamesErr(errorText(e)));
+    loadGames().then((g) => setGames(sortGames(g.filter((x) => x.unlocked > 0 && !x.hidden), "recent"))).catch((e) => setGamesErr(errorText(e)));
   }, []);
 
   // Oyun seçiliyken: o oyunun açılmış başarımları, en nadirden yaygına.
