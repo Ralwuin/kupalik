@@ -15,6 +15,16 @@ pub fn fix_icon_url(url: &str) -> String {
     }
 }
 
+/// Dosyayı önce geçici adla yazıp sonra yerine koyar: yarıda kesilirse eski içerik bozulmaz.
+pub fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, contents)?;
+    std::fs::rename(&tmp, path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -37,5 +47,15 @@ mod tests {
         let u = "https://shared.akamai.steamstatic.com/community_assets/images/apps/10/x.jpg";
         assert_eq!(fix_icon_url(u), u);
         assert_eq!(fix_icon_url(""), "");
+    }
+
+    #[test]
+    fn write_atomic_replaces_the_file_and_reports_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("sub").join("a.json");
+        write_atomic(&p, "1").unwrap();
+        write_atomic(&p, "2").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "2");
+        assert!(write_atomic(&p.join("altında"), "3").is_err(), "dosyanın altına dosya yazılamaz");
     }
 }

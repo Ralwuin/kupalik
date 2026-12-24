@@ -19,6 +19,12 @@ pub fn in_list(values: &[&str]) -> String {
     format!("in.({})", quoted.join(","))
 }
 
+/// Arama metnindeki joker karakterler düz karakter sayılır.
+pub fn like_literal(q: &str) -> String {
+    // PostgREST `*`'ı `%`'e çevirir ve kaçışı yoktur: tek karakter jokeriyle (`_`) karşılanır.
+    q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_").replace('*', "_")
+}
+
 impl Api {
     async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
         self.send(self.http.get(self.rest(path))).await?.json().await.map_err(|_| ApiError::Server(200))
@@ -175,9 +181,12 @@ impl Api {
         let uid = self.user_id().await;
         self.patch_profile(serde_json::json!({ kind.column(): null })).await?;
         let url = format!("{}/storage/v1/object/profile-media/{uid}/{}", self.base_url(), kind.file());
-        // Dosya zaten yoksa da sorun değil: profil artık onu göstermiyor.
-        let _ = self.send(self.http.delete(url)).await;
-        Ok(())
+        match self.send(self.http.delete(url)).await {
+            // Dosya zaten yoksa (404, eski sürümlerde 400) sorun değil. Başka bir hata gizlenmez: görsel, adresini
+            // bilenlere açık kalmasın diye kullanıcı yeniden deneyebilmeli.
+            Ok(_) | Err(ApiError::Server(404)) | Err(ApiError::Invalid(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     /// Tanıtım 160 karaktere, vitrin 4 öğeye kırpılır; boş tanıtım silinir.
@@ -214,7 +223,7 @@ impl Api {
             let select = UNLOCK_SELECT.replace("achievements(", "achievements!inner(");
             format!(
                 "user_achievements?user_id=eq.{u}&select={select}&achievements.name={}&order=unlocked_at.desc&limit={limit}",
-                Self::enc(&format!("ilike.*{q}*"))
+                Self::enc(&format!("ilike.*{}*", like_literal(q)))
             )
         };
         let rows: Vec<UnlockRowDb> = self.get_json(&path).await?;
@@ -356,7 +365,7 @@ mod tests {
         let m = srv
             .mock("GET", Matcher::Regex("^/rest/v1/user_achievements".into()))
             .match_query(Matcher::AllOf(vec![
-                Matcher::UrlEncoded("achievements.name".into(), "ilike.*şeker %*".into()),
+                Matcher::UrlEncoded("achievements.name".into(), "ilike.*şeker \\%*".into()),
                 Matcher::UrlEncoded("user_id".into(), "eq.u1".into()),
                 Matcher::UrlEncoded("limit".into(), "30".into()),
             ]))
@@ -396,5 +405,24 @@ mod tests {
         assert_eq!(v.bio.as_deref(), Some("b"));
         assert_eq!(v.sections, vec!["rarest".to_string(), "featured".to_string()]);
         assert_eq!(v.rarest.iter().map(|c| c.api_name.as_str()).collect::<Vec<_>>(), vec!["B", "A"]);
+    }
+
+    #[test]
+    fn search_text_is_matched_literally() {
+        assert_eq!(like_literal("100%"), "100\\%");
+        assert_eq!(like_literal("a_b"), "a\\_b");
+        assert_eq!(like_literal("c\\d"), "c\\\\d");
+        assert_eq!(like_literal("5*"), "5_");
+    }
+
+    #[tokio::test]
+    async fn a_photo_that_could_not_be_deleted_is_reported() {
+        for (status, ok) in [(200, true), (404, true), (400, true), (500, false)] {
+            let mut srv = mockito::Server::new_async().await;
+            srv.mock("PATCH", Matcher::Regex("^/rest/v1/profiles".into())).with_status(204).create_async().await;
+            srv.mock("DELETE", "/storage/v1/object/profile-media/u1/avatar.webp").with_status(status).with_body("{}").create_async().await;
+            let a = Api::new(&srv.url(), session());
+            assert_eq!(a.remove_media(MediaKind::Avatar).await.is_ok(), ok, "{status}");
+        }
     }
 }

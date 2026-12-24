@@ -25,14 +25,8 @@ impl Settings {
         std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Settings>(&t).ok()).unwrap_or_default().clamped()
     }
 
-    pub fn save(&self, path: &Path) {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        }
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        crate::util::write_atomic(path, &serde_json::to_string_pretty(self)?)
     }
 
     pub fn clamped(mut self) -> Settings {
@@ -75,11 +69,11 @@ impl SettingsStore {
         self.current.lock().expect("ayarlar").clone()
     }
 
-    pub fn set(&self, s: Settings) -> Settings {
+    pub fn set(&self, s: Settings) -> std::io::Result<Settings> {
         let s = s.clamped();
-        s.save(&self.path);
+        s.save(&self.path)?;
         *self.current.lock().expect("ayarlar") = s.clone();
-        s
+        Ok(s)
     }
 }
 
@@ -126,7 +120,17 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let p = tmp.path().join("sub").join("settings.json");
         let s = Settings { notifications: false, sound: true, volume: 0.25, autostart_initialized: true };
-        s.save(&p);
+        s.save(&p).unwrap();
         assert_eq!(Settings::load(&p), s);
+    }
+
+    #[test]
+    fn a_setting_that_could_not_be_saved_is_reported_and_not_applied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let blocker = tmp.path().join("dosya");
+        std::fs::write(&blocker, "x").unwrap();
+        let store = SettingsStore::open(blocker.join("settings.json"));
+        assert!(store.set(Settings { sound: false, ..Settings::default() }).is_err());
+        assert!(store.get().sound);
     }
 }

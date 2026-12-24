@@ -36,6 +36,9 @@ impl ToastController {
         *self.notifications_on.lock().expect("ayar") = s.notifications;
         *self.sound_on.lock().expect("ayar") = s.sound;
         *self.volume.lock().expect("ayar") = s.volume;
+        if !s.notifications {
+            self.queue.lock().expect("kuyruk").clear();
+        }
     }
 
     pub fn push(&self, p: ToastPayload) {
@@ -127,5 +130,14 @@ mod tests {
         ctl.push(unlock());
         ctl.attach_level_up(5);
         assert_eq!(ctl.queue_len(), 1);
+    }
+
+    #[test]
+    fn turning_notifications_off_drops_the_waiting_ones() {
+        let ctl = ToastController::new();
+        *ctl.sound_on.lock().unwrap() = false;
+        ctl.push(unlock());
+        ctl.apply(&crate::settings::Settings { notifications: false, ..Default::default() });
+        assert_eq!(ctl.queue_len(), 0);
     }
 }

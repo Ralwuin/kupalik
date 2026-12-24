@@ -113,7 +113,7 @@ pub fn run() {
                 match settings::autostart_action(cfg!(debug_assertions), store.get().autostart_initialized, enabled) {
                     settings::AutostartAction::EnableFirstTime => {
                         if al.enable().is_ok() {
-                            store.set(settings::Settings { autostart_initialized: true, ..store.get() });
+                            let _ = store.set(settings::Settings { autostart_initialized: true, ..store.get() });
                         }
                     }
                     settings::AutostartAction::Refresh => {

@@ -28,13 +28,7 @@ impl PendingStore {
     }
 
     fn save(&self) {
-        if let Some(dir) = self.path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = self.path.with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_string(&self.items).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(&tmp, &self.path);
-        }
+        let _ = crate::util::write_atomic(&self.path, &serde_json::to_string(&self.items).unwrap_or_default());
     }
 
     pub fn add(&mut self, app_id: u32, api_name: &str) {

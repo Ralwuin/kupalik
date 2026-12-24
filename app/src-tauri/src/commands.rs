@@ -127,7 +127,7 @@ pub async fn get_settings(app: AppHandle, engine: State<'_, Arc<Engine>>, store:
 /// Yerel ayarlar ve "Windows ile başlat". Sıralama görünürlüğü ayrı komutla (`set_leaderboard_visible`).
 #[tauri::command]
 pub fn set_settings(app: AppHandle, store: State<'_, Arc<SettingsStore>>, toasts: State<'_, Arc<ToastController>>, view: SettingsView) -> Res<()> {
-    let s = store.set(Settings { notifications: view.notifications, sound: view.sound, volume: view.volume, ..store.get() });
+    let s = store.set(Settings { notifications: view.notifications, sound: view.sound, volume: view.volume, ..store.get() }).map_err(|_| "Ayar kaydedilemedi.".to_string())?;
     toasts.apply(&s);
     let al = app.autolaunch();
     let now = al.is_enabled().unwrap_or(false);
