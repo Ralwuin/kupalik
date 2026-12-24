@@ -39,13 +39,22 @@ describe("ProfileScreen", () => {
     empty = saved;
   });
 
+  test("an old history chart says that it could not be refreshed", () => {
+    const retry = vi.fn();
+    render(<History rows={[]} error={null} stale total={5} onRetry={retry} />);
+    fireEvent.click(screen.getByRole("button", { name: /Başarım geçmişin/ }));
+    expect(screen.getByText(/Yenilenemedi/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
   test("history chart is hidden until Göster, then shows this year", async () => {
     render(<ProfileScreen nav={nav} />);
     await screen.findByText("Yeni Oyuncu");
     expect(document.querySelector(".chart")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Başarım geçmişin/ }));
     await waitFor(() => expect(document.querySelector(".chart")).not.toBeNull());
-    expect(screen.getByText("Gizle ▴")).toBeTruthy();
+    expect(screen.getByText("Gizle")).toBeTruthy();
     const picker = screen.getByRole("button", { name: /Yıl seç/ });
     expect(picker.textContent).toContain("2026");
     expect(screen.queryByRole("option", { name: /2007/ })).toBeNull();

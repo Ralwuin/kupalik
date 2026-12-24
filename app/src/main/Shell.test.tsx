@@ -41,6 +41,17 @@ describe("Shell", () => {
     expect(profile).toHaveBeenCalledTimes(1);
   });
 
+  test("pressing Oyunlar again starts the list afresh", async () => {
+    render(<Shell status={st({})} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Oyunlar" }));
+    await flush();
+    fireEvent.change(screen.getByLabelText("Oyun ara"), { target: { value: "yok" } });
+    fireEvent.click(screen.getByRole("button", { name: "Oyunlar" }));
+    await flush();
+    expect((screen.getByLabelText("Oyun ara") as HTMLInputElement).value).toBe("");
+  });
+
   test("the open screen refreshes after a sync", async () => {
     const { rerender } = render(<Shell status={st({})} />);
     await flush();

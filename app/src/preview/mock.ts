@@ -45,7 +45,7 @@ games.push({ gameId: "steam:2", appId: 2, name: "The Witcher 3", unlocked: 3, to
 
 function detail(gameId: string): GameDetail {
   const g = games.find((x) => x.gameId === gameId) ?? games[0];
-  const achs: AchRow[] = Array.from({ length: Math.min(g.total, 40) || 0 }, (_, i) => {
+  const achs: AchRow[] = Array.from({ length: g.total }, (_, i) => {
     const p = [62, 41, 18, 9.4, 3.2, 0.8][i % 6];
     const unlocked = i < g.unlocked;
     return { apiName: `A${i}`, name: i % 7 === 3 ? "Gizli başarım" : `Başarım ${i + 1}`, description: i % 7 === 3 ? "Hikâyede büyük bir sırrı ortaya çıkar." : "Bir görevi zorluk seviyesi en yüksekteyken tamamla.",
@@ -58,9 +58,16 @@ function detail(gameId: string): GameDetail {
 }
 
 let settings = { notifications: true, sound: true, volume: 0.7, autostart: true, showInLeaderboard: true as boolean | null };
-const status = { signedIn: true, steamFound: true, privacyOk: true, importing: null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
+let status = { signedIn: true, steamFound: true, privacyOk: true, importing: null as number | null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
 
-export function installMock(empty: boolean) {
+const SETUP: Record<string, Partial<typeof status>> = {
+  giris: { signedIn: false },
+  gizli: { privacyOk: false },
+  aktarim: { importing: 128 },
+};
+
+export function installMock(empty: boolean, setup: string | null) {
+  status = { ...status, ...(setup ? SETUP[setup] : {}) };
   const delay = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), 250));
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
     get_status: () => status,
@@ -77,6 +84,7 @@ export function installMock(empty: boolean) {
     set_settings: (a) => { settings = a.view as typeof settings; return null; },
     get_app_info: () => ({ version: "0.2.0", update: "upToDate" }),
     sign_out: () => null,
+    unsent_count: () => 0,
     preview_sound: () => null,
   };
   (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: unknown }).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };

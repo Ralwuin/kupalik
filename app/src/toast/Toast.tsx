@@ -1,4 +1,3 @@
-import "@fontsource-variable/commissioner/full.css";
 import "./toast.css";
 import { fmtPercent } from "../main/format";
 import { Facets, Medal } from "../medal/Medal";

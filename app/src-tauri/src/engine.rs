@@ -858,6 +858,11 @@ impl Engine {
         }
     }
 
+    /// Sunucuya henüz gönderilemeyen açılış sayısı (çıkış uyarısı için).
+    pub async fn unsent_count(&self) -> usize {
+        self.pending.lock().await.all().len()
+    }
+
     /// Ayarlardan "Çıkış yap": bekleyenleri bir kez göndermeyi dener, oyunda bilgisini temizler, oturumu ve
     /// bu hesaba ait yerel durumu siler (başka bir hesapla girişte karışmasın).
     pub async fn sign_out(&self) {

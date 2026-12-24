@@ -100,6 +100,7 @@ pub fn run() {
             commands::set_settings,
             commands::get_app_info,
             commands::sign_out,
+            commands::unsent_count,
             commands::preview_sound
         ])
         .setup(|app| {

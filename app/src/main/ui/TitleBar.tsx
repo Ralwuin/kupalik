@@ -1,6 +1,13 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Status } from "../Setup";
 
+/** Kupalık işareti: üst üste iki kare, platin yıldızının dış çizgisi. */
+export const Mark = () => (
+  <svg className="mark-star" viewBox="-60 -60 120 120" aria-hidden>
+    <path d="M52 0 0 52-52 0 0-52Z" /><path d="M36.8 36.8H-36.8V-36.8H36.8Z" />
+  </svg>
+);
+
 /** Çerçevesiz pencerenin üst şeridi: işaret, Steam durumu, küçült / büyüt / kapat. Boş alandan sürüklenir. */
 export function TitleBar(props: { status: Status | null; playing?: string | null }) {
   const st = props.status;
@@ -19,7 +26,7 @@ export function TitleBar(props: { status: Status | null; playing?: string | null
   const w = getCurrentWindow();
   return (
     <header className="tb" data-tauri-drag-region>
-      <div className="mk" data-tauri-drag-region><i />kupalık</div>
+      <div className="mk carved" data-tauri-drag-region><Mark />kupalık</div>
       <div className="st" data-tauri-drag-region><b className={dot} />{text}</div>
       <div className="wc">
         <button aria-label="Küçült" onClick={() => w.minimize()}>

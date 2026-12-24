@@ -37,7 +37,7 @@ export function Cropper(props: { kind: MediaKind; img: HTMLImageElement; src: st
 
   return (
     <Modal label={props.kind === "cover" ? "Kapak görselini kırp" : "Profil fotoğrafını kırp"} className="crop-sheet" onClose={props.onCancel}>
-        <h2 className="serif">{props.kind === "cover" ? "Kapak görselini ayarla" : "Profil fotoğrafını ayarla"}</h2>
+        <h2 className="carved">{props.kind === "cover" ? "Kapak görselini ayarla" : "Profil fotoğrafını ayarla"}</h2>
         <div className="crop-area">
           <EasyCrop
             image={props.src}

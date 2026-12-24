@@ -157,6 +157,11 @@ pub async fn sign_out(engine: State<'_, Arc<Engine>>) -> Res<()> {
 }
 
 #[tauri::command]
+pub async fn unsent_count(engine: State<'_, Arc<Engine>>) -> Res<usize> {
+    Ok(engine.unsent_count().await)
+}
+
+#[tauri::command]
 pub fn preview_sound(toasts: State<'_, Arc<ToastController>>, tier: ToastTier) {
     crate::sound::play(tier, *toasts.volume.lock().expect("ses"));
 }

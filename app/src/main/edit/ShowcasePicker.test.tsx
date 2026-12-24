@@ -77,6 +77,18 @@ describe("ShowcasePicker", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  test("does not claim there is no result before the search has answered", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<ShowcasePicker selected={[]} onToggle={() => {}} onClose={() => {}} />);
+    await screen.findByRole("button", { name: /Yeni Oyun/ });
+    fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "zzz" } });
+    expect(screen.getByText("Aranıyor…")).toBeTruthy();
+    expect(screen.queryByText(/Eşleşen oyun/)).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(400); });
+    expect(screen.getByText(/Eşleşen oyun/)).toBeTruthy();
+    vi.useRealTimers();
+  });
+
   test("an old search error disappears with the next search", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     searchImpl = () => Promise.reject("Arama olmadı.");

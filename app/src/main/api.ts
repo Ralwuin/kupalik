@@ -49,6 +49,7 @@ export const api = {
   setSettings: (view: SettingsView) => invoke<void>("set_settings", { view }),
   appInfo: () => invoke<AppInfo>("get_app_info"),
   signOut: () => invoke<void>("sign_out"),
+  unsentCount: () => invoke<number>("unsent_count"),
   previewSound: (tier: Tier) => invoke<void>("preview_sound", { tier }),
 };
 

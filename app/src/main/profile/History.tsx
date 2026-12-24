@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MedalIcon } from "../../medal/Medal";
 import type { MonthCount } from "../api";
 import { fmtInt, monthsTr } from "../format";
+import { StaleNote } from "../ui/States";
 import { buildYears, chartScale, sinceYear, firstYear } from "./timeline";
 
 /** "Başarım geçmişin": kapalı gelir; Göster ile yıl seçmeli aylık başarım sayısı grafiği açılır. */
-export function History(props: { rows: MonthCount[] | null; error: string | null; total: number; onRetry: () => void }) {
+export function History(props: { rows: MonthCount[] | null; error: string | null; stale?: boolean; total: number; onRetry: () => void }) {
   const [open, setOpen] = useState(false);
   const now = new Date();
   const years = useMemo(() => buildYears(props.rows ?? [], now), [props.rows, now.getFullYear()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -29,13 +31,13 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
   const isThisYear = year.year === now.getFullYear();
 
   return (
-    <div className="box hist">
+    <div className="hist">
       <button className="hb" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span>
-          <b>Başarım geçmişin</b>
-          <span className="t3"> · {first ? `${sinceYear(first)} beri ` : ""}{fmtInt(props.total)} başarım</span>
+          <b className="carved">Başarım geçmişin</b>
+          <span className="t3">{first ? `${sinceYear(first)} beri ` : ""}{fmtInt(props.total)} başarım</span>
         </span>
-        <span className="yb">{open ? "Gizle ▴" : "Göster ▾"}</span>
+        <span className="yb">{open ? "Gizle" : "Göster"}<Chevron up={open} /></span>
       </button>
       {open && (
         <div className="yp">
@@ -48,9 +50,10 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
             <div className="chart skel" />
           ) : (
             <>
+              <StaleNote show={!!props.stale} onRetry={props.onRetry} />
               <div className="ypick" ref={pickRef}>
                 <button className="ysel" aria-label={`Yıl seç: ${year.year}`} aria-haspopup="listbox" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
-                  <b>{year.year}</b><span>{fmtInt(year.total)} başarım</span><i>▾</i>
+                  <b>{year.year}</b><span>{fmtInt(year.total)} başarım</span><Chevron up={picking} />
                 </button>
                 {picking && (
                   <div className="ylist" role="listbox" aria-label="Yıllar">
@@ -70,8 +73,7 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
                   const cur = isThisYear && i === now.getMonth();
                   return (
                     <div key={i} className={`col ${big ? "big" : ""} ${cur ? "cur" : ""}`} title={`${monthsTr[i]} ${year.year}: ${fmtInt(n)} başarım${year.platinumMonths[i] ? " · platin" : ""}`}>
-                      <span className="top">{n ? `${big ? "↑ " : ""}${fmtInt(n)}` : ""}</span>
-                      {year.platinumMonths[i] && <span className="pm" aria-label="platin" />}
+                      <span className="top">{year.platinumMonths[i] && <MedalIcon kind="platinum" size={20} bare label="Platin" />}{n ? `${big ? "↑ " : ""}${fmtInt(n)}` : ""}</span>
                       <i style={{ height: `${h}%` }} />
                     </div>
                   );
@@ -85,3 +87,7 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
     </div>
   );
 }
+
+const Chevron = ({ up }: { up: boolean }) => (
+  <svg className={`chev ${up ? "up" : ""}`} viewBox="0 0 10 10" aria-hidden><path d="m1 3 4 4 4-4" /></svg>
+);

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type AchCard, type GameRow } from "../api";
+import { MedalIcon } from "../../medal/Medal";
 import { fmtInt, fmtPercent } from "../format";
 import { fold, sortGames } from "../games/games";
 import { loadGames } from "../store";
 import { GameCover } from "../ui/GameCover";
 import { Img } from "../ui/Img";
 import { Modal } from "../ui/Modal";
-import { TierDot } from "../ui/States";
+import { tierName } from "../ui/States";
 
 export const SHOWCASE_MAX = 4;
 export const cardKey = (a: { gameId: string; apiName: string }) => `${a.gameId}/${a.apiName}`;
@@ -93,7 +94,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
         <span className="pn">{a.name}</span>
         <span className="pg">{a.gameName}</span>
         <Img src={a.iconUrl} className="pic" />
-        <span className="pp mono"><TierDot tier={a.tier} />{fmtPercent(a.percent)}</span>
+        <span className="pp"><MedalIcon kind={a.tier} size={24} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
         <span className="pc">{on ? "Seçili" : ""}</span>
       </button>
     );
@@ -102,7 +103,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
   return (
     <Modal label="Vitrine başarım seç" className="pick-sheet" onClose={game ? backToGames : props.onClose}>
         <div className="pick-head">
-          <h2 className="serif">Vitrine başarım seç</h2>
+          <h2 className="carved">Vitrine başarım seç</h2>
           <span className="t3">{full ? `Vitrin dolu (${SHOWCASE_MAX}/${SHOWCASE_MAX})` : `${props.selected.length}/${SHOWCASE_MAX} seçili`}</span>
         </div>
         {game && (
@@ -127,7 +128,9 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
                 </>
               )}
               {games === null && !gamesErr && <p className="t3 pick-empty">Yükleniyor…</p>}
-              {games !== null && shownGames.length === 0 && !found?.length && <p className="t3 pick-empty">Eşleşen oyun ya da başarım yok.</p>}
+              {games !== null && shownGames.length === 0 && !found?.length && (
+                <p className="t3 pick-empty">{q.trim() && found === null && !err ? "Aranıyor…" : "Eşleşen oyun ya da başarım yok."}</p>
+              )}
               {shownGames.map((g) => (
                 <button key={g.gameId} className="pick game" onClick={() => { setGame(g); setQ(""); }}>
                   <span className="pn">{g.name}</span>

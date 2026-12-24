@@ -16,8 +16,11 @@ const UPDATE_TEXT: Record<UpdateState, string> = {
   disabled: "Geliştirici sürümü — güncelleme kapalı",
 };
 
+// Kayıtlar sırayla gider. Sıra ekranlar arasında ortaktır: ekran yeniden açılınca ayarlar önceki kayıt bitmeden okunmaz.
+let queue: Promise<unknown> = Promise.resolve();
+
 export function SettingsScreen(_props: { nav: Nav }) {
-  const { data, error, reload, setData } = useLoad(() => Promise.all([api.settings(), api.appInfo()]));
+  const { data, error, reload, setData } = useLoad(() => queue.then(() => Promise.all([api.settings(), api.appInfo()])));
   const [name, setName] = useState<string | null>(null);
   useEffect(() => {
     loadProfile().then((p) => setName(p.personaName)).catch(() => {});
@@ -31,13 +34,24 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [unsent, setUnsent] = useState<number | null>(null); // null: sayı henüz gelmedi
+  const asked = useRef(0);
   const [volume, setVolume] = useState(Math.round(s.volume * 100));
   const volTimer = useRef<number | undefined>(undefined);
+  const wanted = useRef({ volume: s.volume });
+
+  const alive = useRef(true); // ekrandan çıkıldıysa örnek ses çalmaz
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (volTimer.current !== undefined) saveVolume(); // sürgü bırakılır bırakılmaz çıkıldı
+    };
+  }, []);
 
   // Değişiklik ekranda anında görünür ve sırayla kaydedilir. Başarısız kayıt yalnızca kendi alanını geri alır.
   const shown = useRef(s);
   const saved = useRef(s);
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const show = (patch: Partial<SettingsView>) => {
     shown.current = { ...shown.current, ...patch };
     onChange(shown.current);
@@ -59,27 +73,40 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
   const save = (patch: Partial<SettingsView>) => {
     show(patch);
     setErr(null);
-    const done = queue.current.then(() => commit(patch, api.setSettings));
-    queue.current = done;
+    const done = queue.then(() => commit(patch, api.setSettings));
+    queue = done;
     return done;
   };
 
-  const setHidden = (hidden: boolean) => {
-    const patch = { showInLeaderboard: !hidden };
+  const setVisible = (visible: boolean) => {
+    const patch = { showInLeaderboard: visible };
     show(patch);
     setErr(null);
-    queue.current = queue.current.then(() => commit(patch, () => api.setLeaderboardVisible(!hidden)));
+    queue = queue.then(() => commit(patch, () => api.setLeaderboardVisible(visible)));
   };
 
   const onVolume = (v: number) => {
     setVolume(v);
+    wanted.current = { volume: v / 100 };
     window.clearTimeout(volTimer.current);
-    volTimer.current = window.setTimeout(() => {
-      volTimer.current = undefined;
-      save({ volume: v / 100 }).then((ok) => {
-        if (ok) api.previewSound("gold").catch(() => {});
-      });
-    }, 300);
+    volTimer.current = window.setTimeout(saveVolume, 300);
+  };
+  const saveVolume = () => {
+    window.clearTimeout(volTimer.current);
+    volTimer.current = undefined;
+    const mine = wanted.current;
+    save(mine).then((ok) => {
+      // Örnek ses yalnızca sürgünün son yeri için çalar.
+      if (ok && mine === wanted.current && shown.current.sound && shown.current.notifications && alive.current) api.previewSound("gold").catch(() => {});
+    });
+  };
+
+  const askSignOut = () => {
+    const mine = ++asked.current;
+    const answer = (n: number) => mine === asked.current && setUnsent(n);
+    setUnsent(null);
+    setConfirm(true);
+    api.unsentCount().then(answer, () => answer(0));
   };
 
   const signOut = async () => {
@@ -94,60 +121,74 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
 
   return (
     <div className="settings pad">
-      <h1 className="serif">Ayarlar</h1>
+      <h1 className="carved">Ayarlar</h1>
       {err && <p className="err" role="alert">{err}</p>}
 
       <section className="group">
-        <h2>Genel</h2>
-        <Row title="Windows ile başlat" hint="Bilgisayar açılınca Kupalık tepside sessizce başlar; başarımları kaçırmazsın.">
-          <Switch label="Windows ile başlat" on={s.autostart} onToggle={() => save({ autostart: !s.autostart })} />
-        </Row>
+        <h2 className="carved">Genel</h2>
+        <div className="tray">
+          <Row title="Windows ile başlat" hint="Bilgisayar açılınca Kupalık tepside sessizce başlar; başarımları kaçırmazsın.">
+            <Switch label="Windows ile başlat" on={s.autostart} onToggle={() => save({ autostart: !s.autostart })} />
+          </Row>
+        </div>
       </section>
 
       <section className="group">
-        <h2>Bildirimler</h2>
-        <Row title="Başarım bildirimleri" hint="Başarım açtığın an ekranın altında küçük bir kutucuk.">
-          <Switch label="Başarım bildirimleri" on={s.notifications} onToggle={() => save({ notifications: !s.notifications })} />
-        </Row>
-        <Row title="Ses" hint="Kupa seviyesine göre kısa bir ses.">
-          <Switch label="Ses" on={s.sound} disabled={!s.notifications} onToggle={() => save({ sound: !s.sound })} />
-        </Row>
-        <Row title="Ses seviyesi">
-          <div className="vol">
-            <input type="range" min={0} max={100} step={1} value={volume} disabled={!s.notifications || !s.sound} aria-label="Ses seviyesi" onChange={(e) => onVolume(Number(e.target.value))} />
-            <span className="mono">%{volume}</span>
-          </div>
-        </Row>
+        <h2 className="carved">Bildirimler</h2>
+        <div className="tray">
+          <Row title="Başarım bildirimleri" hint="Başarım açtığın an ekranın altında küçük bir kutucuk.">
+            <Switch label="Başarım bildirimleri" on={s.notifications} onToggle={() => save({ notifications: !s.notifications })} />
+          </Row>
+          <Row title="Ses" hint="Kupa seviyesine göre kısa bir ses.">
+            <Switch label="Ses" on={s.sound} disabled={!s.notifications} onToggle={() => save({ sound: !s.sound })} />
+          </Row>
+          <Row title="Ses seviyesi">
+            <div className="vol">
+              <input type="range" min={0} max={100} step={1} value={volume} disabled={!s.notifications || !s.sound} aria-label="Ses seviyesi" onChange={(e) => onVolume(Number(e.target.value))} />
+              <span>%{volume}</span>
+            </div>
+          </Row>
+        </div>
       </section>
 
       <section className="group">
-        <h2>Gizlilik</h2>
-        <Row title="Sıralamada görünme" hint="Açıkken sitedeki genel sıralamada yer almazsın. Profilin yine herkese açık kalır.">
-          <Switch label="Sıralamada görünme" on={s.showInLeaderboard === false} disabled={s.showInLeaderboard == null} onToggle={() => setHidden(s.showInLeaderboard !== false)} />
-        </Row>
+        <h2 className="carved">Gizlilik</h2>
+        <div className="tray">
+          <Row
+            title="Sıralamada göster"
+            hint={s.showInLeaderboard == null ? "Bu ayar şu an okunamıyor. Bağlantın gelince ekranı yeniden aç." : "Kapatırsan sitedeki genel sıralamada yer almazsın. Profilin yine herkese açık kalır."}
+          >
+            {s.showInLeaderboard != null && <Switch label="Sıralamada göster" on={s.showInLeaderboard} onToggle={() => setVisible(!s.showInLeaderboard)} />}
+          </Row>
+        </div>
       </section>
 
       <section className="group">
-        <h2>Hesap</h2>
-        <Row title={name ? `Steam: ${name}` : "Steam hesabı"} hint="Bu bilgisayarda bağlı Steam hesabın.">
-          <button className="btn" onClick={() => setConfirm(true)}>Çıkış yap</button>
-        </Row>
+        <h2 className="carved">Hesap</h2>
+        <div className="tray">
+          <Row title={name ? `Steam: ${name}` : "Steam hesabı"} hint="Bu bilgisayarda bağlı Steam hesabın.">
+            <button className="btn" onClick={askSignOut}>Çıkış yap</button>
+          </Row>
+        </div>
       </section>
 
       <section className="group">
-        <h2>Hakkında</h2>
-        <Row title={`Kupalık ${info.version}`} hint={UPDATE_TEXT[info.update]}>
-          <span />
-        </Row>
+        <h2 className="carved">Hakkında</h2>
+        <div className="tray">
+          <Row title={`Kupalık ${info.version}`} hint={UPDATE_TEXT[info.update]}>
+            <span />
+          </Row>
+        </div>
       </section>
 
       {confirm && (
         <Modal label="Çıkış yap" className="confirm" onClose={() => !leaving && setConfirm(false)}>
-            <h2 className="serif">Çıkış yap</h2>
+            <h2 className="carved">Çıkış yap</h2>
             <p className="t2">Çıkış yaparsan bu bilgisayarda başarımların yakalanmaz. Emin misin?</p>
+            {!!unsent && <p className="warn" role="status">{unsent} başarım henüz gönderilmedi. Çıkarken bir kez daha denenir; olmazsa yeniden giriş yaptığında Steam’den alınır.</p>}
             <div className="actions">
-              <button className="btn" onClick={() => setConfirm(false)} disabled={leaving}>Vazgeç</button>
-              <button className="btn accent" onClick={signOut} disabled={leaving} autoFocus>{leaving ? "Çıkış yapılıyor…" : "Evet, çıkış yap"}</button>
+              <button className="btn" onClick={() => setConfirm(false)} disabled={leaving} autoFocus>Vazgeç</button>
+              <button className="btn accent" onClick={signOut} disabled={leaving || unsent == null}>{leaving ? "Çıkış yapılıyor…" : "Evet, çıkış yap"}</button>
             </div>
         </Modal>
       )}

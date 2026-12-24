@@ -4,9 +4,10 @@ import { SECTION_INFO, SECTION_TYPES } from "../sections";
 import type { Nav } from "../nav";
 import { invalidate, loadProfile } from "../store";
 import { useLoad } from "../useLoad";
+import { FramedMedal } from "../../medal/Medal";
 import { fmtPercent } from "../format";
 import { Img } from "../ui/Img";
-import { ErrorState, Loading, tierColor } from "../ui/States";
+import { ErrorState, Loading, tierName } from "../ui/States";
 import { Cropper } from "./Cropper";
 import { openImage } from "./image";
 import { cardKey, SHOWCASE_MAX, ShowcasePicker } from "./ShowcasePicker";
@@ -136,9 +137,9 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
       </div>
       <div className="pad edit-body">
         <div className="av-row">
-          <Img className="av" src={avatar} fallback={p.personaName.slice(0, 1).toLocaleUpperCase("tr")} />
+          <span className="av-ring plain"><Img className="av" src={avatar} fallback={p.personaName.slice(0, 1).toLocaleUpperCase("tr")} /></span>
           <div className="av-tools">
-            <h1 className="serif">{p.personaName}</h1>
+            <h1 className="carved">{p.personaName}</h1>
             <div className="row-btns">
               <button className="btn" onClick={() => files.avatar.current?.click()}>{avatar ? "Fotoğrafı değiştir" : "Fotoğraf yükle"}</button>
               {media.avatar.kind !== "remove" && (isOwnMedia(p.avatarUrl) || media.avatar.kind === "set") && (
@@ -152,7 +153,7 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
         <label className="field">
           <span className="lbl">Tanıtım</span>
           <textarea aria-label="Tanıtım" rows={3} value={bio} placeholder="Kendinden kısaca bahset" onChange={(e) => setBio([...e.target.value].slice(0, BIO_MAX).join(""))} />
-          <span className={`count mono ${bioLen >= BIO_MAX ? "max" : ""}`}>{bioLen} / {BIO_MAX}</span>
+          <span className={`count ${bioLen >= BIO_MAX ? "max" : ""}`}>{bioLen} / {BIO_MAX}</span>
         </label>
 
         <div className="field">
@@ -179,9 +180,9 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
                     if (a) {
                       return (
                         <div className="slot" key={cardKey(a)}>
-                          <Img src={a.iconUrl} className="sic" style={{ boxShadow: `0 0 0 1.5px ${tierColor[a.tier]}` }} />
+                          <FramedMedal kind={a.tier} label={tierName[a.tier]}><Img src={a.iconUrl} /></FramedMedal>
                           <b>{a.name}</b>
-                          <span style={{ color: tierColor[a.tier] }}>{fmtPercent(a.percent)}</span>
+                          <span>{fmtPercent(a.percent)}</span>
                           <button className="x" aria-label={`${a.name} vitrinden çıkar`} onClick={() => toggle(a)}>×</button>
                         </div>
                       );

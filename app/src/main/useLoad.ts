@@ -9,6 +9,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [stale, setStale] = useState(false); // ekrandaki veri eski: son yenileme başarısız oldu
   const seq = useRef(0);
   const has = useRef(false);
   const run = useCallback(() => {
@@ -21,9 +22,12 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
         if (!live()) return;
         has.current = true;
         setData(d);
+        setStale(false);
       })
       .catch((e) => {
-        if (live() && !has.current) setError(errorText(e));
+        if (!live()) return;
+        if (has.current) setStale(true);
+        else setError(errorText(e));
       })
       .finally(() => {
         if (live()) setLoading(false);
@@ -36,5 +40,5 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
       seq.current++;
     };
   }, [run]);
-  return { data, error, loading, reload: run, setData };
+  return { data, error, stale, loading, reload: run, setData };
 }

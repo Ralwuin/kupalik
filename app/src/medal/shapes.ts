@@ -88,6 +88,23 @@ function build(kind: MedalKind, small: boolean): Facet[] {
   return out;
 }
 
+/** Vitrindeki madalya: oyunun kendi başarım simgesi iç kareye kesilmeden takılır. Değer, karenin yarı kenarı. */
+export const FRAME = { bronze: 24, silver: 29, gold: 20.6 } as const;
+export function framed(kind: keyof typeof FRAME): Facet[] {
+  const m = METAL[kind];
+  const { points: p, ap } = SHAPE[kind];
+  const e = (w: number) => 1 - w / ap;
+  const h = FRAME[kind];
+  const square = polygon(4, Math.SQRT2, 45);
+  return [
+    ...build(kind, false).slice(0, 2 + 2 * p.length + 1),
+    ...bevel(p, e(12.5), e(14), m, -1),
+    flat(scale(p, e(13.9)), mix(m.face, m.dark, 0.28)),
+    ...bevel(scale(square, h + 1.8), 1, h / (h + 1.8), m, -1),
+    flat(scale(square, h), "#0b110e"),
+  ];
+}
+
 const cache = new Map<string, Facet[]>();
 export function medal(kind: MedalKind, small = false): Facet[] {
   const key = `${kind}${small}`;

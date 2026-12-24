@@ -40,6 +40,14 @@ describe("GameScreen", () => {
     expect(document.body.textContent).not.toMatch(/puan/i);
   });
 
+  test("the tier is said in words, not only by shape and colour", async () => {
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    const row = (n: string) => screen.getByText(n).closest(".aline")!;
+    await screen.findByText("Sır");
+    expect(row("İlk Adım").querySelector('[aria-label="Bronz"]')).toBeTruthy();
+    expect(row("Sır").querySelector('[aria-label="Altın, açılmadı"]')).toBeTruthy();
+  });
+
   test("filters narrow the list", async () => {
     render(<GameScreen nav={nav} gameId="steam:5" />);
     await screen.findByText("Sır");

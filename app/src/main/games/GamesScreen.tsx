@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef } from "react";
+import { MedalIcon } from "../../medal/Medal";
 import type { GameRow } from "../api";
 import type { Nav } from "../nav";
 import { loadGames } from "../store";
@@ -6,7 +7,9 @@ import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
 import { fmtInt, timeAgoTr } from "../format";
 import { GameCover } from "../ui/GameCover";
-import { EmptyState, ErrorState, Loading } from "../ui/States";
+import { Notches } from "../ui/Notches";
+import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
+import { useKept, useKeptScroll } from "../ui/useKept";
 import { completionPct, searchGames, sortGames, type SortMode } from "./games";
 import "./games.css";
 
@@ -17,11 +20,13 @@ const SORTS: { key: SortMode; label: string }[] = [
 ];
 
 export function GamesScreen({ nav }: { nav: Nav }) {
-  const initialPlatinum = nav.screen.name === "games" && nav.screen.filter === "platinum";
-  const { data, error, reload } = useLoad(() => loadGames(), [useRev()]);
-  const [q, setQ] = useState("");
-  const [sort, setSort] = useState<SortMode>("recent");
-  const [onlyPlat, setOnlyPlat] = useState(initialPlatinum);
+  const here = nav.screen;
+  const { data, error, stale, reload } = useLoad(() => loadGames(), [useRev()]);
+  const [q, setQ] = useKept(here, "q", "");
+  const [sort, setSort] = useKept<SortMode>(here, "sort", "recent");
+  const [onlyPlat, setOnlyPlat] = useKept(here, "platinum", here.name === "games" && here.filter === "platinum");
+  const root = useRef<HTMLDivElement>(null);
+  useKeptScroll(here, root, !!data);
 
   const list = useMemo(() => {
     if (!data) return [];
@@ -34,24 +39,23 @@ export function GamesScreen({ nav }: { nav: Nav }) {
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!data) return <Loading />;
   return (
-    <div className="games pad">
+    <div className="games pad" ref={root}>
+      <StaleNote show={stale} onRetry={reload} />
       <div className="games-head">
-        <h1 className="serif">Oyunlar</h1>
+        <h1 className="carved">Oyunlar</h1>
         <span className="t3">{fmtInt(data.length)} oyun</span>
-      </div>
-      <div className="games-tools">
-        <input className="search" type="search" placeholder="Oyun ara" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Oyun ara" />
-        <div className="seg" role="group" aria-label="Sıralama">
-          {SORTS.map((s) => (
-            <button key={s.key} className={sort === s.key ? "on" : ""} aria-pressed={sort === s.key} onClick={() => setSort(s.key)}>{s.label}</button>
-          ))}
+        <div className="games-tools">
+          <input className="search" type="search" placeholder="Oyun ara" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Oyun ara" />
+          <div className="seg" role="group" aria-label="Sıralama">
+            {SORTS.map((s) => (
+              <button key={s.key} aria-pressed={sort === s.key} onClick={() => setSort(s.key)}>{s.label}</button>
+            ))}
+          </div>
+          <button className="btn" aria-pressed={onlyPlat} onClick={() => setOnlyPlat((v) => !v)}>Platinler</button>
         </div>
-        <button className={`chip ${onlyPlat ? "on" : ""}`} aria-pressed={onlyPlat} onClick={() => setOnlyPlat((v) => !v)}>
-          <i className="d p" />Platinler
-        </button>
       </div>
       {list.length === 0 ? (
-        <EmptyState>{data.length === 0 ? "Kütüphanende henüz oyun yok." : "Aramana uyan oyun yok."}</EmptyState>
+        <EmptyState>{data.length === 0 ? "Kütüphanende henüz oyun yok." : "Bu adla oyun bulunamadı. Aramayı kısaltmayı dene."}</EmptyState>
       ) : (
         <div className="glist">
           {list.map((g) => <GameLine key={g.gameId} g={g} onOpen={() => nav.go({ name: "game", gameId: g.gameId })} />)}
@@ -62,22 +66,21 @@ export function GamesScreen({ nav }: { nav: Nav }) {
 }
 
 function GameLine({ g, onOpen }: { g: GameRow; onOpen: () => void }) {
-  const pct = completionPct(g.unlocked, g.total);
   return (
-    <button className={`gline ${g.total === 0 ? "dim" : ""}`} onClick={onOpen}>
+    <button className="gline" onClick={onOpen} title={g.name}>
       <GameCover appId={g.appId} name={g.name} kind="header" headerUrl={g.headerUrl} />
-      <div className="gmain">
-        <div className="gname">{g.name}{g.isPlatinum && <i className="d p" title="Platin" />}</div>
-        <div className="gsub">{g.lastPlayed ? `Son oynama ${timeAgoTr(g.lastPlayed)}` : "Oynanmadı"}</div>
-      </div>
+      <span className="gmain">
+        <strong>{g.name}</strong>
+        <span>{g.lastPlayed ? timeAgoTr(g.lastPlayed) : "Oynanmadı"}</span>
+      </span>
       {g.total > 0 ? (
-        <div className="gprog">
-          <div className="bar"><i style={{ width: `${pct}%`, background: g.isPlatinum ? "var(--pl)" : undefined }} /></div>
-          <span className="mono">{fmtInt(g.unlocked)} / {fmtInt(g.total)}</span>
-          <span className="mono pct">%{pct}</span>
-        </div>
+        <>
+          <span className="gbar" title={`%${completionPct(g.unlocked, g.total)}`}><Notches done={g.unlocked} total={g.total} /></span>
+          <span className="gcount carved">{fmtInt(g.unlocked)}<small>/{fmtInt(g.total)}</small></span>
+          <MedalIcon kind="platinum" size={42} empty={!g.isPlatinum} label={g.isPlatinum ? "Platin alındı" : undefined} />
+        </>
       ) : (
-        <span className="t3 none">Başarımı yok</span>
+        <span className="gnone">Başarımı yok</span>
       )}
     </button>
   );

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { useNav, type Screen } from "./nav";
+import { screenKey, useNav, type Screen } from "./nav";
 import type { Status } from "./Setup";
 import { loadGames, loadProfile, invalidate } from "./store";
 import { fmtInt, timeAgoTr } from "./format";
 import { RevContext } from "./rev";
+import { MedalDefs } from "../medal/Medal";
 import { Modal } from "./ui/Modal";
 import { TitleBar } from "./ui/TitleBar";
 import { ProfileScreen } from "./profile/ProfileScreen";
@@ -15,9 +16,9 @@ import { SettingsScreen } from "./settings/SettingsScreen";
 import "./shell.css";
 
 const ICONS = {
-  profile: <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6" /></svg>,
-  games: <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3" /><path d="M8 12h3M9.5 10.5v3M15 11h.01M17 13h.01" /></svg>,
-  settings: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" /></svg>,
+  profile: <svg viewBox="0 0 18 18"><circle cx="9" cy="6" r="3.2" /><path d="M2.8 15.5c.6-3.6 3-5 6.2-5s5.6 1.4 6.2 5" /></svg>,
+  games: <svg viewBox="0 0 18 18"><path d="M2 3h14v5H2zM2 10h14v5H2zM7.5 5.5h3M7.5 12.5h3" /></svg>,
+  settings: <svg viewBox="0 0 18 18"><path d="M2 5.5h7M13 5.5h3M2 12.5h3M9 12.5h7" /><circle cx="11" cy="5.5" r="2" /><circle cx="7" cy="12.5" r="2" /></svg>,
 };
 
 const MENU: { key: "profile" | "games" | "settings"; label: string }[] = [
@@ -91,11 +92,12 @@ export function Shell(props: { status: Status }) {
   const s = nav.screen;
   return (
     <div className="app">
+      <MedalDefs />
       <TitleBar status={st} playing={playing} />
       <div className="body">
         <nav className="side">
           {MENU.map((m) => (
-            <button key={m.key} className={`nv ${section(s) === m.key ? "on" : ""}`} disabled={edit === "saving"} onClick={() => leaveTo({ name: m.key })}>
+            <button key={m.key} className="nv" aria-current={section(s) === m.key ? "page" : undefined} disabled={edit === "saving"} onClick={() => leaveTo({ name: m.key })}>
               {ICONS[m.key]}
               {m.label}
             </button>
@@ -110,7 +112,7 @@ export function Shell(props: { status: Status }) {
             )}
           </div>
         </nav>
-        <main className="main" key={JSON.stringify(s)}>
+        <main className="main" key={screenKey(s)}>
           <RevContext.Provider value={rev}>
             {s.name === "profile" && <ProfileScreen nav={nav} />}
             {s.name === "games" && <GamesScreen nav={nav} />}
@@ -122,7 +124,7 @@ export function Shell(props: { status: Status }) {
       </div>
       {leaving && (
         <Modal label="Kaydedilmemiş değişiklikler" className="confirm" onClose={() => setLeaving(null)}>
-          <h2 className="serif">Değişikliklerin kaydedilmedi</h2>
+          <h2 className="carved">Değişikliklerin kaydedilmedi</h2>
           <p className="t2">Şimdi çıkarsan profilinde yaptığın değişiklikler kaybolur.</p>
           <div className="actions">
             <button className="btn" onClick={() => { setLeaving(null); nav.go(leaving); }}>Kaydetmeden çık</button>

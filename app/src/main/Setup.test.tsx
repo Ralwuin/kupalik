@@ -19,6 +19,13 @@ describe("Setup", () => {
     expect(screen.queryByText("Başarımların aktarılıyor")).toBeNull();
   });
 
+  test("no zero is shown while the library is still being read", async () => {
+    status = st({ importing: 0 });
+    render(<Setup />);
+    expect(await screen.findByText("Kütüphanen okunuyor…")).toBeTruthy();
+    expect(screen.queryByText(/Kalan oyun/)).toBeNull();
+  });
+
   test("the running screen has no leftover 'next version' note and reads correctly", async () => {
     status = st({});
     render(<Setup />);
