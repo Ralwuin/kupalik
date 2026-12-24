@@ -73,13 +73,6 @@ impl ToastController {
             sound::play(tier, *self.volume.lock().expect("ses"));
         }
     }
-
-    pub fn attach_level_up(&self, level: u32) {
-        if !*self.notifications_on.lock().expect("ayar") {
-            return;
-        }
-        self.queue.lock().expect("kuyruk").attach_level_up(level);
-    }
 }
 
 fn place_bottom_center(app: &AppHandle) {
@@ -164,7 +157,6 @@ mod tests {
         assert_eq!(ctl.queue_len(), 1);
         *ctl.notifications_on.lock().unwrap() = false;
         ctl.push(unlock());
-        ctl.attach_level_up(5);
         assert_eq!(ctl.queue_len(), 1);
     }
 

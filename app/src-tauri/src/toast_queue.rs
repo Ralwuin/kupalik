@@ -94,8 +94,6 @@ fn is_overflow(t: &ToastPayload) -> bool {
 #[derive(Default)]
 pub struct ToastQueue {
     q: VecDeque<ToastPayload>,
-    /// Son başarım kendi kutucuğunu alamayıp özete katıldı.
-    folded: bool,
     /// Özete katılanların tam ekranda henüz çalmamış sesi (birden çoksa en değerlisi).
     folded_sound: Option<ToastTier>,
 }
@@ -117,8 +115,7 @@ impl ToastQueue {
         match p.kind {
             ToastKind::Unlock => {
                 let visible = self.q.iter().filter(|t| t.kind == ToastKind::Unlock).count();
-                self.folded = visible >= MAX_VISIBLE_UNLOCKS;
-                if !self.folded {
+                if visible < MAX_VISIBLE_UNLOCKS {
                     // Özet kutucuğu varsa yeni başarım onun önüne değil, sona eklenir: sıra korunur.
                     self.q.push_back(p);
                     return;
@@ -131,7 +128,7 @@ impl ToastQueue {
                 };
                 tiers.extend(p.tier);
                 tiers.sort_by(|a, b| b.cmp(a));
-                let sum = ToastPayload { level_up, tiers, ..ToastPayload::summary(n) };
+                let sum = ToastPayload { level_up: p.level_up.or(level_up), tiers, ..ToastPayload::summary(n) };
                 match old {
                     Some(i) => self.q[i] = sum,
                     None => self.q.push_back(sum),
@@ -174,12 +171,6 @@ impl ToastQueue {
         self.folded_sound = None;
     }
 
-    pub fn attach_level_up(&mut self, level: u32) {
-        let folded = self.folded;
-        if let Some(t) = self.q.iter_mut().rev().find(|t| if folded { is_overflow(t) } else { t.kind == ToastKind::Unlock }) {
-            t.level_up = Some(level);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -264,18 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn level_up_attaches_to_last_unlock_without_new_toast() {
-        let mut q = ToastQueue::new();
-        q.push(unlock(1, "A"));
-        q.push(unlock(1, "B"));
-        q.attach_level_up(144);
-        assert_eq!(q.len(), 2);
-        let all: Vec<ToastPayload> = std::iter::from_fn(|| q.next(false)).collect();
-        assert_eq!(all[0].level_up, None);
-        assert_eq!(all[1].level_up, Some(144));
-    }
-
-    #[test]
     fn each_waiting_toast_sounds_once_in_fullscreen_and_stays_silent_when_shown() {
         let mut q = ToastQueue::new();
         q.push(unlock(1, "A"));
@@ -314,19 +293,11 @@ mod tests {
     }
 
     #[test]
-    fn level_up_with_empty_queue_adds_nothing() {
-        let mut q = ToastQueue::new();
-        q.attach_level_up(144);
-        assert!(q.is_empty());
-    }
-
-    #[test]
     fn level_up_goes_to_the_overflow_summary_when_the_unlock_was_folded() {
         let mut q = ToastQueue::new();
-        for i in 0..4 {
-            q.push(unlock(1, &format!("U{i}")));
+        for level_up in [None, None, None, Some(9), None] {
+            q.push(ToastPayload { level_up, ..unlock(1, "U") });
         }
-        q.attach_level_up(9);
         let all: Vec<ToastPayload> = std::iter::from_fn(|| q.next(false)).collect();
         assert_eq!(all[2].level_up, None);
         assert_eq!(all[3].level_up, Some(9));

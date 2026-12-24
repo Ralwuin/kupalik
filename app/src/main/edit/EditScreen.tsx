@@ -12,6 +12,7 @@ import { steamAlternates } from "../ui/steamImg";
 import { ErrorState, Loading, tierName } from "../ui/States";
 import { Cropper } from "./Cropper";
 import { openImage } from "./image";
+import { useBlobUrl } from "./useBlobUrl";
 import { cardKey, SHOWCASE_MAX, ShowcasePicker } from "./ShowcasePicker";
 import "../profile/profile.css";
 import "./edit.css";
@@ -68,6 +69,8 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
       return n;
     });
   const [media, setMedia] = useState<Record<MediaKind, Media>>({ cover: { kind: "keep" }, avatar: { kind: "keep" } });
+  useBlobUrl(media.cover.kind === "set" ? media.cover.url : null);
+  useBlobUrl(media.avatar.kind === "set" ? media.avatar.url : null);
   const [crop, setCrop] = useState<{ kind: MediaKind; img: HTMLImageElement; src: string } | null>(null);
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);

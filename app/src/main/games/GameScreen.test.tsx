@@ -34,10 +34,13 @@ describe("GameScreen", () => {
     expect(document.querySelector<HTMLElement>(".scene .lit")!.style.getPropertyValue("--p")).toBe("0.5");
   });
 
-  test("a hidden achievement Steam gives no description for says so instead of revealing nothing", async () => {
+  test("a hidden achievement without a description keeps its name covered too, and says so once shown", async () => {
     detail.achievements.push({ apiName: "E", name: "Boş Sır", description: "", hidden: true, iconUrl: null, iconGrayUrl: null, percent: 1, tier: "gold", points: 150, unlockedAt: null });
     render(<GameScreen nav={nav} gameId="steam:5" />);
-    await screen.findByText("Boş Sır");
+    await screen.findByText("İlk Adım");
+    expect(screen.queryByText("Boş Sır")).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: /Gizli başarım/ })[1]);
+    expect(screen.getByText("Boş Sır")).toBeTruthy();
     expect(screen.getByText("Steam bu gizli başarımın açıklamasını paylaşmıyor.")).toBeTruthy();
     detail.achievements.pop();
   });
@@ -59,7 +62,7 @@ describe("GameScreen", () => {
   test("filters narrow the list", async () => {
     render(<GameScreen nav={nav} gameId="steam:5" />);
     await screen.findByText("İlk Adım");
-    fireEvent.click(screen.getByRole("tab", { name: /Açtıklarım/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Açtıklarım/, pressed: false }));
     expect(screen.queryByText("Gizli başarım")).toBeNull();
     expect(screen.getByText("İlk Adım")).toBeTruthy();
   });

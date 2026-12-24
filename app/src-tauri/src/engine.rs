@@ -650,7 +650,7 @@ impl Engine {
             let ctl = self.toasts();
             for u in live {
                 let ach = info.as_ref().and_then(|g| g.achs.get(&u.api_name));
-                let toast = unlock_toast(app, &u.api_name, local_names.get(&u.api_name).map(String::as_str), ach, game_name);
+                let mut toast = unlock_toast(app, &u.api_name, local_names.get(&u.api_name).map(String::as_str), ach, game_name);
                 // Tahmini seviye atlama: aynı kutucuğa "Seviye N" satırı.
                 let predicted_points = ach.map(|a| points_for(a.global_percent) as u64).unwrap_or(0);
                 let (old_level, new_level) = {
@@ -659,10 +659,9 @@ impl Engine {
                     l.last_total_points += predicted_points;
                     (old, level_for(l.last_total_points).level)
                 };
+                // Kuyruğa girmeden yazılır: giren kutucuk hemen gösterilebilir.
+                toast.level_up = (new_level > old_level).then_some(new_level);
                 ctl.push(toast);
-                if new_level > old_level {
-                    ctl.attach_level_up(new_level);
-                }
             }
         }
         let Some(api) = api else { return };

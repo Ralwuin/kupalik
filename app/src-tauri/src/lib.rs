@@ -63,8 +63,9 @@ pub fn demo_toasts(app: &AppHandle) {
     };
     ctl.push(mk(Some(ToastTier::Bronze), "Deli Kurt", "1. Bölüm'ü tamamla.", "Path of Exile 2", Some(20.5), Some(33), icon(2694490, "f4869303d8dadc2425844b54ed9609da35df18cf")));
     ctl.push(mk(Some(ToastTier::Silver), "Hazine Avcısı", "50 nadir sandık aç.", "Path of Exile 2", Some(10.9), Some(45), icon(2694490, "3262dc7b924e408c631d5da2613cf0f1279902fd")));
-    ctl.push(mk(Some(ToastTier::Gold), "Saksı Değilim Ben", "Saksıyla bir rakibi alt et", "THE FINALS", Some(0.5), Some(212), icon(2073850, "2a061aee264f7e12833b27c47284ec8c5ec33c0b")));
-    ctl.attach_level_up(144);
+    let mut gold = mk(Some(ToastTier::Gold), "Saksı Değilim Ben", "Saksıyla bir rakibi alt et", "THE FINALS", Some(0.5), Some(212), icon(2073850, "2a061aee264f7e12833b27c47284ec8c5ec33c0b"));
+    gold.level_up = Some(144);
+    ctl.push(gold);
     let mut plat = mk(Some(ToastTier::Platinum), "ELDEN RING", "Platin · 42/42 başarım", "ELDEN RING", Some(4.1), Some(374), None);
     plat.kind = ToastKind::Platinum;
     plat.app_id = 1245620;

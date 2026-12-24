@@ -8,8 +8,8 @@
 .search::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); }
 .sorts { display: flex; gap: 22px; }
 .pickable { all: unset; position: relative; display: flex; align-items: center; gap: 8px; height: 40px; font-size: 15px; font-weight: 500; color: var(--t3); white-space: nowrap; cursor: pointer; }
-.pickable:hover, .pickable[aria-pressed="true"], .pickable[aria-selected="true"] { color: #fff; }
-.pickable[aria-pressed="true"]::after, .pickable[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 3px; height: 2px; background: var(--tx); }
+.pickable:hover, .pickable[aria-pressed="true"] { color: #fff; }
+.pickable[aria-pressed="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 3px; height: 2px; background: var(--tx); }
 .games-none { padding: 0 var(--side) 0 var(--x); }
 
 .wall { display: grid; gap: 3px; padding-bottom: 48px; }

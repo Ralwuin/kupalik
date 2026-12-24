@@ -60,9 +60,9 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
           <EmptyState>Bu oyunun Steam başarımı yok.</EmptyState>
         ) : (
           <>
-            <div className="tabs" role="tablist">
+            <div className="tabs" role="group" aria-label="Başarımları süz">
               {FILTERS.map((f) => (
-                <button key={f.key} className="pickable" role="tab" aria-selected={filter === f.key} onClick={() => setFilter(f.key)}>
+                <button key={f.key} className="pickable" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
                   {f.label}{count(f.key) != null && <small>{fmtInt(count(f.key)!)}</small>}
                 </button>
               ))}
@@ -83,7 +83,7 @@ function AchLine({ a }: { a: AchRow }) {
   const [reveal, setReveal] = useState(false);
   const locked = !a.unlockedAt;
   const noText = !a.description.trim();
-  const covered = a.hidden && locked && !noText;
+  const covered = a.hidden && locked;
   const secret = covered && !reveal;
   // Kilitliyken gri simge; açılmazsa renklisi (soluk görünür).
   const icons = (locked ? [a.iconGrayUrl, a.iconUrl] : [a.iconUrl]).flatMap((u) => (u ? steamAlternates(u) : []));

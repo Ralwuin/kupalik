@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { screenKey, useNav, type Screen } from "./nav";
 import type { Status } from "./Setup";
 import { loadGames, loadProfile, invalidate } from "./store";
@@ -27,7 +28,7 @@ export function Shell(props: { status: Status }) {
   const st = props.status;
   const [counts, setCounts] = useState<{ achievements: number; games: number } | null>(null);
   const [named, setNamed] = useState<{ appId: number; name: string } | null>(null);
-  const [leaving, setLeaving] = useState<Screen | null>(null);
+  const [leaving, setLeaving] = useState<Screen | "close" | null>(null);
   const [rev, setRev] = useState(0);
   const [edit, setEdit] = useState<EditState>("clean");
 
@@ -90,7 +91,7 @@ export function Shell(props: { status: Status }) {
 
   return (
     <div className={`app ${scrolled ? "scrolled" : ""}`}>
-      <TitleBar status={st} playing={playing} />
+      <TitleBar status={st} playing={playing} onClose={edit === "clean" ? undefined : () => setLeaving("close")} />
       <nav className="side" aria-label="Menü">
         {MENU.map((m) => (
           <button key={m.key} className="nv" aria-current={section(s) === m.key ? "page" : undefined} disabled={edit === "saving"} onClick={() => leaveTo({ name: m.key })}>
@@ -121,7 +122,7 @@ export function Shell(props: { status: Status }) {
           <h2 className="wide">Değişikliklerin kaydedilmedi</h2>
           <p className="t2">Şimdi çıkarsan profilinde yaptığın değişiklikler kaybolur.</p>
           <div className="actions">
-            <button className="btn" onClick={() => { setLeaving(null); nav.go(leaving); }}>Kaydetmeden çık</button>
+            <button className="btn" onClick={() => { setLeaving(null); if (leaving === "close") getCurrentWindow().close(); else nav.go(leaving); }}>Kaydetmeden çık</button>
             <button className="btn accent" autoFocus onClick={() => setLeaving(null)}>Düzenlemeye dön</button>
           </div>
         </Modal>
