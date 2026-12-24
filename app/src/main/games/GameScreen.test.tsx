@@ -94,4 +94,13 @@ describe("GameScreen", () => {
     await screen.findByText(/İlk başarımdan platine 3 gün 5 saat/);
     Object.assign(detail, saved);
   });
+
+  test("an unlock without a real date does not claim 1970", async () => {
+    const saved = detail.achievements;
+    detail.achievements = [{ ...saved[0], unlockedAt: "1970-01-01T00:00:00Z" }];
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Tarihi bilinmiyor");
+    expect(document.body.textContent).not.toMatch(/1970/);
+    detail.achievements = saved;
+  });
 });

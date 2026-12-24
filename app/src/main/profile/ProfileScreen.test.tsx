@@ -9,21 +9,16 @@ let empty: ProfileView = {
 };
 const timeline = vi.fn().mockResolvedValue([]);
 const full: Extras = {
-  milestones: [
-    { kind: "fastest_platinum", n: null, gameId: "steam:7", gameName: "Hızlı Oyun", name: null, iconUrl: null, at: "2026-03-01T00:00:00Z", minutes: 194 },
-    { kind: "nth", n: 1000, gameId: "steam:8", gameName: "Bininci Oyun", name: "Bininci Ad", iconUrl: null, at: "2025-03-12T10:00:00Z", minutes: null },
-    { kind: "first", n: null, gameId: "steam:9", gameName: "İlk Oyun", name: "İlk Ad", iconUrl: null, at: "2015-03-02T10:00:00Z", minutes: null },
-  ],
   stats: { games: 312, completion: 41.2, remaining: 9874, perDay: 1.46 },
   hours: Array.from({ length: 24 }, (_, i) => (i === 21 ? 9 : 1)), weekdays: [1, 1, 1, 1, 1, 8, 2],
 };
 const extras = vi.fn().mockResolvedValue(full);
-const locked = vi.fn().mockResolvedValue([]);
+const next = vi.fn().mockResolvedValue([]);
 const gameRow = (n: number, p: Partial<GameRow>): GameRow => ({ gameId: `steam:${n}`, appId: n, name: `Oyun ${n}`, unlocked: 5, total: 10, isPlatinum: false, lastPlayed: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`, playtimeMinutes: 1, adult: false, headerUrl: null, ...p });
 const games = [...Array.from({ length: 12 }, (_, i) => gameRow(i + 10, {})), gameRow(30, { name: "Başlanmamış", unlocked: 0 })];
 vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(empty), loadGames: () => Promise.resolve(games) }));
 const card = (n: string) => ({ gameId: "steam:1", appId: 1, gameName: "Oyun", apiName: n, name: n, iconUrl: null, percent: 1, tier: "gold" as const, points: 0, unlockedAt: "2026-01-01T00:00:00Z" });
-vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { timeline: () => timeline(), extras: () => extras(), locked: (...a: unknown[]) => locked(...a) } }));
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { timeline: () => timeline(), extras: () => extras(), next: () => next() } }));
 
 import { History } from "./History";
 import { ProfileScreen } from "./ProfileScreen";
@@ -135,12 +130,12 @@ describe("ProfileScreen", () => {
     }
   };
 
-  test("numbers, games, what is next, milestones and rarest are on every profile, nothing to add", () => played({ rarest: [card("Çok Nadir")] }, async () => {
+  test("numbers, games, what is next and rarest are on every profile, nothing to add", () => played({ rarest: [card("Çok Nadir")] }, async () => {
     await screen.findByText("312");
     expect(screen.getByText("%41,2")).toBeTruthy();
     expect(screen.getByText("9.874")).toBeTruthy();
     expect(screen.getByText("1,5")).toBeTruthy();
-    expect([...document.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Oyunların", "Sırada ne var", "Kilometre taşların", "En nadirlerin"]);
+    expect([...document.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Oyunların", "Sırada ne var", "En nadirlerin"]);
     expect(document.body.textContent).not.toMatch(/puan/i);
     expect(screen.queryByText(/Profilin henüz boş/)).toBeNull();
   }));
@@ -156,21 +151,16 @@ describe("ProfileScreen", () => {
     expect(nav.go).toHaveBeenCalledWith({ name: "game", gameId: "steam:21" });
   }));
 
-  test("milestones say which achievement it was and open its game", () => played({}, async () => {
-    await screen.findByText("1.000. başarımın");
-    expect(screen.getByText("İlk başarımın")).toBeTruthy();
-    expect(screen.getByText("En hızlı platinin")).toBeTruthy();
-    expect(screen.getByText(/3 saat 14 dk/)).toBeTruthy();
-    expect(screen.getByText(/12 Mart 2025/)).toBeTruthy();
-    fireEvent.click(screen.getByText("Bininci Ad"));
-    expect(nav.go).toHaveBeenCalledWith({ name: "game", gameId: "steam:8" });
-  }));
+  test("what is next opens the game it belongs to", () => {
+    next.mockResolvedValueOnce([{ ...card("Kolay Olan"), gameId: "steam:8", unlockedAt: null }]);
+    return played({}, async () => {
+      fireEvent.click(await screen.findByText("Kolay Olan"));
+      expect(nav.go).toHaveBeenCalledWith({ name: "game", gameId: "steam:8" });
+    });
+  });
 
-  test("what is next leads to the whole list", () => played({}, async () => {
-    expect(locked).toHaveBeenCalledWith(true, 0);
+  test("nothing left to suggest says so", () => played({}, async () => {
     await screen.findByText(/Şu an önerecek başarım yok/);
-    fireEvent.click(screen.getByRole("button", { name: "Kalan başarımların tümü" }));
-    expect(nav.go).toHaveBeenCalledWith({ name: "log", tab: "locked" });
   }));
 
   test("the rarest are not listed twice when they are also a showcase", () => played({ sections: ["rarest"], rarest: [card("Çok Nadir")] }, async () => {
@@ -185,7 +175,6 @@ describe("ProfileScreen", () => {
       expect(screen.getByText("Oyunların")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
       await screen.findByText("312");
-      expect(screen.getByText("Kilometre taşların")).toBeTruthy();
     });
   });
 

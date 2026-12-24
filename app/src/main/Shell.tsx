@@ -10,16 +10,14 @@ import { Modal } from "./ui/Modal";
 import { TitleBar } from "./ui/TitleBar";
 import { ProfileScreen } from "./profile/ProfileScreen";
 import { GamesScreen } from "./games/GamesScreen";
-import { LogScreen } from "./log/LogScreen";
 import { GameScreen } from "./games/GameScreen";
 import { EditScreen, type EditState } from "./edit/EditScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import "./shell.css";
 
-const MENU: { key: "profile" | "games" | "log" | "settings"; label: string }[] = [
+const MENU: { key: "profile" | "games" | "settings"; label: string }[] = [
   { key: "profile", label: "Profilim" },
   { key: "games", label: "Oyunlar" },
-  { key: "log", label: "Başarımlar" },
   { key: "settings", label: "Ayarlar" },
 ];
 
@@ -114,7 +112,6 @@ export function Shell(props: { status: Status }) {
         <RevContext.Provider value={rev}>
           {s.name === "profile" && <ProfileScreen nav={nav} />}
           {s.name === "games" && <GamesScreen nav={nav} />}
-          {s.name === "log" && <LogScreen nav={nav} />}
           {s.name === "game" && <GameScreen nav={nav} gameId={s.gameId} />}
           {s.name === "edit" && <EditScreen nav={nav} onState={setEdit} />}
           {s.name === "settings" && <SettingsScreen nav={nav} />}

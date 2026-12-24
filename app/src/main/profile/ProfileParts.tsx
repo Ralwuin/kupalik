@@ -1,8 +1,8 @@
-// Her profilde duran bölümler: sayılar, oyunlar, sırada ne var, kilometre taşları, en nadirler.
+// Her profilde duran bölümler: sayılar, oyunlar, sırada ne var, en nadirler.
 import type { ReactNode } from "react";
 import { MedalIcon } from "../../medal/Medal";
-import { api, type AchCard, type Extras, type GameRow, type Milestone, type Tier } from "../api";
-import { fmtDate, fmtDecimal, fmtInt, fmtPercent, fmtSpan, timeAgoTr } from "../format";
+import { api, type AchCard, type Extras, type GameRow } from "../api";
+import { fmtDecimal, fmtInt, fmtPercent, timeAgoTr } from "../format";
 import { completionPct, sortGames } from "../games/games";
 import type { Nav } from "../nav";
 import { useRev } from "../rev";
@@ -69,65 +69,32 @@ function PlayedGame({ g, onOpen }: { g: GameRow; onOpen: () => void }) {
   );
 }
 
-const LABEL: Record<Milestone["kind"], (m: Milestone) => string> = {
-  first: () => "İlk başarımın",
-  nth: (m) => `${fmtInt(m.n ?? 0)}. başarımın`,
-  first_platinum: () => "İlk platinin",
-  latest_platinum: () => "Son platinin",
-  fastest_platinum: () => "En hızlı platinin",
-};
-
-/** Sağ sütunun satırı: simge ve üç kısa satır. */
-function SideRow({ icon, title, line, note, onOpen }: { icon: ReactNode; title: string; line: string; note: ReactNode; onOpen: () => void }) {
+/** Sağ sütunun başarım listesi; açılmamış başarımın kupası boş çizilir. */
+function SideList({ cards, nav }: { cards: AchCard[]; nav: Nav }) {
   return (
-    <button className="mile" onClick={onOpen}>
-      {icon}
-      <span className="m">
-        <strong>{title}</strong>
-        <span>{line}</span>
-        <span className="t3">{note}</span>
-      </span>
-    </button>
+    <div className="side-list">
+      {cards.map((a) => (
+        <button className="sline" key={`${a.gameId}/${a.apiName}`} onClick={() => nav.go({ name: "game", gameId: a.gameId })}>
+          <Img src={a.iconUrl} />
+          <span className="m">
+            <strong>{a.name}</strong>
+            <span>{a.gameName}</span>
+            <span className="t3 srare"><MedalIcon kind={a.tier} size={15} empty={!a.unlockedAt} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
-
-const Rarity = ({ tier, percent, locked }: { tier: Tier; percent: number | null; locked?: boolean }) => (
-  <span className="mrare"><MedalIcon kind={tier} size={15} empty={locked} label={tierName[tier]} />{fmtPercent(percent)}</span>
-);
 
 export function NextUp({ nav }: { nav: Nav }) {
-  const next = useLoad(() => api.locked(true, 0), [useRev()]);
+  const next = useLoad(() => api.next(), [useRev()]);
   return (
     <section className="sect">
-      <div className="hd"><h3>Sırada ne var</h3><button className="link" aria-label="Kalan başarımların tümü" onClick={() => nav.go({ name: "log", tab: "locked" })}>Tümü</button></div>
+      <div className="hd"><h3>Sırada ne var</h3></div>
       <Part l={next}>
-        {(rows) => rows.length === 0 ? <EmptyState>Şu an önerecek başarım yok. Yeni bir oyuna başlayınca burada görünür.</EmptyState> : (
-          <div className="miles">
-            {rows.map((a) => (
-              <SideRow key={`${a.gameId}/${a.apiName}`} icon={<Img src={a.iconUrl} />} title={a.name} line={a.gameName}
-                note={<Rarity tier={a.tier} percent={a.percent} locked />} onOpen={() => nav.go({ name: "game", gameId: a.gameId })} />
-            ))}
-          </div>
-        )}
+        {(cards) => cards.length === 0 ? <EmptyState>Şu an önerecek başarım yok. Yeni bir oyuna başlayınca burada görünür.</EmptyState> : <SideList cards={cards} nav={nav} />}
       </Part>
-    </section>
-  );
-}
-
-/** Verisi sayılarla birlikte gelir; gelmezse hatayı sayı şeridi gösterir. */
-export function Milestones({ extras, nav }: { extras: Extras | null; nav: Nav }) {
-  if (!extras || extras.milestones.length === 0) return null;
-  return (
-    <section className="sect">
-      <div className="hd"><h3>Kilometre taşların</h3></div>
-      <div className="miles">
-        {extras.milestones.map((m) => (
-          <SideRow key={`${m.kind}${m.n ?? ""}`} icon={m.name ? <Img src={m.iconUrl} /> : <span className="mcup"><MedalIcon kind="platinum" size={36} /></span>}
-            title={LABEL[m.kind](m)} line={m.name ?? m.gameName}
-            note={[m.name && m.gameName, fmtDate(m.at), m.minutes != null && `${fmtSpan(m.minutes)} sürdü`].filter(Boolean).join(", ")}
-            onOpen={() => nav.go({ name: "game", gameId: m.gameId })} />
-        ))}
-      </div>
     </section>
   );
 }
@@ -136,12 +103,7 @@ export function Rarest({ cards, nav }: { cards: AchCard[]; nav: Nav }) {
   return (
     <section className="sect">
       <div className="hd"><h3>En nadirlerin</h3></div>
-      <div className="miles">
-        {cards.map((a) => (
-          <SideRow key={`${a.gameId}/${a.apiName}`} icon={<Img src={a.iconUrl} />} title={a.name} line={a.gameName}
-            note={<Rarity tier={a.tier} percent={a.percent} />} onOpen={() => nav.go({ name: "game", gameId: a.gameId })} />
-        ))}
-      </div>
+      <SideList cards={cards} nav={nav} />
     </section>
   );
 }

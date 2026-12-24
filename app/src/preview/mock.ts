@@ -1,5 +1,5 @@
 // Tauri köprüsünün sahtesi: komutlara örnek veriyle yanıt verir.
-import type { AchCard, AchRow, Extras, GameDetail, GameRow, LogRow, MonthCount, ProfileView } from "../main/api";
+import type { AchCard, AchRow, Extras, GameDetail, GameRow, MonthCount, ProfileView } from "../main/api";
 
 const icon = (app: number, hash: string) => `https://shared.akamai.steamstatic.com/community_assets/images/apps/${app}/${hash}.jpg`;
 const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
@@ -58,26 +58,10 @@ function detail(gameId: string): GameDetail {
 }
 
 const extras: Extras = {
-  milestones: [
-    { kind: "latest_platinum", n: null, gameId: "steam:1245620", gameName: "ELDEN RING", name: null, iconUrl: null, at: "2026-10-04T19:12:00Z", minutes: null },
-    { kind: "nth", n: 2500, gameId: "steam:2694490", gameName: "Path of Exile 2", name: "Faridun Kralı", iconUrl: cards[0].iconUrl, at: "2025-05-11T18:00:00Z", minutes: null },
-    { kind: "nth", n: 1000, gameId: "steam:221040", gameName: "Resident Evil 6", name: "Easy Pickings", iconUrl: cards[2].iconUrl, at: "2021-02-02T18:00:00Z", minutes: null },
-    { kind: "fastest_platinum", n: null, gameId: "steam:288160", gameName: "The Room", name: null, iconUrl: null, at: "2019-08-17T18:00:00Z", minutes: 194 },
-    { kind: "nth", n: 100, gameId: "steam:214950", gameName: "Total War: ROME II", name: "Anadolu'ya Gelmeyecektin", iconUrl: showcase[2].iconUrl, at: "2015-06-08T18:00:00Z", minutes: null },
-    { kind: "first", n: null, gameId: "steam:2073850", gameName: "THE FINALS", name: "Saksı Değilim Ben", iconUrl: showcase[1].iconUrl, at: "2015-01-03T18:00:00Z", minutes: null },
-  ],
   stats: { games: 214, completion: 41.6, remaining: 9120, perDay: 0.84 },
   hours: [180, 96, 60, 31, 12, 4, 4, 6, 18, 55, 90, 120, 140, 162, 171, 190, 205, 214, 260, 301, 344, 392, 351, 232], weekdays: [410, 395, 402, 431, 560, 780, 660],
 };
-const noExtras: Extras = { milestones: [], stats: { games: 0, completion: 0, remaining: 0, perDay: 0 }, hours: Array(24).fill(0), weekdays: Array(7).fill(0) };
-const logRows = (open: boolean, page: number, tier: unknown): LogRow[] => Array.from({ length: page < 2 ? 50 : 12 }, (_, i) => {
-  const n = page * 50 + i;
-  const c = [...cards, ...showcase][n % 8];
-  const percent = open ? c.percent! : Math.max(0.4, 94 - n * 0.7);
-  return { gameId: c.gameId, gameName: c.gameName, apiName: `L${n}`, name: c.name, description: "Bir görevi zorluk seviyesi en yüksekteyken tamamla.", hidden: !open && n % 6 === 4, iconUrl: c.iconUrl, iconGrayUrl: c.iconUrl,
-    percent, tier: percent >= 25 ? "bronze" as const : percent >= 5 ? "silver" as const : "gold" as const, points: 15, unlockedAt: open ? ago(n * 1.7) : null };
-}).filter((r) => !tier || r.tier === tier);
-
+const noExtras: Extras = { stats: { games: 0, completion: 0, remaining: 0, perDay: 0 }, hours: Array(24).fill(0), weekdays: Array(7).fill(0) };
 let settings = { notifications: true, sound: true, volume: 0.7, autostart: true, showInLeaderboard: true as boolean | null };
 let status = { signedIn: true, steamFound: true, privacyOk: true, importing: null as number | null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
 
@@ -95,8 +79,7 @@ export function installMock(empty: boolean, setup: string | null) {
     get_profile: () => (empty ? emptyProfile : profile),
     get_timeline: () => (empty ? [] : timeline),
     get_extras: () => (empty ? noExtras : extras),
-    get_unlock_log: (a) => (empty ? [] : logRows(true, Number(a.page), a.tier)),
-    get_locked: (a) => (empty ? [] : a.pick ? logRows(false, 0, null).filter((r) => !r.hidden).slice(0, 4) : logRows(false, Number(a.page), null)),
+    get_next: () => (empty ? [] : cards.map((c, i) => ({ ...c, percent: 60 - i * 14, tier: i < 3 ? "bronze" : "silver", unlockedAt: null }))),
     get_games: () => (empty ? [] : games),
     get_game: (a) => detail(String(a.gameId)),
     search_unlocked: (a) => [...cards, ...showcase].filter((c) => c.name.toLocaleLowerCase("tr").includes(String(a.query).toLocaleLowerCase("tr"))),

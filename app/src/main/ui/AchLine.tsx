@@ -8,8 +8,8 @@ import { steamAlternates } from "./steamImg";
 import { tierName } from "./States";
 import "./achline.css";
 
-/** Bir başarım satırı. `game` verilirse (birden çok oyunun karıştığı listeler) oyunun adı da yazar ve oyuna götürür. */
-export function AchLine({ a, game }: { a: AchRow; game?: { name: string; onOpen: () => void } }) {
+/** Oyun sayfasındaki başarım satırı. */
+export function AchLine({ a }: { a: AchRow }) {
   const [reveal, setReveal] = useState(false);
   const locked = !a.unlockedAt;
   const noText = !a.description.trim();
@@ -30,11 +30,9 @@ export function AchLine({ a, game }: { a: AchRow; game?: { name: string; onOpen:
         ) : (
           <div className="adesc">{noText ? (a.hidden ? "Steam bu gizli başarımın açıklamasını paylaşmıyor." : "") : a.description}</div>
         )}
-        {game && <button className="agame" onClick={game.onOpen}>{game.name}</button>}
       </div>
       <span className="apct"><MedalIcon kind={a.tier} size={18} empty={locked} label={`${tierName[a.tier]}${locked ? ", açılmadı" : ""}`} />{fmtPercent(a.percent)}</span>
-      {/* Karışık listede açılmamışlar zaten ayrı durur; her satıra yeniden yazılmaz. */}
-      <span className="when">{a.unlockedAt ? (hasRealDate(a.unlockedAt) ? fmtDate(a.unlockedAt) : "Tarihi bilinmiyor") : game ? "" : "Açılmadı"}</span>
+      <span className="when">{a.unlockedAt ? (hasRealDate(a.unlockedAt) ? fmtDate(a.unlockedAt) : "Tarihi bilinmiyor") : "Açılmadı"}</span>
     </div>
   );
 }

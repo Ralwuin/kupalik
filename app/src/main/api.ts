@@ -29,14 +29,8 @@ export interface AchRow {
   apiName: string; name: string; description: string; hidden: boolean; iconUrl: string | null; iconGrayUrl: string | null;
   percent: number | null; tier: Tier; points: number; unlockedAt: string | null;
 }
-/** Hangi oyundan olduğu bilinen başarım satırı (Başarımlar ekranı). */
-export interface LogRow extends AchRow { gameId: string; gameName: string }
-export interface Milestone {
-  kind: "first" | "nth" | "first_platinum" | "latest_platinum" | "fastest_platinum";
-  n: number | null; gameId: string; gameName: string; name: string | null; iconUrl: string | null; at: string; minutes: number | null;
-}
 /** `hours` 0-23; `weekdays` pazartesiden başlar. */
-export interface Extras { milestones: Milestone[]; stats: { games: number; completion: number; remaining: number; perDay: number }; hours: number[]; weekdays: number[] }
+export interface Extras { stats: { games: number; completion: number; remaining: number; perDay: number }; hours: number[]; weekdays: number[] }
 export interface GameDetail { game: GameRow; tiers: Tiers; achievements: AchRow[] }
 export interface ShowcaseItem { gameId: string; apiName: string }
 export interface ProfileEdit { bio: string | null; showcase: ShowcaseItem[]; showInLeaderboard: boolean | null; sections?: string[] }
@@ -49,9 +43,8 @@ export const api = {
   profile: () => invoke<ProfileView>("get_profile"),
   timeline: (tz: string) => invoke<MonthCount[]>("get_timeline", { tz }),
   extras: (tz: string) => invoke<Extras>("get_extras", { tz }),
-  unlockLog: (tier: Tier | null, rarest: boolean, page: number) => invoke<LogRow[]>("get_unlock_log", { tier, rarest, page }),
-  /** `pick`: son oynanan dört oyundan birer kolay başarım; değilse hepsi, sayfa sayfa. */
-  locked: (pick: boolean, page: number) => invoke<LogRow[]>("get_locked", { pick, page }),
+  /** Son oynanan dört oyundan, açması en kolay birer başarım. */
+  next: () => invoke<AchCard[]>("get_next"),
   games: () => invoke<GameRow[]>("get_games"),
   game: (gameId: string) => invoke<GameDetail>("get_game", { gameId }),
   searchUnlocked: (query: string) => invoke<AchCard[]>("search_unlocked", { query }),

@@ -2,7 +2,6 @@
 
 use crate::api::{Api, ApiError};
 use crate::engine::Engine;
-use crate::scoring::Tier;
 use crate::settings::{Settings, SettingsStore};
 use crate::toast::ToastController;
 use crate::toast_queue::ToastTier;
@@ -69,13 +68,8 @@ pub async fn get_extras(engine: State<'_, Arc<Engine>>, tz: String) -> Res<Extra
 }
 
 #[tauri::command]
-pub async fn get_unlock_log(engine: State<'_, Arc<Engine>>, tier: Option<Tier>, rarest: bool, page: u32) -> Res<Vec<LogRow>> {
-    call!(engine, |a| a.unlock_log(tier, rarest, page))
-}
-
-#[tauri::command]
-pub async fn get_locked(engine: State<'_, Arc<Engine>>, pick: bool, page: u32) -> Res<Vec<LogRow>> {
-    call!(engine, |a| a.locked(pick, page))
+pub async fn get_next(engine: State<'_, Arc<Engine>>) -> Res<Vec<AchCard>> {
+    call!(engine, |a| a.next_up())
 }
 
 #[tauri::command]

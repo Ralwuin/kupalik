@@ -1,4 +1,4 @@
-/* Başarım satırı: oyun sayfası, Başarımlar ekranı ve profildeki "Sırada ne var" */
+/* Oyun sayfasındaki başarım satırı */
 .alist { display: grid; gap: 26px; }
 .aline { display: grid; grid-template-columns: 52px minmax(0, 1fr) 92px 124px; gap: 18px; align-items: center; content-visibility: auto; contain-intrinsic-size: auto 52px; }
 .aic { position: relative; width: 52px; height: 52px; border-radius: 3px; overflow: hidden; background: #1b1b1b; }
@@ -13,8 +13,6 @@
 .secret { all: unset; margin-left: 8px; color: var(--tx); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .apct { display: flex; align-items: center; gap: 10px; font-size: 17px; }
 .when { text-align: right; color: var(--t3); }
-.agame { all: unset; margin-top: 2px; font-size: 13px; color: var(--t3); cursor: pointer; }
-.agame:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
 @media (prefers-reduced-motion: reduce) {
   .revealed .veil { animation-duration: 1ms; }
 }

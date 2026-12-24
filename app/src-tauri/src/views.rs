@@ -55,7 +55,7 @@ pub struct ProfileView {
     pub recent: Vec<AchCard>,
     pub platinums: Vec<GameCard>,
     pub show_in_leaderboard: bool,
-    /// Profilde görünen vitrinler, kullanıcının sırasıyla: "featured" | "rarest" | "platinums" | "recent" | "milestones" | "next" | "stats".
+    /// Profilde görünen vitrinler, kullanıcının sırasıyla: "featured" | "rarest" | "platinums" | "recent".
     pub sections: Vec<String>,
     /// En nadir 4 başarım (vitrin türü "rarest").
     pub rarest: Vec<AchCard>,
@@ -109,33 +109,6 @@ pub struct GameDetail {
     pub achievements: Vec<AchRow>,
 }
 
-/// Başarımlar ekranının satırı: hangi oyundan olduğu bilinen bir başarım (açılmış ya da açılmamış).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogRow {
-    pub game_id: String,
-    pub game_name: String,
-    #[serde(flatten)]
-    pub ach: AchRow,
-}
-
-/// Profildeki kilometre taşı: "first" | "nth" | "first_platinum" | "latest_platinum" | "fastest_platinum".
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all(serialize = "camelCase"))]
-pub struct Milestone {
-    pub kind: String,
-    /// "nth" için kaçıncı başarım.
-    pub n: Option<u32>,
-    pub game_id: String,
-    pub game_name: String,
-    /// Başarımın adı; platinlerde yok.
-    pub name: Option<String>,
-    pub icon_url: Option<String>,
-    pub at: String,
-    /// "fastest_platinum" için ilk başarımdan platine geçen süre.
-    pub minutes: Option<u32>,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all(serialize = "camelCase"))]
 pub struct Stats {
@@ -145,10 +118,9 @@ pub struct Stats {
     pub per_day: f64,
 }
 
-/// Kilometre taşları, özet sayılar ve başarımların saatlere (0-23), günlere (pazartesiden) dağılımı.
+/// Özet sayılar ve başarımların saatlere (0-23), günlere (pazartesiden) dağılımı.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Extras {
-    pub milestones: Vec<Milestone>,
     pub stats: Stats,
     pub hours: Vec<u32>,
     pub weekdays: Vec<u32>,
@@ -156,18 +128,15 @@ pub struct Extras {
 
 // ---- Sunucu satırları (PostgREST, snake_case) ----
 
-/// `profile_locked` satırı.
+/// `profile_next` satırı.
 #[derive(Debug, Clone, Deserialize)]
-pub struct LockedDb {
+pub struct NextDb {
     pub game_id: String,
     pub game_name: String,
-    pub percent: Option<f64>,
     pub api_name: String,
     pub name: String,
-    pub description: String,
-    pub hidden: bool,
     pub icon_url: Option<String>,
-    pub icon_gray_url: Option<String>,
+    pub percent: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -188,8 +157,6 @@ pub struct GameEmbed {
 pub struct AchEmbed {
     #[serde(default)]
     pub name: String,
-    #[serde(default)]
-    pub description: String,
     pub icon_url: Option<String>,
     pub global_percent: Option<f64>,
     pub games: Option<GameEmbed>,
@@ -335,54 +302,19 @@ pub fn card_from(row: &UnlockRowDb) -> AchCard {
     }
 }
 
-/// Açılmış başarım, Başarımlar ekranı için.
-pub fn log_row_from(row: &UnlockRowDb) -> LogRow {
-    let c = card_from(row);
-    LogRow {
-        game_id: c.game_id,
-        game_name: c.game_name,
-        ach: AchRow {
-            api_name: c.api_name,
-            name: c.name,
-            description: row.achievements.as_ref().map(|a| a.description.clone()).unwrap_or_default(),
-            hidden: false, // açılmışın saklanacak yanı yok
-            icon_url: c.icon_url,
-            icon_gray_url: None,
-            percent: c.percent,
-            tier: c.tier,
-            points: c.points,
-            unlocked_at: c.unlocked_at,
-        },
-    }
-}
-
-/// Açılmamış başarım; kupası "kazanırsan" hesabıyla.
-pub fn locked_row_from(r: LockedDb) -> LogRow {
-    LogRow {
+/// Sıradaki başarım; kupası "kazanırsan" hesabıyla.
+pub fn next_card_from(r: NextDb) -> AchCard {
+    AchCard {
+        app_id: app_id_of(&r.game_id),
+        icon_url: icon(r.icon_url.as_deref()),
+        tier: tier_for(r.percent),
+        points: points_for(r.percent),
         game_id: r.game_id,
         game_name: r.game_name,
-        ach: AchRow {
-            icon_url: icon(r.icon_url.as_deref()),
-            icon_gray_url: icon(r.icon_gray_url.as_deref()),
-            tier: tier_for(r.percent),
-            points: points_for(r.percent),
-            api_name: r.api_name,
-            name: r.name,
-            description: r.description,
-            hidden: r.hidden,
-            percent: r.percent,
-            unlocked_at: None,
-        },
-    }
-}
-
-impl Extras {
-    /// Simge adresleri öteki ekranlardaki gibi yeni sunucuya çevrilir.
-    pub fn with_fixed_icons(mut self) -> Self {
-        for m in &mut self.milestones {
-            m.icon_url = icon(m.icon_url.as_deref());
-        }
-        self
+        api_name: r.api_name,
+        name: r.name,
+        percent: r.percent,
+        unlocked_at: None,
     }
 }
 
@@ -492,7 +424,6 @@ mod tests {
             rarity_at_unlock: Some(2.0),
             achievements: Some(AchEmbed {
                 name: "Ad".into(),
-                description: String::new(),
                 icon_url: icon.map(Into::into),
                 global_percent: Some(1.5),
                 games: Some(GameEmbed { name: "Oyun".into(), ..Default::default() }),

@@ -1,4 +1,4 @@
-// Kilometre taşları, özet sayılar, gün/saat dağılımı ve açılmamış başarımlar. .env doluysa çalışır.
+// Özet sayılar, gün/saat dağılımı ve sıradaki başarımlar. .env doluysa çalışır.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { readFileSync, existsSync } from 'node:fs';
 
@@ -19,8 +19,8 @@ describe.skipIf(!ready)('profile extras', () => {
   let me: string;
   let empty: string;
   const tag = Math.random().toString(36).slice(2, 10);
-  const slow = `steam:xs${tag}`; // 12 başarım, 3 günde platin
-  const quick = `steam:xq${tag}`; // 12 başarımın hepsi aynı anda açılmış: "en hızlı" sayılmaz
+  const slow = `steam:xs${tag}`;
+  const quick = `steam:xq${tag}`; // 12 başarımın hepsi aynı anda açılmış
   const half = `steam:xh${tag}`; // yarım oyun
   const games = [slow, quick, half];
   const at = (h: number) => new Date(Date.UTC(2026, 5, 1, 0, 0) + h * 3600_000).toISOString(); // 1 Haziran 2026, pazartesi
@@ -62,17 +62,6 @@ describe.skipIf(!ready)('profile extras', () => {
     await admin.from('games').delete().in('id', games);
   }, 60_000);
 
-  test('milestones name the first achievement and the platinums, never a 1970 date', async () => {
-    const r = await anon.rpc('profile_extras', { p_user: me, p_tz: 'UTC' });
-    expect(r.error).toBeNull();
-    const m = Object.fromEntries((r.data.milestones as { kind: string }[]).map((x) => [x.kind, x])) as Record<string, { game_id: string; name: string; at: string; minutes: number | null }>;
-    expect(new Date(m.first.at).toISOString()).toBe(at(0));
-    expect(m.first.name).toBe('Başarım 0');
-    expect(m.first_platinum.game_id).toBe(slow);
-    expect(m.latest_platinum.game_id).toBe(quick);
-    expect(m.fastest_platinum).toMatchObject({ game_id: slow, minutes: 72 * 60 });
-  });
-
   test('stats count started games, average completion and what is left', async () => {
     const { data } = await anon.rpc('profile_extras', { p_user: me, p_tz: 'UTC' });
     expect(data.stats).toMatchObject({ games: 3, completion: 75, remaining: 3 });
@@ -83,7 +72,7 @@ describe.skipIf(!ready)('profile extras', () => {
     const utc = (await anon.rpc('profile_extras', { p_user: me, p_tz: 'UTC' })).data;
     expect(utc.hours).toHaveLength(24);
     expect(utc.weekdays).toHaveLength(7);
-    expect(utc.hours[8]).toBe(13); // 8. saat + aynı anda açılan 12
+    expect(utc.hours[8]).toBe(13); // 8. saat + aynı anda açılan 12; 1970 sayılmaz
     expect(utc.weekdays[0]).toBe(11);
     const ist = (await anon.rpc('profile_extras', { p_user: me, p_tz: 'Europe/Istanbul' })).data;
     expect(ist.hours[11]).toBe(13);
@@ -92,32 +81,13 @@ describe.skipIf(!ready)('profile extras', () => {
   test('a new user gets empty extras, not an error', async () => {
     const r = await anon.rpc('profile_extras', { p_user: empty, p_tz: 'UTC' });
     expect(r.error).toBeNull();
-    expect(r.data).toMatchObject({ milestones: [], stats: { games: 0, completion: 0, remaining: 0, per_day: 0 } });
-    expect((await anon.rpc('profile_locked', { p_user: empty, p_pick: true, p_limit: 4, p_offset: 0 })).data).toEqual([]);
+    expect(r.data).toMatchObject({ stats: { games: 0, completion: 0, remaining: 0, per_day: 0 } });
+    expect((await anon.rpc('profile_next', { p_user: empty })).data).toEqual([]);
   });
 
-  test('locked achievements come easiest first; the picks skip hidden ones', async () => {
-    const all = await anon.rpc('profile_locked', { p_user: me, p_pick: false, p_limit: 100, p_offset: 0 });
-    expect(all.error).toBeNull();
-    expect(all.data.map((x: { api_name: string }) => x.api_name)).toEqual(['A01', 'A02', 'A03']);
-    expect(all.data[0]).toMatchObject({ game_id: half, game_name: 'Yarım', hidden: true, percent: 80 });
-    const second = await anon.rpc('profile_locked', { p_user: me, p_pick: false, p_limit: 1, p_offset: 1 });
-    expect(second.data.map((x: { api_name: string }) => x.api_name)).toEqual(['A02']);
-    const pick = await anon.rpc('profile_locked', { p_user: me, p_pick: true, p_limit: 4, p_offset: 0 });
-    expect(pick.data.map((x: { api_name: string }) => x.api_name)).toEqual(['A02']);
-  });
-
-  test('the new showcase types can be saved together with the old ones', async () => {
-    const sections = ['featured', 'rarest', 'platinums', 'recent', 'milestones', 'next', 'stats'];
-    expect((await admin.from('profiles').update({ sections }).eq('id', me)).error).toBeNull();
-    expect((await admin.from('profiles').update({ sections: ['hacked'] }).eq('id', me)).error).not.toBeNull();
-  });
-
-  test('the log can be ordered by the rarity shown on screen', async () => {
-    const r = await anon.from('user_achievements').select('api_name,achievements(global_percent)').eq('user_id', me)
-      .order('achievements(global_percent)', { ascending: true, nullsFirst: false }).limit(30);
+  test('what is next is the easiest achievement left in a game that is not hidden', async () => {
+    const r = await anon.rpc('profile_next', { p_user: me });
     expect(r.error).toBeNull();
-    expect(r.data).toHaveLength(25);
-    expect(r.data!.at(-1)!.api_name).toBe('A00');
+    expect(r.data).toMatchObject([{ game_id: half, api_name: 'A02', game_name: 'Yarım', percent: 60 }]);
   });
 });

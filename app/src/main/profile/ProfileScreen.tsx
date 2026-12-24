@@ -15,7 +15,7 @@ import { heroSources, steamAlternates } from "../ui/steamImg";
 import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/States";
 import { useKept, useKeptScroll } from "../ui/useKept";
 import { History } from "./History";
-import { Milestones, NextUp, Numbers, PlayedGames, Rarest } from "./ProfileParts";
+import { NextUp, Numbers, PlayedGames, Rarest } from "./ProfileParts";
 import "./profile.css";
 
 const SHELF = 5;
@@ -62,7 +62,6 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
             {p.achievementCount > 0 && (
               <aside>
                 <NextUp nav={nav} />
-                <Milestones extras={extras.data} nav={nav} />
                 {p.rarest.length > 0 && !p.sections.includes("rarest") && <Rarest cards={p.rarest} nav={nav} />}
               </aside>
             )}
@@ -98,7 +97,7 @@ function Section({ type, p, nav, onStage, toStage }: { type: SectionType; p: Pro
   if (type === "recent") {
     return (
       <section className="sect">
-        <div className="hd">{title}{p.recent.length > 0 && <button className="link" onClick={() => nav.go({ name: "log" })}>Tümünü gör</button>}</div>
+        <div className="hd">{title}</div>
         {p.recent.length === 0 ? (
           <EmptyState>Henüz başarım yok</EmptyState>
         ) : (

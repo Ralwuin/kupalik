@@ -41,7 +41,7 @@
 .nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
 .nums .wide { display: block; margin-bottom: 8px; font-size: 34px; white-space: nowrap; }
 
-/* Solda vitrinler ve oyunlar, sağda sıradaki, kilometre taşları ve en nadirler */
+/* Solda vitrinler ve oyunlar, sağda sıradaki ve en nadirler */
 .pcols { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 52px; align-items: start; }
 
 .pgames { display: grid; gap: 24px; }
@@ -52,17 +52,15 @@
 .pgame .m > strong, .pgame .m > .t3 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pgame strong { font-size: 16px; font-weight: 600; }
 .pgame .lvline { display: block; margin-top: 8px; background: #3a3a3a; }
-.pgame:hover .m > .t3, .mile:hover .m > .t3 { color: var(--tx); }
+.pgame:hover .m > .t3, .sline:hover .m > .t3 { color: var(--tx); }
 .pgpct { display: flex; justify-content: flex-end; font-size: 17px; }
 
-.miles { display: grid; gap: 20px; }
-.mile { all: unset; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; align-items: center; cursor: pointer; }
-.mile > img, .mile > .ph { display: block; width: 48px; height: 48px; border-radius: 3px; object-fit: cover; background: #1b1b1b; }
-.mile > .mcup { display: grid; place-items: center; width: 48px; height: 48px; }
-.mile .m > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mile strong { font-size: 15px; font-weight: 600; }
-.mile .m > .t3 { white-space: normal; line-height: 1.35; }
-.mile .mrare { display: flex; align-items: center; gap: 6px; }
+.side-list { display: grid; gap: 20px; }
+.sline { all: unset; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; align-items: center; cursor: pointer; }
+.sline > img, .sline > .ph { display: block; width: 48px; height: 48px; border-radius: 3px; object-fit: cover; background: #1b1b1b; }
+.sline .m > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sline strong { font-size: 15px; font-weight: 600; }
+.sline .srare { display: flex; align-items: center; gap: 6px; }
 
 /* Platin rafı: tıklanan oyun sahneye çıkar */
 .shelf { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; align-items: end; padding-bottom: 9px; }
@@ -121,7 +119,7 @@
   .nums .wide { font-size: 29px; }
   /* Dar pencerede sağ sütun alta iner. */
   .pcols { display: block; }
-  .miles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .side-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .habits { gap: 24px; }
   .vic { width: 84px; height: 84px; }
   .shelf { gap: 10px; }
