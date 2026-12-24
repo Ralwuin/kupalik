@@ -20,7 +20,7 @@ const view = (): ProfileView => ({
 });
 vi.mock("./api", async (orig) => ({
   ...(await orig<typeof import("./api")>()),
-  api: { profile: () => { profile(); return Promise.resolve(view()); }, games: () => Promise.resolve(gameList), timeline: () => Promise.resolve([]) },
+  api: { profile: () => { profile(); return Promise.resolve(view()); }, games: () => Promise.resolve(gameList), timeline: () => Promise.resolve([]), saveProfile: () => new Promise(() => {}) },
 }));
 vi.mock("./ui/TitleBar", () => ({ TitleBar: ({ playing }: { playing: string | null }) => <div data-testid="playing">{playing ?? "yok"}</div> }));
 
@@ -87,5 +87,18 @@ describe("Shell", () => {
     await flush();
     expect(screen.queryByLabelText("Tanıtım")).toBeNull();
     expect(screen.getByRole("heading", { name: "Oyunlar" })).toBeTruthy();
+  });
+
+  test("the menu waits while the profile is being saved", async () => {
+    render(<Shell status={st({})} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Profili düzenle" }));
+    await flush();
+    fireEvent.change(screen.getByLabelText("Tanıtım"), { target: { value: "Yeni" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    fireEvent.click(screen.getByRole("button", { name: "Oyunlar" }));
+    await flush();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByLabelText("Tanıtım")).toBeTruthy();
   });
 });

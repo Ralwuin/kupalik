@@ -77,4 +77,32 @@ describe("SettingsScreen", () => {
     expect(screen.getByRole("switch", { name: "Ses" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.getByRole("switch", { name: "Sıralamada görünme" }).getAttribute("aria-checked")).toBe("false");
   });
+
+  test("quick leaderboard changes are sent one after the other", async () => {
+    let finish: () => void = () => {};
+    calls.setLeaderboardVisible.mockReturnValueOnce(new Promise<void>((ok) => { finish = ok; }));
+    render(<SettingsScreen nav={nav} />);
+    const sw = await screen.findByRole("switch", { name: "Sıralamada görünme" });
+    fireEvent.click(sw);
+    fireEvent.click(sw);
+    await waitFor(() => expect(calls.setLeaderboardVisible).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.setLeaderboardVisible).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(calls.setLeaderboardVisible).toHaveBeenCalledTimes(2));
+    expect(calls.setLeaderboardVisible.mock.calls.map((c) => c[0])).toEqual([false, true]);
+  });
+
+  test("an old failed volume save does not pull the slider back while it is moving", async () => {
+    let fail: (e: string) => void = () => {};
+    calls.setSettings.mockReturnValueOnce(new Promise((_, no) => { fail = no; }));
+    render(<SettingsScreen nav={nav} />);
+    const slider = (await screen.findByLabelText("Ses seviyesi")) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: "20" } });
+    await waitFor(() => expect(calls.setSettings).toHaveBeenCalledTimes(1));
+    fireEvent.change(slider, { target: { value: "60" } });
+    fail("Olmadı.");
+    await screen.findByText("Olmadı.");
+    expect(slider.value).toBe("60");
+  });
 });

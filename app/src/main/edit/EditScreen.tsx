@@ -21,15 +21,18 @@ type Media = { kind: "keep"; saved?: boolean } | { kind: "set"; bytes: Uint8Arra
 const KINDS: MediaKind[] = ["cover", "avatar"];
 const keys = (list: AchCard[]) => list.map(cardKey).join("|");
 
-/** `onDirty`: kaydedilmemiş değişiklik var mı (menüden çıkarken sorulur). */
-export function EditScreen({ nav, onDirty }: { nav: Nav; onDirty?: (dirty: boolean) => void }) {
+/** Düzenleme durumu: menüden çıkarken kaydedilmemiş değişiklik sorulur, kayıt sürerken beklenir. */
+export type EditState = "clean" | "dirty" | "saving";
+type OnState = (s: EditState) => void;
+
+export function EditScreen({ nav, onState }: { nav: Nav; onState?: OnState }) {
   const { data, error, reload } = useLoad(() => loadProfile());
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!data) return <Loading />;
-  return <EditForm p={data} nav={nav} onDirty={onDirty} />;
+  return <EditForm p={data} nav={nav} onState={onState} />;
 }
 
-function EditForm({ p, nav, onDirty }: { p: ProfileView; nav: Nav; onDirty?: (dirty: boolean) => void }) {
+function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnState }) {
   const [bio, setBio] = useState(p.bio ?? "");
   const bioLen = [...bio].length; // emoji tek karakter sayılır (sunucudaki sınır da böyle)
   const [showcase, setShowcase] = useState<AchCard[]>(p.showcase);
@@ -94,6 +97,7 @@ function EditForm({ p, nav, onDirty }: { p: ProfileView; nav: Nav; onDirty?: (di
         else await api.removeMedia(kind);
         invalidate();
         setMedia((all) => ({ ...all, [kind]: { ...m, saved: true } }));
+        if (!open.current) return; // oturum düştü: kalan adımlar başka bir oturumla gönderilmesin
       }
       await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null, sections });
       invalidate();
@@ -107,16 +111,17 @@ function EditForm({ p, nav, onDirty }: { p: ProfileView; nav: Nav; onDirty?: (di
 
   const dirty =
     bio !== (p.bio ?? "") || keys(showcase) !== keys(p.showcase) || sections.join() !== p.sections.join() || KINDS.some((k) => media[k].kind !== "keep" && !media[k].saved);
-  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
+  const state: EditState = busy ? "saving" : dirty ? "dirty" : "clean";
+  useEffect(() => onState?.(state), [state, onState]);
   // Ekrandan çıkıldıysa geç biten kayıt kullanıcıyı başka ekrandan profile çekmez.
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
     return () => {
       open.current = false;
-      onDirty?.(false);
+      onState?.("clean");
     };
-  }, [onDirty]);
+  }, [onState]);
 
   const cover = shown("cover");
   const avatar = shown("avatar");

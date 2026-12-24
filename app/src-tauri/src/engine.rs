@@ -90,7 +90,7 @@ pub struct Engine {
     carried: AtomicU64,
     /// Bu çalışmada canlı kutlanan oyunlar: platini hangi istek tamamlarsa tamamlasın bildirimi gösterilir.
     live_apps: Mutex<HashSet<u32>>,
-    /// Tamamlanan tarayıcı girişleri: beklerken başka bir giriş tamamlandıysa geç gelen sayılmaz.
+    /// Tamamlanan tarayıcı girişleri ve çıkışlar: beklerken biri olduysa geç gelen giriş sayılmaz.
     logins: AtomicU64,
     /// "Sen yokken" özeti uygulama açılışı başına bir kez.
     summary_done: AtomicBool,
@@ -419,6 +419,7 @@ impl Engine {
             let mut p = self.pending.lock().await;
             if api.is_active() {
                 p.remove_all(&out.done);
+                p.missed(&out.missing);
             }
         }
         if let Some(t) = &out.totals {
@@ -579,6 +580,8 @@ impl Engine {
         let me = Arc::downgrade(self);
         let persist: watcher::Persist = Box::new(move |unlocks| {
             me.upgrade().is_some_and(|me| {
+                // Gönderime açılmadan önce: kaydı hangi istek yaparsa yapsın platini kutlanabilsin.
+                me.live_apps.lock().expect("canlı").extend(unlocks.iter().filter(|u| u.celebrate).map(|u| u.app_id));
                 me.pending.blocking_lock().add_all(unlocks.iter().map(|u| PendingUnlock { app_id: u.app_id, api_name: u.api_name.clone() }))
             })
         });
@@ -642,7 +645,6 @@ impl Engine {
                 return; // bilgi beklenirken hesap değişti
             }
             self.caught_live.fetch_add(live.len() as u64, Ordering::Relaxed);
-            self.live_apps.lock().expect("canlı").insert(app);
             let local_names = self.stats_dir.lock().expect("klasör").clone().map(|d| watcher::schema_names(&d, app)).unwrap_or_default();
             let game_name = info.as_ref().map(|g| g.name.as_str()).unwrap_or("");
             let ctl = self.toasts();
@@ -860,6 +862,7 @@ impl Engine {
     pub async fn sign_out(&self) {
         // Arka plan döngüleri hemen durur: temizlenen "şu an oyunda" bilgisini yeniden yazmasınlar.
         self.generation.fetch_add(1, Ordering::SeqCst);
+        self.logins.fetch_add(1, Ordering::SeqCst); // tarayıcıda yarım kalan giriş artık geçersiz
         let api = self.session.lock().expect("geçerli oturum").clone();
         // Bekleyenler yalnızca yerel verinin sahibi olan (devreye girmiş) oturumla gönderilir.
         if let Some(published) = self.api().await {

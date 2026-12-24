@@ -10,7 +10,7 @@ import { TitleBar } from "./ui/TitleBar";
 import { ProfileScreen } from "./profile/ProfileScreen";
 import { GamesScreen } from "./games/GamesScreen";
 import { GameScreen } from "./games/GameScreen";
-import { EditScreen } from "./edit/EditScreen";
+import { EditScreen, type EditState } from "./edit/EditScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import "./shell.css";
 
@@ -35,10 +35,7 @@ export function Shell(props: { status: Status }) {
   const [named, setNamed] = useState<{ appId: number; name: string } | null>(null);
   const [leaving, setLeaving] = useState<Screen | null>(null);
   const [rev, setRev] = useState(0);
-  const dirty = useRef(false);
-  const onDirty = useCallback((d: boolean) => {
-    dirty.current = d;
-  }, []);
+  const [edit, setEdit] = useState<EditState>("clean");
 
   // Eşitleme bitince ya da yeni başarım kaydedilince önbellek atılır; açık ekran ve alt bilgi yeniden ister.
   const refresh = useCallback(() => {
@@ -84,7 +81,12 @@ export function Shell(props: { status: Status }) {
   }, [st.nowPlaying, rev]);
   const playing = named && named.appId === st.nowPlaying ? named.name : null;
 
-  const leaveTo = (to: Screen) => (nav.screen.name === "edit" && dirty.current ? setLeaving(to) : nav.go(to));
+  // Kayıt sürerken menü bekler; kaydedilmemiş değişiklik varsa önce sorulur.
+  const leaveTo = (to: Screen) => {
+    if (edit === "saving") return;
+    if (edit === "dirty") setLeaving(to);
+    else nav.go(to);
+  };
 
   const s = nav.screen;
   return (
@@ -93,7 +95,7 @@ export function Shell(props: { status: Status }) {
       <div className="body">
         <nav className="side">
           {MENU.map((m) => (
-            <button key={m.key} className={`nv ${section(s) === m.key ? "on" : ""}`} onClick={() => leaveTo({ name: m.key })}>
+            <button key={m.key} className={`nv ${section(s) === m.key ? "on" : ""}`} disabled={edit === "saving"} onClick={() => leaveTo({ name: m.key })}>
               {ICONS[m.key]}
               {m.label}
             </button>
@@ -113,7 +115,7 @@ export function Shell(props: { status: Status }) {
             {s.name === "profile" && <ProfileScreen nav={nav} />}
             {s.name === "games" && <GamesScreen nav={nav} />}
             {s.name === "game" && <GameScreen nav={nav} gameId={s.gameId} />}
-            {s.name === "edit" && <EditScreen nav={nav} onDirty={onDirty} />}
+            {s.name === "edit" && <EditScreen nav={nav} onState={setEdit} />}
             {s.name === "settings" && <SettingsScreen nav={nav} />}
           </RevContext.Provider>
         </main>

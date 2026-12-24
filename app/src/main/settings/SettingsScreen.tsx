@@ -50,7 +50,8 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
     } catch (e) {
       const mine = (Object.keys(patch) as (keyof SettingsView)[]).filter((k) => shown.current[k] === patch[k]);
       show(Object.fromEntries(mine.map((k) => [k, saved.current[k]])));
-      if (mine.includes("volume")) setVolume(Math.round(saved.current.volume * 100));
+      // Sürgü o sırada yeniden oynatıldıysa yerinde kalır; yeni değer birazdan kaydedilecek.
+      if (mine.includes("volume") && volTimer.current === undefined) setVolume(Math.round(saved.current.volume * 100));
       setErr(errorText(e));
       return false;
     }
@@ -67,13 +68,14 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
     const patch = { showInLeaderboard: !hidden };
     show(patch);
     setErr(null);
-    void commit(patch, () => api.setLeaderboardVisible(!hidden));
+    queue.current = queue.current.then(() => commit(patch, () => api.setLeaderboardVisible(!hidden)));
   };
 
   const onVolume = (v: number) => {
     setVolume(v);
     window.clearTimeout(volTimer.current);
     volTimer.current = window.setTimeout(() => {
+      volTimer.current = undefined;
       save({ volume: v / 100 }).then((ok) => {
         if (ok) api.previewSound("gold").catch(() => {});
       });

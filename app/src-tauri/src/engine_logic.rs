@@ -118,6 +118,8 @@ pub struct FlushOutcome {
     pub totals: Option<Totals>,
     /// Oturum geçersiz: gönderim yarıda durdu.
     pub unauthorized: bool,
+    /// Steam'in henüz açık göstermediği adlar.
+    pub missing: Vec<PendingUnlock>,
     /// Bu gönderimle platini tamamlanan oyunlar ve platin puanları.
     pub platinums: Vec<(u32, Option<u32>)>,
 }
@@ -132,16 +134,17 @@ pub async fn flush_pending(api: &impl ApiPort, items: &[PendingUnlock]) -> Flush
     let mut out = FlushOutcome::default();
     for (app_id, all) in by_app {
         for names in name_chunks(&all) {
-            let mut finish = |n: &str| out.done.push(PendingUnlock { app_id, api_name: n.to_string() });
+            let item = |n: &str| PendingUnlock { app_id, api_name: n.to_string() };
             match api.record_unlock(app_id, names).await {
                 Ok(r) => {
-                    r.recorded.iter().for_each(|x| finish(&x.api_name));
+                    out.done.extend(r.recorded.iter().map(|x| item(&x.api_name)));
+                    out.missing.extend(r.missing.iter().map(|n| item(n)));
                     if r.became_platinum {
                         out.platinums.push((app_id, r.platinum_points));
                     }
                     out.totals = Some(r.totals);
                 }
-                Err(ApiError::NotVerified) => names.iter().for_each(|n| finish(n)),
+                Err(ApiError::NotVerified) => out.done.extend(names.iter().map(|n| item(n))),
                 Err(ApiError::Unauthorized) => {
                     out.unauthorized = true;
                     return out;
@@ -212,8 +215,8 @@ mod tests {
                     return Err(ApiError::NotVerified);
                 }
                 Ok(RecordResult {
-                    recorded: names.iter().map(|n| Recorded { api_name: n.clone(), tier: Tier::Silver, points: 40, rarity: Some(10.0) }).collect(),
-                    missing: vec![],
+                    recorded: names.iter().filter(|n| *n != "YOK").map(|n| Recorded { api_name: n.clone(), tier: Tier::Silver, points: 40, rarity: Some(10.0) }).collect(),
+                    missing: names.iter().filter(|n| *n == "YOK").cloned().collect(),
                     is_platinum: plat,
                     became_platinum: plat,
                     platinum_points: plat.then_some(300),
@@ -286,6 +289,13 @@ mod tests {
     async fn flush_reports_games_that_became_platinum() {
         let out = flush_pending(&fake(false, false, 0), &items(&[(10, "A"), (77, "SON")])).await;
         assert_eq!(out.platinums, vec![(77, Some(300))], "canlı kayıttan önce gönderilse de platin kutlanabilsin");
+    }
+
+    #[tokio::test]
+    async fn flush_reports_what_steam_does_not_show_yet() {
+        let out = flush_pending(&fake(false, false, 0), &items(&[(10, "A"), (10, "YOK")])).await;
+        assert_eq!(out.done, items(&[(10, "A")]));
+        assert_eq!(out.missing, items(&[(10, "YOK")]));
     }
 
     #[test]

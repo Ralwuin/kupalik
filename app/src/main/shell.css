@@ -27,6 +27,7 @@
 .nv svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nv:hover { color: var(--tx); background: #14171c; }
 .nv.on { background: var(--s2); color: var(--tx); }
+.nv:disabled { opacity: .55; cursor: default; }
 .nv:focus-visible { outline: 2px solid var(--tx); outline-offset: -2px; }
 .side .sync { margin-top: auto; padding: 10px; font-size: 12px; color: var(--t3); border-top: 1px solid var(--ln); line-height: 1.6; }
 .main { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
