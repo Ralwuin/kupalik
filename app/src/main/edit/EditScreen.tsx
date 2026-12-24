@@ -164,8 +164,8 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
 
         <div className="field">
           <span className="lbl">Vitrinler</span>
-          <p className="t3 sect-note">Profilinde yalnızca eklediklerin, bu sırayla görünür.</p>
-          {sections.length === 0 && <p className="t3 sect-none">Henüz vitrin eklemedin; profilinde yalnızca üst kısım görünür.</p>}
+          <p className="t3 sect-note">Eklediklerin profilinde bu sırayla, oyunlarının üstünde görünür.</p>
+          {sections.length === 0 && <p className="t3 sect-none">Henüz vitrin eklemedin.</p>}
           <div className="sect-list">
             {sections.map((s, i) => (
               <div className="sect-row" key={s}>

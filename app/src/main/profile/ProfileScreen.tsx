@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import { MedalIcon } from "../../medal/Medal";
-import { api, type AchCard, type Extras, type GameCard, type ProfileView, type SectionType } from "../api";
+import { api, type AchCard, type GameCard, type ProfileView, type SectionType } from "../api";
 import { SECTION_INFO } from "../sections";
 import type { Nav } from "../nav";
 import { loadProfile } from "../store";
 import { useRev } from "../rev";
-import { useLoad, type Loaded } from "../useLoad";
+import { useLoad } from "../useLoad";
 import { fmtInt, fmtPercent, timeAgoTr } from "../format";
 import { Counts } from "../ui/Counts";
 import { GameCover } from "../ui/GameCover";
@@ -14,8 +14,8 @@ import { LitArt } from "../ui/LitArt";
 import { heroSources, steamAlternates } from "../ui/steamImg";
 import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/States";
 import { useKept, useKeptScroll } from "../ui/useKept";
-import { Milestones, NextUp, Numbers } from "./ExtraSections";
 import { History } from "./History";
+import { Milestones, NextUp, Numbers, PlayedGames, Rarest } from "./ProfileParts";
 import "./profile.css";
 
 const SHELF = 5;
@@ -47,13 +47,26 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
       <Header p={p} game={onStage} nav={nav} />
       <div className="under">
         <StaleNote show={stale || extras.stale} onRetry={() => { reload(); extras.reload(); }} />
-        {p.sections.length === 0 ? (
+        {p.achievementCount > 0 && <Numbers extras={extras} />}
+        {p.achievementCount === 0 && p.sections.length === 0 ? (
           <div className="profile-empty">
             <p>Profilin henüz boş. Vitrin ekleyip neleri göstereceğini sen seç.</p>
             <button className="btn accent" onClick={() => nav.go({ name: "edit" })}>Vitrin ekle</button>
           </div>
         ) : (
-          p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} extras={extras} onStage={onStage?.gameId ?? null} toStage={toStage} />)
+          <div className={p.achievementCount > 0 ? "pcols" : ""}>
+            <div>
+              {p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} onStage={onStage?.gameId ?? null} toStage={toStage} />)}
+              {p.achievementCount > 0 && <PlayedGames nav={nav} />}
+            </div>
+            {p.achievementCount > 0 && (
+              <aside>
+                <NextUp nav={nav} />
+                <Milestones extras={extras.data} nav={nav} />
+                {p.rarest.length > 0 && !p.sections.includes("rarest") && <Rarest cards={p.rarest} nav={nav} />}
+              </aside>
+            )}
+          </div>
         )}
         <History rows={hist.data} error={hist.error} stale={hist.stale} total={p.achievementCount} onRetry={hist.reload} habits={extras.data} />
       </div>
@@ -61,7 +74,7 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
   );
 }
 
-function Section({ type, p, nav, extras, onStage, toStage }: { type: SectionType; p: ProfileView; nav: Nav; extras: Loaded<Extras>; onStage: string | null; toStage: (g: GameCard) => void }) {
+function Section({ type, p, nav, onStage, toStage }: { type: SectionType; p: ProfileView; nav: Nav; onStage: string | null; toStage: (g: GameCard) => void }) {
   const title = <h3>{SECTION_INFO[type].title}</h3>;
   const edit = () => nav.go({ name: "edit" });
   if (type === "featured" || type === "rarest") {
@@ -82,9 +95,6 @@ function Section({ type, p, nav, extras, onStage, toStage }: { type: SectionType
       </section>
     );
   }
-  if (type === "milestones") return <Milestones title={title} extras={extras} nav={nav} />;
-  if (type === "next") return <NextUp title={title} nav={nav} />;
-  if (type === "stats") return <Numbers title={title} extras={extras} />;
   if (type === "recent") {
     return (
       <section className="sect">

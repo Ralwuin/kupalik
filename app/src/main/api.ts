@@ -19,7 +19,7 @@ export interface ProfileView {
   /** Bu sürümün tanımadığı vitrinler (`store.ts`): gösterilmez, kaydederken korunur. */
   newerSections?: string[];
 }
-export type SectionType = "featured" | "rarest" | "platinums" | "recent" | "milestones" | "next" | "stats";
+export type SectionType = "featured" | "rarest" | "platinums" | "recent";
 export interface MonthCount { year: number; month: number; unlocks: number; platinums: number }
 export interface GameRow {
   gameId: string; appId: number; name: string; unlocked: number; total: number; isPlatinum: boolean; platinumAt?: string | null;

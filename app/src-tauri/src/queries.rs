@@ -402,13 +402,13 @@ mod tests {
         let mut srv = mockito::Server::new_async().await;
         srv.mock("POST", "/rest/v1/rpc/profile_extras")
             .match_body(Matcher::Json(serde_json::json!({ "p_user": "u1", "p_tz": "UTC" })))
-            .with_body(r#"{"milestones":[{"kind":"nth","n":100,"game_id":"steam:1","game_name":"G","name":"A","icon_url":"https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/1/x.jpg","at":"2026-01-01T00:00:00+00:00","minutes":null}],"stats":{"games":3,"completion":41.2,"remaining":9,"per_day":2.5},"hours":[1],"weekdays":[2]}"#)
+            .with_body(r#"{"milestones":[{"kind":"nth","n":100,"game_id":"steam:1","game_name":"G","name":"A","icon_url":"https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/1/x.jpg","at":"2026-01-01T00:00:00+00:00","minutes":null}],"stats":{"games":3,"completion":41.2,"remaining":9,"per_day":1.5},"hours":[1],"weekdays":[2]}"#)
             .create_async()
             .await;
         let v = serde_json::to_value(Api::new(&srv.url(), session()).extras("UTC").await.unwrap()).unwrap();
         assert_eq!(v["milestones"][0]["gameId"], "steam:1");
         assert_eq!(v["milestones"][0]["iconUrl"], "https://shared.akamai.steamstatic.com/community_assets/images/apps/1/x.jpg");
-        assert_eq!(v["stats"]["perDay"], 2.5);
+        assert_eq!(v["stats"]["perDay"], 1.5);
     }
 
     #[tokio::test]

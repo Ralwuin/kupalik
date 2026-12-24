@@ -20,7 +20,7 @@ const view = (): ProfileView => ({
 });
 vi.mock("./api", async (orig) => ({
   ...(await orig<typeof import("./api")>()),
-  api: { profile: () => { profile(); return Promise.resolve(view()); }, games: () => Promise.resolve(gameList), timeline: () => Promise.resolve([]), extras: () => new Promise(() => {}), saveProfile: () => new Promise(() => {}) },
+  api: { profile: () => { profile(); return Promise.resolve(view()); }, games: () => Promise.resolve(gameList), timeline: () => Promise.resolve([]), extras: () => new Promise(() => {}), locked: () => new Promise(() => {}), saveProfile: () => new Promise(() => {}) },
 }));
 const closeWindow = vi.fn();
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: closeWindow, minimize: vi.fn(), toggleMaximize: vi.fn() }) }));

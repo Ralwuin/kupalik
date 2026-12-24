@@ -25,7 +25,7 @@ const profile: ProfileView = {
   tiers: { bronze: 5607, silver: 5412, gold: 807 }, showcase, recent: cards,
   platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli Oyun"), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
     plat(1245620, "ELDEN RING"), plat(1172470, "Apex Legends"), plat(40800, "Super Meat Boy"), ...Array.from({ length: 32 }, (_, i) => plat(1000 + i, `Oyun ${i}`))],
-  showInLeaderboard: true, sections: ["featured", "stats", "next", "milestones", "recent", "platinums"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
+  showInLeaderboard: true, sections: ["featured", "platinums", "recent"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
 };
 const emptyProfile: ProfileView = { ...profile, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100, totalPoints: 0, achievementCount: 0, platinumCount: 0,
   tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], sections: [], rarest: [] };
@@ -62,7 +62,7 @@ const extras: Extras = {
     { kind: "latest_platinum", n: null, gameId: "steam:1245620", gameName: "ELDEN RING", name: null, iconUrl: null, at: "2026-10-04T19:12:00Z", minutes: null },
     { kind: "nth", n: 2500, gameId: "steam:2694490", gameName: "Path of Exile 2", name: "Faridun Kralı", iconUrl: cards[0].iconUrl, at: "2025-05-11T18:00:00Z", minutes: null },
     { kind: "nth", n: 1000, gameId: "steam:221040", gameName: "Resident Evil 6", name: "Easy Pickings", iconUrl: cards[2].iconUrl, at: "2021-02-02T18:00:00Z", minutes: null },
-    { kind: "fastest_platinum", n: null, gameId: "steam:288160", gameName: "The Room", name: null, iconUrl: null, at: "2019-08-17T18:00:00Z", minutes: 136 },
+    { kind: "fastest_platinum", n: null, gameId: "steam:288160", gameName: "The Room", name: null, iconUrl: null, at: "2019-08-17T18:00:00Z", minutes: 194 },
     { kind: "nth", n: 100, gameId: "steam:214950", gameName: "Total War: ROME II", name: "Anadolu'ya Gelmeyecektin", iconUrl: showcase[2].iconUrl, at: "2015-06-08T18:00:00Z", minutes: null },
     { kind: "first", n: null, gameId: "steam:2073850", gameName: "THE FINALS", name: "Saksı Değilim Ben", iconUrl: showcase[1].iconUrl, at: "2015-01-03T18:00:00Z", minutes: null },
   ],

@@ -36,28 +36,42 @@
 .row:hover .m > span { color: var(--tx); }
 .row .pct { display: flex; align-items: center; gap: 10px; font-size: 17px; }
 
-/* Kilometre taşları */
-.miles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 32px; }
-.mile { all: unset; display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 18px; align-items: center; cursor: pointer; }
-.mile > img, .mile > .ph { display: block; width: 60px; height: 60px; border-radius: 3px; object-fit: cover; background: #1b1b1b; }
-.mile > .mcup { display: grid; place-items: center; width: 60px; height: 60px; }
-.mile strong, .mile .m > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mile strong { font-size: 16px; font-weight: 600; }
-.mile .m > .t3 { transition: color .15s; }
-.mile:hover .m > .t3 { color: var(--tx); }
-
-/* Sayılarla */
+/* Sayı şeridi */
+.nums-row { margin-top: 40px; }
 .nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
 .nums .wide { display: block; margin-bottom: 8px; font-size: 34px; white-space: nowrap; }
 
+/* Solda vitrinler ve oyunlar, sağda sıradaki, kilometre taşları ve en nadirler */
+.pcols { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 52px; align-items: start; }
+
+.pgames { display: grid; gap: 24px; }
+.pgame { all: unset; display: grid; grid-template-columns: 116px minmax(0, 1fr) 52px; gap: 18px; align-items: center; cursor: pointer; }
+.pgart { grid-area: 1 / 1; width: 116px; height: 54px; border-radius: 3px; overflow: hidden; background: #1b1b1b; }
+.pgart img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pgame .m { grid-area: 1 / 2; }
+.pgame .m > strong, .pgame .m > .t3 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pgame strong { font-size: 16px; font-weight: 600; }
+.pgame .lvline { display: block; margin-top: 8px; background: #3a3a3a; }
+.pgame:hover .m > .t3, .mile:hover .m > .t3 { color: var(--tx); }
+.pgpct { display: flex; justify-content: flex-end; font-size: 17px; }
+
+.miles { display: grid; gap: 20px; }
+.mile { all: unset; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; align-items: center; cursor: pointer; }
+.mile > img, .mile > .ph { display: block; width: 48px; height: 48px; border-radius: 3px; object-fit: cover; background: #1b1b1b; }
+.mile > .mcup { display: grid; place-items: center; width: 48px; height: 48px; }
+.mile .m > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mile strong { font-size: 15px; font-weight: 600; }
+.mile .m > .t3 { white-space: normal; line-height: 1.35; }
+.mile .mrare { display: flex; align-items: center; gap: 6px; }
+
 /* Platin rafı: tıklanan oyun sahneye çıkar */
-.shelf { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 92px; gap: 14px; align-items: end; padding-bottom: 9px; }
+.shelf { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; align-items: end; padding-bottom: 9px; }
 .shelf > button:not(.more) { all: unset; position: relative; cursor: pointer; transition: transform .25s var(--ease); }
 .shelf > button:not(.more):hover { transform: translateY(-6px); }
 .shelf > button[aria-pressed="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -9px; height: 3px; background: var(--tx); }
 .shelf .cover-portrait { display: block; width: 100%; aspect-ratio: 2 / 3; border-radius: 3px; object-fit: cover; }
 .shelf .ph.cover-portrait, .shelf .cover-box { display: flex; }
-.shelf .more { all: unset; padding-left: 8px; color: var(--t3); cursor: pointer; }
+.shelf .more { all: unset; grid-column: 1 / -1; justify-self: start; margin-top: 8px; color: var(--t3); cursor: pointer; }
 .shelf .more:hover { color: #fff; }
 
 /* Başarım geçmişi */
@@ -105,8 +119,10 @@
   .stt { gap: 28px; }
   .vit, .nums { gap: 18px; }
   .nums .wide { font-size: 29px; }
-  .miles { gap: 24px 20px; }
+  /* Dar pencerede sağ sütun alta iner. */
+  .pcols { display: block; }
+  .miles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .habits { gap: 24px; }
   .vic { width: 84px; height: 84px; }
-  .shelf { grid-template-columns: repeat(5, minmax(0, 1fr)) 76px; gap: 10px; }
+  .shelf { gap: 10px; }
 }

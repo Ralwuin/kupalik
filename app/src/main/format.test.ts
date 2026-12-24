@@ -40,7 +40,7 @@ describe("format", () => {
   });
 
   test("a span is told with its two biggest units", () => {
-    expect(fmtSpan(136)).toBe("2 saat 16 dk");
+    expect(fmtSpan(194)).toBe("3 saat 14 dk");
     expect(fmtSpan(60)).toBe("1 saat");
     expect(fmtSpan(45)).toBe("45 dk");
     expect(fmtSpan(3 * 1440 + 5 * 60)).toBe("3 gün 5 saat");
