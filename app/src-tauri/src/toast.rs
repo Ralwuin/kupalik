@@ -1,17 +1,31 @@
-//! Bildirim penceresi: kuyruktan sıradaki kutucuğu alır, ekranın alt ortasına yerleştirir, 5 sn gösterir.
-//! Ses `push` anında çalar (tam ekranda da); görsel kutucuk tam ekrandan çıkılınca gösterilir.
+//! Bildirim penceresi: kuyruktan sıradaki kutucuğu alır, ekranın alt ortasına yerleştirir, yaklaşık 5 sn gösterir.
+//! Ses, madalya yuvasına otururken çalar. Tam ekranda kutucuk gösterilemez: sesler sırayla hemen çalar,
+//! kutucuklar tam ekrandan çıkılınca sessizce gösterilir.
 
 use crate::fullscreen::is_exclusive_fullscreen;
 use crate::sound;
-use crate::toast_queue::{ToastPayload, ToastQueue};
+use crate::toast_queue::{ToastPayload, ToastQueue, ToastTier};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
-pub const SHOW_FOR: Duration = Duration::from_secs(5);
 /// Kutucuğun giriş/çıkış animasyonu için pencerenin açık kaldığı ek süre.
 const ANIM: Duration = Duration::from_millis(450);
-const BOTTOM_MARGIN: f64 = 72.0;
+const BOTTOM_MARGIN: f64 = 56.0;
+
+/// Kutucuğun ekranda kalma süresi; hareketi uzun olan daha çok kalır.
+fn show_for(tier: Option<ToastTier>) -> Duration {
+    Duration::from_millis(match tier {
+        Some(ToastTier::Platinum) => 5600,
+        Some(ToastTier::Gold) => 4850,
+        _ => 4650,
+    })
+}
+
+/// Kutucuğun belirmesiyle ilk vuruş arasındaki süre (toast.css'teki hareketle eşli; ses aygıtının açılış payı düşülmüş).
+fn strike_after(tier: ToastTier) -> Duration {
+    Duration::from_millis(if tier == ToastTier::Platinum { 180 } else { 300 })
+}
 
 pub struct ToastController {
     queue: Mutex<ToastQueue>,
@@ -45,13 +59,12 @@ impl ToastController {
         if !*self.notifications_on.lock().expect("ayar") {
             return;
         }
-        let tier = p.tier;
-        let own_toast = self.queue.lock().expect("kuyruk").push(p);
-        // Ses yalnızca kendi kutucuğu olan bildirimler için (özete katılanlar sessiz).
-        if own_toast && *self.sound_on.lock().expect("ses") {
-            if let Some(t) = tier {
-                sound::play(t, *self.volume.lock().expect("ses"));
-            }
+        self.queue.lock().expect("kuyruk").push(p);
+    }
+
+    fn ring(&self, tier: ToastTier) {
+        if *self.sound_on.lock().expect("ses") {
+            sound::play(tier, *self.volume.lock().expect("ses"));
         }
     }
 
@@ -82,7 +95,16 @@ pub fn spawn(app: AppHandle) -> Arc<ToastController> {
     }
     let c = ctl.clone();
     std::thread::spawn(move || loop {
-        let next = c.queue.lock().expect("kuyruk").next(is_exclusive_fullscreen());
+        let fullscreen = is_exclusive_fullscreen();
+        if fullscreen {
+            let waiting = c.queue.lock().expect("kuyruk").take_sound();
+            if let Some(t) = waiting {
+                c.ring(t);
+                std::thread::sleep(sound::length(t));
+                continue;
+            }
+        }
+        let next = c.queue.lock().expect("kuyruk").next(fullscreen);
         let Some(p) = next else {
             std::thread::sleep(Duration::from_millis(200));
             continue;
@@ -91,7 +113,13 @@ pub fn spawn(app: AppHandle) -> Arc<ToastController> {
         let Some(w) = app.get_webview_window("toast") else { continue };
         let _ = w.show();
         let _ = app.emit_to("toast", "toast:show", &p);
-        std::thread::sleep(SHOW_FOR);
+        let mut rest = show_for(p.tier);
+        if let Some(t) = p.tier.filter(|_| !p.rung) {
+            std::thread::sleep(strike_after(t));
+            rest -= strike_after(t);
+            c.ring(t);
+        }
+        std::thread::sleep(rest);
         let _ = app.emit_to("toast", "toast:hide", ());
         std::thread::sleep(ANIM);
         let _ = w.hide();
@@ -102,7 +130,7 @@ pub fn spawn(app: AppHandle) -> Arc<ToastController> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::toast_queue::{ToastKind, ToastTier};
+    use crate::toast_queue::ToastKind;
 
     fn unlock() -> ToastPayload {
         ToastPayload {
@@ -117,6 +145,8 @@ mod tests {
             points: None,
             level_up: None,
             extra_count: None,
+            tiers: Vec::new(),
+            rung: false,
         }
     }
 

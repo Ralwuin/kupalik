@@ -2,7 +2,8 @@
 //! - Kuyrukta aynı anda en fazla 3 başarım kutucuğu; fazlası tek "+N başarım daha" kutucuğunda toplanır.
 //! - Platin, kendi oyununun kuyruktaki son başarımından hemen sonra gelir.
 //! - Seviye atlama yeni kutucuk açmaz; "Seviye N" satırı son başarımın gösterileceği kutucuğa (özete katıldıysa özete) eklenir.
-//! - Gerçek tam ekranda görsel kutucuk verilmez (ses ayrı çalar).
+//! - Ses, kutucuk ekrana gelirken çalar. Gerçek tam ekranda görsel kutucuk verilmez; sesler o an sırayla çalar
+//!   ve kutucuk sonradan görününce yeniden çalmaz.
 
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -17,7 +18,7 @@ pub enum ToastKind {
     Summary,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ToastTier {
     Bronze,
@@ -51,6 +52,11 @@ pub struct ToastPayload {
     pub points: Option<u32>,
     pub level_up: Option<u32>,
     pub extra_count: Option<u32>,
+    /// Özete katılan başarımların kupaları (en değerlisi önce, en çok 4).
+    pub tiers: Vec<ToastTier>,
+    /// Sesi zaten çaldı (tam ekrandayken).
+    #[serde(skip)]
+    pub rung: bool,
 }
 
 impl ToastPayload {
@@ -67,6 +73,8 @@ impl ToastPayload {
             points: None,
             level_up: None,
             extra_count: Some(extra),
+            tiers: Vec::new(),
+            rung: false,
         }
     }
 }
@@ -88,6 +96,8 @@ pub struct ToastQueue {
     q: VecDeque<ToastPayload>,
     /// Son başarım kendi kutucuğunu alamayıp özete katıldı.
     folded: bool,
+    /// Özete katılanların tam ekranda henüz çalmamış sesi (birden çoksa en değerlisi).
+    folded_sound: Option<ToastTier>,
 }
 
 impl ToastQueue {
@@ -103,9 +113,7 @@ impl ToastQueue {
         self.q.is_empty()
     }
 
-    /// Kutucuğu kuyruğa koyar. Döner: kendi kutucuğuyla gösterilecekse true (özete katıldıysa false) —
-    /// ses yalnızca kendi kutucuğu olanlar için çalar.
-    pub fn push(&mut self, p: ToastPayload) -> bool {
+    pub fn push(&mut self, p: ToastPayload) {
         match p.kind {
             ToastKind::Unlock => {
                 let visible = self.q.iter().filter(|t| t.kind == ToastKind::Unlock).count();
@@ -113,27 +121,30 @@ impl ToastQueue {
                 if !self.folded {
                     // Özet kutucuğu varsa yeni başarım onun önüne değil, sona eklenir: sıra korunur.
                     self.q.push_back(p);
-                    return true;
+                    return;
                 }
-                if let Some(sum) = self.q.iter_mut().find(|t| is_overflow(t)) {
-                    let n = sum.extra_count.unwrap_or(0) + 1;
-                    *sum = ToastPayload { level_up: sum.level_up, ..ToastPayload::summary(n) };
-                } else {
-                    self.q.push_back(ToastPayload::summary(1));
+                self.folded_sound = self.folded_sound.max(p.tier);
+                let old = self.q.iter().position(is_overflow);
+                let (n, level_up, mut tiers) = match old {
+                    Some(i) => (self.q[i].extra_count.unwrap_or(0) + 1, self.q[i].level_up, std::mem::take(&mut self.q[i].tiers)),
+                    None => (1, None, Vec::new()),
+                };
+                tiers.extend(p.tier);
+                tiers.sort_by(|a, b| b.cmp(a));
+                tiers.truncate(4);
+                let sum = ToastPayload { level_up, tiers, ..ToastPayload::summary(n) };
+                match old {
+                    Some(i) => self.q[i] = sum,
+                    None => self.q.push_back(sum),
                 }
-                false
             }
             ToastKind::Platinum => {
                 match self.q.iter().rposition(|t| t.kind == ToastKind::Unlock && t.app_id == p.app_id) {
                     Some(i) => self.q.insert(i + 1, p),
                     None => self.q.push_back(p),
                 }
-                true
             }
-            ToastKind::Summary => {
-                self.q.push_back(p);
-                true
-            }
+            ToastKind::Summary => self.q.push_back(p),
         }
     }
 
@@ -141,11 +152,27 @@ impl ToastQueue {
         if fullscreen {
             return None;
         }
-        self.q.pop_front()
+        let p = self.q.pop_front();
+        if p.as_ref().is_some_and(is_overflow) {
+            self.folded_sound = None; // özet kutucuğu sessizdir
+        }
+        p
+    }
+
+    /// Tam ekranda çalınacak sıradaki ses; kutucuk beklemeye devam eder ama sesi bir daha çalmaz.
+    pub fn take_sound(&mut self) -> Option<ToastTier> {
+        match self.q.iter_mut().find(|t| !t.rung && t.tier.is_some()) {
+            Some(t) => {
+                t.rung = true;
+                t.tier
+            }
+            None => self.folded_sound.take(),
+        }
     }
 
     pub fn clear(&mut self) {
         self.q.clear();
+        self.folded_sound = None;
     }
 
     pub fn attach_level_up(&mut self, level: u32) {
@@ -170,6 +197,8 @@ pub(crate) fn unlock(app_id: u32, title: &str) -> ToastPayload {
         points: Some(43),
         level_up: None,
         extra_count: None,
+        tiers: Vec::new(),
+        rung: false,
     }
 }
 
@@ -248,11 +277,41 @@ mod tests {
     }
 
     #[test]
-    fn push_reports_whether_the_toast_is_shown_on_its_own() {
+    fn each_waiting_toast_sounds_once_in_fullscreen_and_stays_silent_when_shown() {
         let mut q = ToastQueue::new();
-        let shown: Vec<bool> = (0..5).map(|i| q.push(unlock(1, &format!("U{i}")))).collect();
-        assert_eq!(shown, vec![true, true, true, false, false]);
-        assert!(q.push(ToastPayload { kind: ToastKind::Platinum, ..unlock(1, "P") }));
+        q.push(unlock(1, "A"));
+        q.push(platinum(1));
+        assert_eq!(q.take_sound(), Some(ToastTier::Silver));
+        assert_eq!(q.take_sound(), Some(ToastTier::Platinum));
+        assert_eq!(q.take_sound(), None);
+        assert!(q.next(false).unwrap().rung && q.next(false).unwrap().rung);
+    }
+
+    #[test]
+    fn unlocks_folded_during_a_long_fullscreen_session_still_sound() {
+        let mut q = ToastQueue::new();
+        for i in 0..3 {
+            q.push(unlock(1, &format!("U{i}")));
+            assert!(q.take_sound().is_some());
+        }
+        q.push(unlock(1, "dördüncü"));
+        assert_eq!(q.take_sound(), Some(ToastTier::Silver));
+        assert_eq!(q.take_sound(), None);
+    }
+
+    #[test]
+    fn the_overflow_summary_lists_the_best_tiers_and_is_silent() {
+        let mut q = ToastQueue::new();
+        for i in 0..3 {
+            q.push(unlock(1, &format!("U{i}")));
+        }
+        for t in [ToastTier::Bronze, ToastTier::Gold, ToastTier::Bronze, ToastTier::Silver, ToastTier::Bronze] {
+            q.push(ToastPayload { tier: Some(t), ..unlock(1, "x") });
+        }
+        let sum = std::iter::from_fn(|| q.next(false)).last().unwrap();
+        assert_eq!(sum.tiers, vec![ToastTier::Gold, ToastTier::Silver, ToastTier::Bronze, ToastTier::Bronze]);
+        assert_eq!((sum.extra_count, sum.tier), (Some(5), None));
+        assert_eq!(q.take_sound(), None);
     }
 
     #[test]

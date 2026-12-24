@@ -749,19 +749,20 @@ impl Engine {
         let info = tokio::time::timeout(GAME_INFO_TIMEOUT, self.game_info(api, app_id)).await.ok().flatten();
         let total = info.as_ref().map(|g| g.achs.len()).unwrap_or(0);
         let name = info.as_ref().map(|g| g.name.clone()).unwrap_or_default();
-        let min_p = info.as_ref().and_then(|g| g.achs.values().filter_map(|a| a.global_percent).reduce(f64::min));
         self.toasts().push(ToastPayload {
             kind: ToastKind::Platinum,
             app_id,
             tier: Some(ToastTier::Platinum),
             title: if name.is_empty() { "Platin".into() } else { name.clone() },
-            description: if total > 0 { format!("{total}/{total} başarımın hepsini açtın.") } else { "Tüm başarımları açtın.".into() },
+            description: if total > 0 { format!("Platin · {total}/{total} başarım") } else { "Platin · Tüm başarımlar".into() },
             icon_url: None,
             game_name: name,
-            percent: min_p,
+            percent: None, // en nadir başarımın oranı, oyunu bitirenlerin oranı sanılıyordu
             points,
             level_up: None,
             extra_count: None,
+            tiers: Vec::new(),
+            rung: false,
         });
     }
 

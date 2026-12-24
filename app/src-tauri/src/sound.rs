@@ -1,5 +1,4 @@
-//! Kupa seviyesi sesleri (WAV'lar uygulamaya gömülü; `app/scripts/make-sounds.mjs` üretir).
-//! Ses tam ekranda da anında çalar.
+//! Kupa seviyesi sesleri (WAV'lar uygulamaya gömülü; `app/scripts/make-sounds.py` üretir).
 
 use crate::toast_queue::ToastTier;
 
@@ -15,6 +14,11 @@ pub fn bytes_for(tier: ToastTier) -> &'static [u8] {
         ToastTier::Gold => GOLD,
         ToastTier::Platinum => PLATINUM,
     }
+}
+
+/// Sesin uzunluğu (44,1 kHz, 16 bit, mono; 44 baytlık WAV başlığı).
+pub fn length(tier: ToastTier) -> std::time::Duration {
+    std::time::Duration::from_secs_f64((bytes_for(tier).len() - 44) as f64 / 88200.0)
 }
 
 /// Arka plandaki bir iş parçacığında çalar; ses aygıtı yoksa sessizce vazgeçer.
@@ -40,6 +44,7 @@ mod tests {
             let b = bytes_for(t);
             assert!(b.len() < 150 * 1024, "{t:?} çok büyük");
             assert!(rodio::Decoder::new(std::io::Cursor::new(b)).is_ok(), "{t:?} çözülemedi");
+            assert!(length(t).as_millis() > 300 && length(t).as_millis() < 1700, "{t:?}");
         }
     }
 }

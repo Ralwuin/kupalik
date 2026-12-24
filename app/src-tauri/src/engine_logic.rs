@@ -178,6 +178,8 @@ pub fn unlock_toast(app_id: u32, api_name: &str, local_name: Option<&str>, info:
         points: info.map(|_| points_for(p)),
         level_up: None,
         extra_count: None,
+        tiers: Vec::new(),
+        rung: false,
     }
 }
 
