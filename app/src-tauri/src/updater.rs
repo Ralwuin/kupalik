@@ -33,18 +33,25 @@ fn set(s: UpdateState) {
 pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 3600);
 const GAME_WAIT: Duration = Duration::from_secs(60);
 
+async fn wait_for_game() {
+    while running_app_id() != 0 {
+        set(UpdateState::ReadyAfterGame);
+        tokio::time::sleep(GAME_WAIT).await;
+    }
+}
+
 async fn check_and_install(app: &AppHandle) -> Result<(), tauri_plugin_updater::Error> {
     set(UpdateState::Checking);
     let Some(update) = app.updater()?.check().await? else {
         set(UpdateState::UpToDate);
         return Ok(());
     };
-    while running_app_id() != 0 {
-        set(UpdateState::ReadyAfterGame);
-        tokio::time::sleep(GAME_WAIT).await;
-    }
+    wait_for_game().await;
     set(UpdateState::Downloading);
-    update.download_and_install(|_, _| {}, || {}).await?;
+    let bytes = update.download(|_, _| {}, || {}).await?;
+    // İndirme sürerken oyun açılmış olabilir: kurulum oyunu bölmesin.
+    wait_for_game().await;
+    update.install(bytes)?;
     app.restart();
 }
 

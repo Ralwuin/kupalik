@@ -3,6 +3,7 @@ import { api, errorText, type AppInfo, type SettingsView, type UpdateState } fro
 import type { Nav } from "../nav";
 import { loadProfile } from "../store";
 import { useLoad } from "../useLoad";
+import { Modal } from "../ui/Modal";
 import { ErrorState, Loading } from "../ui/States";
 import "./settings.css";
 
@@ -33,36 +34,49 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
   const [volume, setVolume] = useState(Math.round(s.volume * 100));
   const volTimer = useRef<number | undefined>(undefined);
 
-  // Değişiklik anında kaydedilir; kayıt başarısızsa eski değere dönülür.
-  const save = async (next: SettingsView) => {
-    const prev = s;
-    onChange(next);
-    setErr(null);
+  // Değişiklik ekranda anında görünür ve sırayla kaydedilir. Başarısız kayıt yalnızca kendi alanını geri alır.
+  const shown = useRef(s);
+  const saved = useRef(s);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const show = (patch: Partial<SettingsView>) => {
+    shown.current = { ...shown.current, ...patch };
+    onChange(shown.current);
+  };
+  const commit = async (patch: Partial<SettingsView>, send: (next: SettingsView) => Promise<void>): Promise<boolean> => {
     try {
-      await api.setSettings(next);
+      await send({ ...saved.current, ...patch });
+      saved.current = { ...saved.current, ...patch };
+      return true;
     } catch (e) {
-      onChange(prev);
+      const mine = (Object.keys(patch) as (keyof SettingsView)[]).filter((k) => shown.current[k] === patch[k]);
+      show(Object.fromEntries(mine.map((k) => [k, saved.current[k]])));
+      if (mine.includes("volume")) setVolume(Math.round(saved.current.volume * 100));
       setErr(errorText(e));
+      return false;
     }
   };
-
-  const setHidden = async (hidden: boolean) => {
-    const prev = s;
-    onChange({ ...s, showInLeaderboard: !hidden });
+  const save = (patch: Partial<SettingsView>) => {
+    show(patch);
     setErr(null);
-    try {
-      await api.setLeaderboardVisible(!hidden);
-    } catch (e) {
-      onChange(prev);
-      setErr(errorText(e));
-    }
+    const done = queue.current.then(() => commit(patch, api.setSettings));
+    queue.current = done;
+    return done;
+  };
+
+  const setHidden = (hidden: boolean) => {
+    const patch = { showInLeaderboard: !hidden };
+    show(patch);
+    setErr(null);
+    void commit(patch, () => api.setLeaderboardVisible(!hidden));
   };
 
   const onVolume = (v: number) => {
     setVolume(v);
     window.clearTimeout(volTimer.current);
     volTimer.current = window.setTimeout(() => {
-      save({ ...s, volume: v / 100 }).then(() => api.previewSound("gold").catch(() => {}));
+      save({ volume: v / 100 }).then((ok) => {
+        if (ok) api.previewSound("gold").catch(() => {});
+      });
     }, 300);
   };
 
@@ -84,17 +98,17 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
       <section className="group">
         <h2>Genel</h2>
         <Row title="Windows ile başlat" hint="Bilgisayar açılınca Kupalık tepside sessizce başlar; başarımları kaçırmazsın.">
-          <Switch label="Windows ile başlat" on={s.autostart} onToggle={() => save({ ...s, autostart: !s.autostart })} />
+          <Switch label="Windows ile başlat" on={s.autostart} onToggle={() => save({ autostart: !s.autostart })} />
         </Row>
       </section>
 
       <section className="group">
         <h2>Bildirimler</h2>
         <Row title="Başarım bildirimleri" hint="Başarım açtığın an ekranın altında küçük bir kutucuk.">
-          <Switch label="Başarım bildirimleri" on={s.notifications} onToggle={() => save({ ...s, notifications: !s.notifications })} />
+          <Switch label="Başarım bildirimleri" on={s.notifications} onToggle={() => save({ notifications: !s.notifications })} />
         </Row>
         <Row title="Ses" hint="Kupa seviyesine göre kısa bir ses.">
-          <Switch label="Ses" on={s.sound} disabled={!s.notifications} onToggle={() => save({ ...s, sound: !s.sound })} />
+          <Switch label="Ses" on={s.sound} disabled={!s.notifications} onToggle={() => save({ sound: !s.sound })} />
         </Row>
         <Row title="Ses seviyesi">
           <div className="vol">
@@ -126,16 +140,14 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
       </section>
 
       {confirm && (
-        <div className="modal" role="dialog" aria-modal="true" aria-label="Çıkış yap">
-          <div className="sheet confirm">
+        <Modal label="Çıkış yap" className="confirm" onClose={() => !leaving && setConfirm(false)}>
             <h2 className="serif">Çıkış yap</h2>
             <p className="t2">Çıkış yaparsan bu bilgisayarda başarımların yakalanmaz. Emin misin?</p>
             <div className="actions">
               <button className="btn" onClick={() => setConfirm(false)} disabled={leaving}>Vazgeç</button>
               <button className="btn accent" onClick={signOut} disabled={leaving} autoFocus>{leaving ? "Çıkış yapılıyor…" : "Evet, çıkış yap"}</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

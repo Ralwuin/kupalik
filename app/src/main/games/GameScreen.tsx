@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { api, type AchRow } from "../api";
 import type { Nav } from "../nav";
+import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
 import { fmtDate, fmtInt, fmtPercent, fmtPlaytime } from "../format";
 import { GameCover } from "../ui/GameCover";
 import { coverCandidates, steamAlternates } from "../ui/steamImg";
 import { Img } from "../ui/Img";
 import { EmptyState, ErrorState, Loading, TierDot } from "../ui/States";
-import { filterAchievements, type AchFilter } from "./games";
+import { completionPct, filterAchievements, type AchFilter } from "./games";
 import "./games.css";
 
 const FILTERS: { key: AchFilter; label: string }[] = [
@@ -18,7 +19,7 @@ const FILTERS: { key: AchFilter; label: string }[] = [
 ];
 
 export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
-  const { data, error, reload } = useLoad(() => api.game(gameId ?? ""), [gameId]);
+  const { data, error, reload } = useLoad(() => api.game(gameId ?? ""), [gameId, useRev()]);
   const [filter, setFilter] = useState<AchFilter>("all");
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
@@ -42,7 +43,7 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
           <h1 className="serif">{g.name}{g.isPlatinum && <span className="plat">Platin</span>}</h1>
           <div className="gprog big">
             <div className="bar"><i style={{ width: `${pct}%`, background: g.isPlatinum ? "var(--pl)" : undefined }} /></div>
-            <span className="mono">{fmtInt(g.unlocked)} / {fmtInt(g.total)} · %{Math.round(pct)}</span>
+            <span className="mono">{fmtInt(g.unlocked)} / {fmtInt(g.total)} · %{completionPct(g.unlocked, g.total)}</span>
           </div>
           <div className="tlab">
             <span><TierDot tier="bronze" />Bronz {fmtInt(t.bronze)}</span>
@@ -77,9 +78,11 @@ function AchLine({ a }: { a: AchRow }) {
   const locked = !a.unlockedAt;
   const noText = !a.description.trim();
   const secret = a.hidden && locked && !reveal && !noText;
+  // Kilitliyken gri simge; açılmazsa renklisi (soluk görünür).
+  const icons = (locked ? [a.iconGrayUrl, a.iconUrl] : [a.iconUrl]).flatMap((u) => (u ? steamAlternates(u) : []));
   return (
     <div className={`aline ${locked ? "locked" : ""}`}>
-      <Img src={locked ? (a.iconGrayUrl ?? a.iconUrl) : a.iconUrl} className="aic" />
+      <Img src={icons} className="aic" />
       <div className="amain">
         <div className="aname">{a.name}</div>
         {secret ? (

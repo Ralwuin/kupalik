@@ -1,4 +1,5 @@
 import "./toast.css";
+import { fmtPercent } from "../main/format";
 import { Img } from "../main/ui/Img";
 
 export type ToastTier = "bronze" | "silver" | "gold" | "platinum";
@@ -24,8 +25,6 @@ const LABEL: Record<ToastTier, string> = {
   platinum: "Platin",
 };
 
-const pct = (p: number) => "%" + p.toLocaleString("tr-TR", { maximumFractionDigits: 1 });
-
 function kicker(p: ToastPayload): string {
   if (p.kind === "summary") return "Başarımlar açıldı";
   if (p.kind === "platinum") return "Platin · Oyun tamamlandı";
@@ -50,7 +49,7 @@ export function Toast({ p, leaving }: { p: ToastPayload; leaving: boolean }) {
       {p.tier && p.kind !== "summary" && (
         <div className="r">
           <div className="tr" />
-          {p.percent != null && <div className="p">{pct(p.percent)}</div>}
+          {p.percent != null && <div className="p">{fmtPercent(p.percent)}</div>}
         </div>
       )}
     </div>

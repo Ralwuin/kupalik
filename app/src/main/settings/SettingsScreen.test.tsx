@@ -57,4 +57,24 @@ describe("SettingsScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Evet, çıkış yap" }));
     await waitFor(() => expect(calls.signOut).toHaveBeenCalledTimes(1));
   });
+
+  test("a delayed volume save does not undo a switch changed meanwhile", async () => {
+    render(<SettingsScreen nav={nav} />);
+    fireEvent.change(await screen.findByLabelText("Ses seviyesi"), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Windows ile başlat" }));
+    await waitFor(() => expect(calls.setSettings).toHaveBeenCalledTimes(2));
+    expect(calls.setSettings.mock.calls[1][0]).toMatchObject({ volume: 0.2, autostart: false });
+  });
+
+  test("a failed leaderboard save leaves the other settings alone", async () => {
+    let fail: (e: string) => void = () => {};
+    calls.setLeaderboardVisible.mockReturnValueOnce(new Promise((_, no) => { fail = no; }));
+    render(<SettingsScreen nav={nav} />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Sıralamada görünme" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Ses" }));
+    fail("Olmadı.");
+    await screen.findByText("Olmadı.");
+    expect(screen.getByRole("switch", { name: "Ses" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("switch", { name: "Sıralamada görünme" }).getAttribute("aria-checked")).toBe("false");
+  });
 });

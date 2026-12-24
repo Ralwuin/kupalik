@@ -1,8 +1,8 @@
 //! Motorun saf parçaları (Tauri'siz, test edilebilir): "Sen yokken" özeti, bekleyen kayıtların gönderimi,
 //! bildirim içeriğinin hazırlanması.
 
-use crate::api::{AchInfo, ApiError, RecordResult, SyncBatch};
-use crate::pending::PendingStore;
+use crate::api::{AchInfo, ApiError, RecordResult, SyncBatch, Totals};
+use crate::pending::PendingUnlock;
 use crate::scoring::{points_for, tier_for};
 use crate::toast_queue::{ToastKind, ToastPayload};
 use crate::util::fix_icon_url;
@@ -52,22 +52,37 @@ impl SyncPort for crate::api::Api {
     }
 }
 
+/// Steam yanıt vermezken üst üste en fazla bu kadar beklenir; sonrası yeniden deneme aralıklarına kalır.
+const MAX_STALLS: u32 = 10;
+
 /// `sync-games`'i kalan kalmayana kadar çağırır; Steam ya da sunucu yavaşla derse `pause` bekler.
-/// Başka bir hata olursa onu döndürür (aktarım bitmiş sayılmasın).
+/// Üst üste `MAX_STALLS` beklemede hiç ilerleme olmazsa ya da başka bir hatada vazgeçer (aktarım bitmiş sayılmasın).
 pub async fn drain_sync(api: &impl SyncPort, mut on_progress: impl FnMut(u32), pause: Duration) -> Result<(), ApiError> {
+    let mut least = u32::MAX;
+    let mut stalls = 0;
     loop {
         match api.sync_games().await {
             Ok(b) => {
                 on_progress(b.remaining);
-                if b.rate_limited {
-                    tokio::time::sleep(pause).await;
-                } else if b.remaining == 0 {
-                    return Ok(());
+                if b.remaining < least {
+                    least = b.remaining;
+                    stalls = 0;
+                }
+                if !b.rate_limited {
+                    if b.remaining == 0 {
+                        return Ok(());
+                    }
+                    continue;
                 }
             }
-            Err(ApiError::RateLimited) => tokio::time::sleep(pause).await,
+            Err(ApiError::RateLimited) => {}
             Err(e) => return Err(e),
         }
+        stalls += 1;
+        if stalls > MAX_STALLS {
+            return Err(ApiError::RateLimited);
+        }
+        tokio::time::sleep(pause).await;
     }
 }
 
@@ -87,42 +102,61 @@ impl ApiPort for crate::api::Api {
     }
 }
 
-/// Uygulama kapalıyken kazanılan başarım sayısı: senkron öncesi/sonrası farkından canlı yakalananlar düşülür.
-pub fn offline_summary(before: u64, after: u64, caught_live: u64) -> Option<u32> {
-    let n = after.saturating_sub(before).saturating_sub(caught_live);
+/// Uygulama kapalıyken kazanılan başarım sayısı: senkron öncesi/sonrası farkından zaten kutlananlar (canlı
+/// yakalananlar ve önceki çalışmadan gönderilmeyi bekleyenler) düşülür.
+pub fn offline_summary(before: u64, after: u64, celebrated: u64) -> Option<u32> {
+    let n = after.saturating_sub(before).saturating_sub(celebrated);
     (n > 0).then_some(n as u32)
 }
 
-/// Bekleyen kayıtları gönderir. Kaydedilen ve Steam'in doğrulamadığı (`NotVerified`) adlar listeden çıkar;
-/// bağlantı yoksa/geçici hatada kalır. Döner: kaydedilen sayısı.
-/// Bekleyen açılışları oyun başına tek istekle gönderir. Oturum geçersizse (`Unauthorized`) durur ve bunu bildirir;
-/// bekleyenler silinmez.
-pub async fn flush_pending(api: &impl ApiPort, store: &mut PendingStore) -> Result<usize, ApiError> {
+/// Bekleyenlerin gönderim sonucu; listeyi değiştirmek çağıranın işidir (ağ beklenirken liste kilitli kalmasın).
+#[derive(Debug, Default, PartialEq)]
+pub struct FlushOutcome {
+    /// Listeden çıkacaklar: kaydedilenler ve Steam'in doğrulamadığı oyunlarınkiler.
+    pub done: Vec<PendingUnlock>,
+    /// Son başarılı kaydın bildirdiği toplamlar.
+    pub totals: Option<Totals>,
+    /// Oturum geçersiz: gönderim yarıda durdu.
+    pub unauthorized: bool,
+    /// Bu gönderimle platini tamamlanan oyunlar ve platin puanları.
+    pub platinums: Vec<(u32, Option<u32>)>,
+}
+
+/// Bekleyen açılışları oyun başına (en çok 200 adlık parçalarla) gönderir. Bağlantı yoksa ya da geçici hatada
+/// o parça beklemede kalır; oturum geçersizse durur.
+pub async fn flush_pending(api: &impl ApiPort, items: &[PendingUnlock]) -> FlushOutcome {
     let mut by_app: BTreeMap<u32, Vec<String>> = BTreeMap::new();
-    for p in store.all() {
-        by_app.entry(p.app_id).or_default().push(p.api_name);
+    for p in items {
+        by_app.entry(p.app_id).or_default().push(p.api_name.clone());
     }
-    let mut recorded = 0;
-    for (app, all) in by_app {
+    let mut out = FlushOutcome::default();
+    for (app_id, all) in by_app {
         for names in name_chunks(&all) {
-            match api.record_unlock(app, names).await {
+            let mut finish = |n: &str| out.done.push(PendingUnlock { app_id, api_name: n.to_string() });
+            match api.record_unlock(app_id, names).await {
                 Ok(r) => {
-                    for x in &r.recorded {
-                        store.remove(app, &x.api_name);
-                        recorded += 1;
+                    r.recorded.iter().for_each(|x| finish(&x.api_name));
+                    if r.became_platinum {
+                        out.platinums.push((app_id, r.platinum_points));
                     }
+                    out.totals = Some(r.totals);
                 }
-                Err(ApiError::NotVerified) => {
-                    for n in names {
-                        store.remove(app, n);
-                    }
+                Err(ApiError::NotVerified) => names.iter().for_each(|n| finish(n)),
+                Err(ApiError::Unauthorized) => {
+                    out.unauthorized = true;
+                    return out;
                 }
-                Err(ApiError::Unauthorized) => return Err(ApiError::Unauthorized),
                 Err(_) => {}
             }
         }
     }
-    Ok(recorded)
+    out
+}
+
+/// Hesabın SteamID'si öğrenilmeden devam edilemez mi? Yerel durum başka hesabınsa ya da sahibi bilinmiyorsa (eski
+/// sürümden kalan) doğrulanmadan kullanılmaz; ilk aktarımda da beklenir, çünkü kimliksiz izleyici başlamaz.
+pub fn steam_id_required(state: &LocalState, user_id: &str) -> bool {
+    account_switched(state, user_id, None) || state.user_id.is_none() || (state.steam_id.is_none() && !state.setup_done)
 }
 
 /// Bildirim içeriği. Sunucudaki başarım bilgisi yoksa (`info = None`) yerel şemadaki adla, nötr çerçeveyle.
@@ -147,7 +181,7 @@ pub fn unlock_toast(app_id: u32, api_name: &str, local_name: Option<&str>, info:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{Recorded, Totals};
+    use crate::api::Recorded;
     use crate::scoring::Tier;
     use std::sync::Mutex;
 
@@ -156,6 +190,7 @@ mod tests {
         calls: Mutex<Vec<(u32, Vec<String>)>>,
         not_verified: u32,
         unauthorized: Mutex<bool>,
+        platinum: u32,
     }
 
     impl ApiPort for FakeApi {
@@ -163,6 +198,7 @@ mod tests {
             self.calls.lock().unwrap().push((app_id, names.to_vec()));
             let offline = *self.offline.lock().unwrap();
             let nv = app_id == self.not_verified;
+            let plat = app_id == self.platinum;
             let unauth = *self.unauthorized.lock().unwrap();
             let names = names.to_vec();
             async move {
@@ -178,9 +214,9 @@ mod tests {
                 Ok(RecordResult {
                     recorded: names.iter().map(|n| Recorded { api_name: n.clone(), tier: Tier::Silver, points: 40, rarity: Some(10.0) }).collect(),
                     missing: vec![],
-                    is_platinum: false,
-                    became_platinum: false,
-                    platinum_points: None,
+                    is_platinum: plat,
+                    became_platinum: plat,
+                    platinum_points: plat.then_some(300),
                     totals: Totals { total_points: 0, achievement_count: 0, platinum_count: 0 },
                 })
             }
@@ -202,15 +238,19 @@ mod tests {
         assert_eq!(back.steam_id, Some(7));
     }
 
+    fn items(list: &[(u32, &str)]) -> Vec<PendingUnlock> {
+        list.iter().map(|(a, n)| PendingUnlock { app_id: *a, api_name: n.to_string() }).collect()
+    }
+
+    fn fake(offline: bool, unauthorized: bool, not_verified: u32) -> FakeApi {
+        FakeApi { offline: Mutex::new(offline), calls: Mutex::new(vec![]), not_verified, unauthorized: Mutex::new(unauthorized), platinum: 77 }
+    }
+
     #[tokio::test]
     async fn flush_reports_an_expired_session_and_keeps_the_unlocks() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = PendingStore::open(tmp.path().join("p.json"));
-        store.add(10, "A");
-        store.add(20, "B");
-        let api = FakeApi { offline: Mutex::new(false), calls: Mutex::new(vec![]), not_verified: 0, unauthorized: Mutex::new(true) };
-        assert_eq!(flush_pending(&api, &mut store).await, Err(ApiError::Unauthorized));
-        assert_eq!(store.all().len(), 2);
+        let api = fake(false, true, 0);
+        let out = flush_pending(&api, &items(&[(10, "A"), (20, "B")])).await;
+        assert!(out.unauthorized && out.done.is_empty());
         assert_eq!(api.calls.lock().unwrap().len(), 1, "oturum geçersizse diğer oyunlar denenmez");
     }
 
@@ -223,29 +263,44 @@ mod tests {
 
     #[tokio::test]
     async fn pending_unlocks_are_sent_on_reconnect() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = PendingStore::open(tmp.path().join("p.json"));
-        store.add(10, "A");
-        store.add(10, "B");
-        store.add(20, "C");
-        let api = FakeApi { offline: Mutex::new(true), calls: Mutex::new(vec![]), not_verified: 0, unauthorized: Mutex::new(false) };
-        assert_eq!(flush_pending(&api, &mut store).await, Ok(0));
-        assert_eq!(store.all().len(), 3, "çevrimdışıyken hiçbiri silinmez");
+        let all = items(&[(10, "A"), (10, "B"), (20, "C")]);
+        let api = fake(true, false, 0);
+        assert_eq!(flush_pending(&api, &all).await, FlushOutcome::default(), "çevrimdışıyken hiçbiri silinmez");
         *api.offline.lock().unwrap() = false;
-        assert_eq!(flush_pending(&api, &mut store).await, Ok(3));
-        assert!(store.all().is_empty());
+        let out = flush_pending(&api, &all).await;
+        assert_eq!(out.done, all);
+        assert!(out.totals.is_some(), "toplamlar yerel sayaca yazılır");
         let calls = api.calls.lock().unwrap();
         assert!(calls.iter().any(|(a, n)| *a == 10 && n.len() == 2), "aynı oyunun adları tek istekte gider");
     }
 
     #[tokio::test]
     async fn not_verified_games_are_dropped() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = PendingStore::open(tmp.path().join("p.json"));
-        store.add(30, "A");
-        let api = FakeApi { offline: Mutex::new(false), calls: Mutex::new(vec![]), not_verified: 30, unauthorized: Mutex::new(false) };
-        assert_eq!(flush_pending(&api, &mut store).await, Ok(0));
-        assert!(store.all().is_empty());
+        let all = items(&[(30, "A")]);
+        let out = flush_pending(&fake(false, false, 30), &all).await;
+        assert_eq!(out.done, all);
+        assert_eq!(out.totals, None);
+    }
+
+    #[tokio::test]
+    async fn flush_reports_games_that_became_platinum() {
+        let out = flush_pending(&fake(false, false, 0), &items(&[(10, "A"), (77, "SON")])).await;
+        assert_eq!(out.platinums, vec![(77, Some(300))], "canlı kayıttan önce gönderilse de platin kutlanabilsin");
+    }
+
+    #[test]
+    fn a_state_with_no_owner_waits_for_the_steam_id() {
+        let legacy = LocalState { steam_id: Some(7), setup_done: true, ..Default::default() };
+        assert!(steam_id_required(&legacy, "u1"), "sahibi bilinmeyen durum doğrulanmadan bu hesaba bağlanmaz");
+    }
+
+    #[test]
+    fn the_first_import_waits_for_the_steam_id() {
+        assert!(steam_id_required(&LocalState::default(), "u1"));
+        let ready = LocalState { user_id: Some("u1".into()), steam_id: Some(7), setup_done: true, ..Default::default() };
+        assert!(!steam_id_required(&ready, "u1"));
+        assert!(steam_id_required(&ready, "u2"), "başka hesabın SteamID'si kullanılmaz");
+        assert!(!steam_id_required(&LocalState { steam_id: None, ..ready }, "u1"), "kurulumu bitmiş eski durum beklemez");
     }
 
     #[test]
@@ -304,16 +359,10 @@ mod tests {
 
     #[tokio::test]
     async fn flush_splits_a_large_game_into_server_sized_requests() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = PendingStore::open(tmp.path().join("p.json"));
-        for i in 0..250 {
-            store.add(10, &format!("N{i}"));
-        }
-        let api = FakeApi { offline: Mutex::new(false), calls: Mutex::new(vec![]), not_verified: 0, unauthorized: Mutex::new(false) };
-        assert_eq!(flush_pending(&api, &mut store).await, Ok(250));
-        let calls = api.calls.lock().unwrap();
-        assert!(calls.iter().all(|(_, n)| n.len() <= MAX_NAMES_PER_REQUEST));
-        assert!(store.all().is_empty());
+        let all: Vec<PendingUnlock> = (0..250).map(|i| PendingUnlock { app_id: 10, api_name: format!("N{i}") }).collect();
+        let api = fake(false, false, 0);
+        assert_eq!(flush_pending(&api, &all).await.done.len(), 250);
+        assert!(api.calls.lock().unwrap().iter().all(|(_, n)| n.len() <= MAX_NAMES_PER_REQUEST));
     }
 
     struct FakeSync {
@@ -337,6 +386,14 @@ mod tests {
         let mut seen = vec![];
         assert_eq!(drain_sync(&api, |n| seen.push(n), Duration::ZERO).await, Ok(()));
         assert_eq!(seen, vec![5, 2, 0]);
+    }
+
+    #[tokio::test]
+    async fn drain_gives_up_when_nothing_moves() {
+        let api = FakeSync { answers: Mutex::new((0..100).map(|_| batch(5, true)).collect()) };
+        assert_eq!(drain_sync(&api, |_| {}, Duration::ZERO).await, Err(ApiError::RateLimited));
+        let api = FakeSync { answers: Mutex::new((0..100).rev().map(|n| batch(n, n > 0)).collect()) };
+        assert_eq!(drain_sync(&api, |_| {}, Duration::ZERO).await, Ok(()), "yavaş da olsa ilerliyorsa sürer");
     }
 
     #[tokio::test]

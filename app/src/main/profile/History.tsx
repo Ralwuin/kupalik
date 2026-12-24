@@ -7,7 +7,7 @@ import { buildYears, chartScale, sinceYear, firstYear } from "./timeline";
 export function History(props: { rows: MonthCount[] | null; error: string | null; total: number; onRetry: () => void }) {
   const [open, setOpen] = useState(false);
   const now = new Date();
-  const years = useMemo(() => buildYears(props.rows ?? [], now), [props.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const years = useMemo(() => buildYears(props.rows ?? [], now), [props.rows, now.getFullYear()]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState(now.getFullYear());
   const [picking, setPicking] = useState(false);
   const pickRef = useRef<HTMLDivElement>(null);

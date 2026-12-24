@@ -1,4 +1,5 @@
 /* Profil düzenleme, kırpma ve vitrin seçimi. */
+.edit-screen { border: 0; margin: 0; padding: 0; min-width: 0; }
 .edit-screen .cover { position: relative; height: 190px; }
 .edit-screen .cover .cv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .7; }
 .edit-screen .cover.none { background: radial-gradient(ellipse at 30% 0%, #1d232c 0%, var(--bg) 70%); border-bottom: 1px dashed var(--ln2); }

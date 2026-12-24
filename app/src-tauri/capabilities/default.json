@@ -4,7 +4,6 @@
   "description": "Ana pencere ve bildirim penceresi için izinler",
   "windows": ["main", "toast"],
   "permissions": [
-    "core:default",
-    "opener:default"
+    "core:default"
   ]
 }

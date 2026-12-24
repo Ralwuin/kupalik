@@ -120,10 +120,9 @@ impl Api {
             _ => ApiError::Unauthorized,
         })?;
         // Yenileme sürerken oturum kapandıysa yeni token kaydedilmez (yeni hesabın oturumunu ezmesin).
-        if !self.is_active() {
+        if !auth::store_refresh_token_if(&fresh.refresh_token, || self.is_active()) {
             return Err(ApiError::Unauthorized);
         }
-        let _ = auth::store_refresh_token(&fresh.refresh_token);
         *s = fresh;
         Ok(())
     }

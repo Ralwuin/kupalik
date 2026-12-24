@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { api, errorText, type AchCard, type MonthCount, type ProfileView, type SectionType } from "../api";
+import { api, type AchCard, type ProfileView, type SectionType } from "../api";
 import { SECTION_INFO } from "../sections";
 import type { Nav } from "../nav";
 import { loadProfile } from "../store";
+import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
 import { fmtInt, fmtPercent, timeAgoTr } from "../format";
 import { GameCover } from "../ui/GameCover";
@@ -15,18 +15,10 @@ const SHELF = 8;
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 export function ProfileScreen({ nav }: { nav: Nav }) {
-  const { data: p, error, reload } = useLoad(() => loadProfile());
-  const [rows, setRows] = useState<MonthCount[] | null>(null);
-  const [histErr, setHistErr] = useState<string | null>(null);
-
-  // Geçmiş tek istekte gelir; başlıktaki "… yılından beri" için profil açılınca arka planda alınır, grafik Göster'le açılır.
-  const loadHistory = () => {
-    setHistErr(null);
-    api.timeline(tz()).then(setRows).catch((e) => setHistErr(errorText(e)));
-  };
-  useEffect(() => {
-    if (p) loadHistory();
-  }, [p]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rev = useRev();
+  const { data: p, error, reload } = useLoad(() => loadProfile(), [rev]);
+  // Geçmiş tek istekte gelir; başlıktaki "… yılından beri" için baştan alınır, grafik Göster'le açılır.
+  const hist = useLoad(() => api.timeline(tz()), [rev]);
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!p) return <Loading />;
@@ -35,7 +27,7 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
       <Header p={p} onEdit={() => nav.go({ name: "edit" })} />
       <div className="pad">
         <TierBar p={p} />
-        <History rows={rows} error={histErr} total={p.achievementCount} onRetry={loadHistory} />
+        <History rows={hist.data} error={hist.error} total={p.achievementCount} onRetry={hist.reload} />
         {p.sections.length === 0 ? (
           <div className="box profile-empty">
             <p>Profilin henüz boş. Vitrin ekleyip neleri göstereceğini sen seç.</p>

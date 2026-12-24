@@ -12,6 +12,7 @@ vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(empty) }));
 const card = (n: string) => ({ gameId: "steam:1", appId: 1, gameName: "Oyun", apiName: n, name: n, iconUrl: null, percent: 1, tier: "gold" as const, points: 0, unlockedAt: "2026-01-01T00:00:00Z" });
 vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { timeline: () => timeline() } }));
 
+import { History } from "./History";
 import { ProfileScreen } from "./ProfileScreen";
 
 const nav = { screen: { name: "profile" as const }, canBack: false, go: vi.fn(), back: vi.fn() };
@@ -62,5 +63,19 @@ describe("ProfileScreen", () => {
     await screen.findByText("Yeni Oyuncu");
     expect(document.body.textContent).not.toMatch(/puan/i);
     expect(document.body.textContent).not.toContain("0 / 100");
+  });
+
+  test("the new year appears in the list even if the window stayed open", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 0));
+    const rows = [{ year: 2026, month: 12, unlocks: 3, platinums: 0 }];
+    const el = () => <History rows={rows} error={null} total={3} onRetry={() => {}} />;
+    const { rerender } = render(el());
+    vi.setSystemTime(new Date(2027, 0, 1, 10, 0));
+    rerender(el());
+    fireEvent.click(screen.getByRole("button", { name: /Başarım geçmişin/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Yıl seç/ }));
+    expect(screen.getAllByRole("option")[0].textContent).toContain("2027");
+    vi.useRealTimers();
   });
 });

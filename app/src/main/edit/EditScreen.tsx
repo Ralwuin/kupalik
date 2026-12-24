@@ -10,23 +10,28 @@ import { ErrorState, Loading, tierColor } from "../ui/States";
 import { Cropper } from "./Cropper";
 import { openImage } from "./image";
 import { cardKey, SHOWCASE_MAX, ShowcasePicker } from "./ShowcasePicker";
+import "./edit.css";
 
 /** Kullanıcının kendi yüklediği görsel mi (Steam fotoğrafı değil)? */
 const isOwnMedia = (url: string | null) => !!url && url.includes("/storage/v1/object/public/profile-media/");
-import "./edit.css";
 
 const BIO_MAX = 160;
-type Media = { kind: "keep" } | { kind: "set"; bytes: Uint8Array; url: string } | { kind: "remove" };
+/** `saved`: sunucuya işlendi; sonraki adım başarısız olup yeniden kaydedilirse bir daha gönderilmez. */
+type Media = { kind: "keep"; saved?: boolean } | { kind: "set"; bytes: Uint8Array; url: string; saved?: boolean } | { kind: "remove"; saved?: boolean };
+const KINDS: MediaKind[] = ["cover", "avatar"];
+const keys = (list: AchCard[]) => list.map(cardKey).join("|");
 
-export function EditScreen({ nav }: { nav: Nav }) {
+/** `onDirty`: kaydedilmemiş değişiklik var mı (menüden çıkarken sorulur). */
+export function EditScreen({ nav, onDirty }: { nav: Nav; onDirty?: (dirty: boolean) => void }) {
   const { data, error, reload } = useLoad(() => loadProfile());
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!data) return <Loading />;
-  return <EditForm p={data} nav={nav} />;
+  return <EditForm p={data} nav={nav} onDirty={onDirty} />;
 }
 
-function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
+function EditForm({ p, nav, onDirty }: { p: ProfileView; nav: Nav; onDirty?: (dirty: boolean) => void }) {
   const [bio, setBio] = useState(p.bio ?? "");
+  const bioLen = [...bio].length; // emoji tek karakter sayılır (sunucudaki sınır da böyle)
   const [showcase, setShowcase] = useState<AchCard[]>(p.showcase);
   const [sections, setSections] = useState<SectionType[]>(p.sections);
   const [adding, setAdding] = useState(false);
@@ -82,14 +87,17 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
     setBusy(true);
     setErr(null);
     try {
-      for (const kind of ["cover", "avatar"] as MediaKind[]) {
+      for (const kind of KINDS) {
         const m = media[kind];
+        if (m.kind === "keep" || m.saved) continue;
         if (m.kind === "set") await api.uploadMedia(kind, m.bytes);
-        if (m.kind === "remove") await api.removeMedia(kind);
+        else await api.removeMedia(kind);
+        invalidate();
+        setMedia((all) => ({ ...all, [kind]: { ...m, saved: true } }));
       }
       await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null, sections });
       invalidate();
-      nav.go({ name: "profile" });
+      if (open.current) nav.go({ name: "profile" });
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -97,10 +105,23 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
     }
   };
 
+  const dirty =
+    bio !== (p.bio ?? "") || keys(showcase) !== keys(p.showcase) || sections.join() !== p.sections.join() || KINDS.some((k) => media[k].kind !== "keep" && !media[k].saved);
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
+  // Ekrandan çıkıldıysa geç biten kayıt kullanıcıyı başka ekrandan profile çekmez.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      onDirty?.(false);
+    };
+  }, [onDirty]);
+
   const cover = shown("cover");
   const avatar = shown("avatar");
   return (
-    <div className="edit-screen">
+    <fieldset className="edit-screen" disabled={busy}>
       <div className={`cover ${cover ? "" : "none"}`}>
         {cover && <Img src={cover} className="cv" />}
         <div className="cover-tools">
@@ -125,8 +146,8 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
 
         <label className="field">
           <span className="lbl">Tanıtım</span>
-          <textarea aria-label="Tanıtım" rows={3} value={bio} placeholder="Kendinden kısaca bahset" onChange={(e) => setBio(e.target.value.slice(0, BIO_MAX))} />
-          <span className={`count mono ${bio.length >= BIO_MAX ? "max" : ""}`}>{bio.length} / {BIO_MAX}</span>
+          <textarea aria-label="Tanıtım" rows={3} value={bio} placeholder="Kendinden kısaca bahset" onChange={(e) => setBio([...e.target.value].slice(0, BIO_MAX).join(""))} />
+          <span className={`count mono ${bioLen >= BIO_MAX ? "max" : ""}`}>{bioLen} / {BIO_MAX}</span>
         </label>
 
         <div className="field">
@@ -213,6 +234,6 @@ function EditForm({ p, nav }: { p: ProfileView; nav: Nav }) {
         />
       )}
       {picker && <ShowcasePicker selected={showcase} onToggle={toggle} onClose={() => setPicker(false)} />}
-    </div>
+    </fieldset>
   );
 }

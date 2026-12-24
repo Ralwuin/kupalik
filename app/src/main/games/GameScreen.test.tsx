@@ -47,4 +47,14 @@ describe("GameScreen", () => {
     expect(screen.queryByText("Sır")).toBeNull();
     expect(screen.getByText("İlk Adım")).toBeTruthy();
   });
+
+  test("a locked achievement falls back to the coloured icon when the grey one does not open", async () => {
+    detail.achievements.push({ apiName: "I", name: "Simgeli", description: "", hidden: false, iconUrl: "https://ornek.test/renkli.jpg", iconGrayUrl: "https://ornek.test/gri.jpg", percent: 5, tier: "silver", points: 1, unlockedAt: null });
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    const img = (await screen.findByText("Simgeli")).closest(".aline")!.querySelector("img")!;
+    expect(img.src).toContain("gri");
+    fireEvent.error(img);
+    expect(document.querySelector<HTMLImageElement>(".aline img")?.src).toContain("renkli");
+    detail.achievements.pop();
+  });
 });

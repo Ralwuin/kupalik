@@ -65,4 +65,29 @@ describe("ShowcasePicker", () => {
     vi.useRealTimers();
     searchImpl = () => Promise.resolve([]);
   });
+
+  test("Escape first goes back to the game list, then closes", async () => {
+    const onClose = vi.fn();
+    render(<ShowcasePicker selected={[]} onToggle={() => {}} onClose={onClose} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Eski Oyun/ }));
+    await screen.findByRole("button", { name: /^Nadir/ });
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /Yeni Oyun/ }), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("an old search error disappears with the next search", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    searchImpl = () => Promise.reject("Arama olmadı.");
+    render(<ShowcasePicker selected={[]} onToggle={() => {}} onClose={() => {}} />);
+    await screen.findByRole("button", { name: /Yeni Oyun/ });
+    fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "es" } });
+    await act(async () => { vi.advanceTimersByTime(400); });
+    expect(screen.getByText("Arama olmadı.")).toBeTruthy();
+    searchImpl = () => Promise.resolve([]);
+    fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "esk" } });
+    expect(screen.queryByText("Arama olmadı.")).toBeNull();
+    vi.useRealTimers();
+  });
 });

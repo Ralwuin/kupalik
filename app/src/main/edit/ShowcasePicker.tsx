@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type AchCard, type GameRow } from "../api";
 import { fmtInt, fmtPercent } from "../format";
 import { fold, sortGames } from "../games/games";
 import { loadGames } from "../store";
 import { GameCover } from "../ui/GameCover";
 import { Img } from "../ui/Img";
+import { Modal } from "../ui/Modal";
 import { TierDot } from "../ui/States";
 
 export const SHOWCASE_MAX = 4;
@@ -21,17 +22,19 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
   const [gameAchs, setGameAchs] = useState<AchCard[] | null>(null);
   const [found, setFound] = useState<AchCard[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [gamesErr, setGamesErr] = useState<string | null>(null);
   const full = props.selected.length >= SHOWCASE_MAX;
   const chosen = new Set(props.selected.map(cardKey));
 
   useEffect(() => {
-    loadGames().then((g) => setGames(sortGames(g.filter((x) => x.unlocked > 0), "recent"))).catch((e) => setErr(errorText(e)));
+    loadGames().then((g) => setGames(sortGames(g.filter((x) => x.unlocked > 0), "recent"))).catch((e) => setGamesErr(errorText(e)));
   }, []);
 
   // Oyun seçiliyken: o oyunun açılmış başarımları, en nadirden yaygına.
   useEffect(() => {
     if (!game) return;
     setGameAchs(null);
+    setErr(null);
     let live = true; // başka bir oyuna geçildiyse geç gelen yanıt yok sayılır
     api
       .game(game.gameId)
@@ -53,6 +56,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
   // Oyun listesindeyken yazılan metin başarım adlarında da aranır (sunucuda, 300 ms gecikmeli).
   useEffect(() => {
     setFound(null);
+    if (!game) setErr(null);
     if (game || !q.trim()) return;
     let live = true; // yazı değiştiyse eski aramanın geç gelen sonucu yok sayılır
     const t = setTimeout(
@@ -65,11 +69,13 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
     };
   }, [q, game]);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [props]);
+  // Listeyle oyun arasında geçince tıklanan satır kaybolur: odak arama kutusuna döner.
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => search.current?.focus(), [game]);
+  const backToGames = () => {
+    setGame(null);
+    setQ("");
+  };
 
   const shownGames = useMemo(() => {
     const n = fold(q.trim());
@@ -94,23 +100,23 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
   };
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label="Vitrine başarım seç">
-      <div className="sheet pick-sheet">
+    <Modal label="Vitrine başarım seç" className="pick-sheet" onClose={game ? backToGames : props.onClose}>
         <div className="pick-head">
           <h2 className="serif">Vitrine başarım seç</h2>
           <span className="t3">{full ? `Vitrin dolu (${SHOWCASE_MAX}/${SHOWCASE_MAX})` : `${props.selected.length}/${SHOWCASE_MAX} seçili`}</span>
         </div>
         {game && (
           <div className="pick-crumb">
-            <button className="link" onClick={() => { setGame(null); setQ(""); }}>← Oyunlar</button>
+            <button className="link" onClick={backToGames}>← Oyunlar</button>
             <b>{game.name}</b>
           </div>
         )}
-        <input className="search" type="search" placeholder={game ? "Bu oyundaki başarımlarda ara" : "Oyun ya da başarım ara"} value={q} autoFocus onChange={(e) => setQ(e.target.value)} aria-label="Ara" />
+        <input className="search" type="search" placeholder={game ? "Bu oyundaki başarımlarda ara" : "Oyun ya da başarım ara"} value={q} ref={search} onChange={(e) => setQ(e.target.value)} aria-label="Ara" />
         <div className="pick-list">
           {err && <p className="err">{err}</p>}
+          {!game && gamesErr && <p className="err">{gamesErr}</p>}
           {game ? (
-            gameAchs === null ? <p className="t3 pick-empty">Yükleniyor…</p> : shownAchs.length === 0 ? <p className="t3 pick-empty">Eşleşen başarım yok.</p> : shownAchs.map(pickButton)
+            gameAchs === null ? err ? null : <p className="t3 pick-empty">Yükleniyor…</p> : shownAchs.length === 0 ? <p className="t3 pick-empty">Eşleşen başarım yok.</p> : shownAchs.map(pickButton)
           ) : (
             <>
               {found && found.length > 0 && (
@@ -120,7 +126,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
                   <div className="pick-sec">Oyunlar</div>
                 </>
               )}
-              {games === null && !err && <p className="t3 pick-empty">Yükleniyor…</p>}
+              {games === null && !gamesErr && <p className="t3 pick-empty">Yükleniyor…</p>}
               {games !== null && shownGames.length === 0 && !found?.length && <p className="t3 pick-empty">Eşleşen oyun ya da başarım yok.</p>}
               {shownGames.map((g) => (
                 <button key={g.gameId} className="pick game" onClick={() => { setGame(g); setQ(""); }}>
@@ -137,7 +143,6 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
         <div className="actions">
           <button className="btn accent" onClick={props.onClose}>Tamam</button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

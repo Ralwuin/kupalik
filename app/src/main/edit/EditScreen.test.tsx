@@ -9,6 +9,7 @@ const profile: ProfileView = {
   showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true, sections: ["featured"], rarest: [],
 };
 const saveProfile = vi.fn();
+const removeMedia = vi.fn();
 vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(profile), loadGames: () => Promise.resolve([]), invalidate: () => {} }));
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
@@ -16,7 +17,7 @@ vi.mock("../api", async (orig) => ({
     searchUnlocked: () => Promise.resolve([card("A"), card("D"), card("E")]),
     saveProfile: (e: unknown) => saveProfile(e),
     uploadMedia: vi.fn(),
-    removeMedia: vi.fn(),
+    removeMedia: (k: string) => removeMedia(k),
   },
 }));
 
@@ -102,5 +103,30 @@ describe("EditScreen showcases", () => {
     expect(screen.getByRole("menu")).toBeTruthy();
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  test("the bio limit counts an emoji as one character and never cuts it in half", async () => {
+    render(<EditScreen nav={nav} />);
+    const bio = (await screen.findByLabelText("Tanıtım")) as HTMLTextAreaElement;
+    fireEvent.change(bio, { target: { value: "a".repeat(159) + "🏆🏆" } });
+    expect(bio.value).toBe("a".repeat(159) + "🏆");
+    expect(screen.getByText("160 / 160")).toBeTruthy();
+  });
+
+  test("a saved step is not repeated after a later step fails, and nothing can change while saving", async () => {
+    profile.coverUrl = "https://x.supabase.co/storage/v1/object/public/profile-media/u/cover.webp?v=1";
+    removeMedia.mockReset().mockResolvedValue(undefined);
+    let fail: (e: string) => void = () => {};
+    saveProfile.mockReset().mockReturnValueOnce(new Promise((_, no) => { fail = no; })).mockResolvedValue(undefined);
+    render(<EditScreen nav={nav} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Kaldır" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("Tanıtım").matches(":disabled")).toBe(true);
+    await act(async () => fail("Olmadı."));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(2));
+    expect(removeMedia).toHaveBeenCalledTimes(1);
+    profile.coverUrl = null;
   });
 });

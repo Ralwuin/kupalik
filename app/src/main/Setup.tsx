@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { useStatus } from "./status";
 import "./setup.css";
 
 export interface Status {
@@ -22,17 +22,9 @@ const timeAgo = (ts: number) => {
 
 // Giriş, ilk kurulum ve durum; kurulum bitince pencere profil, oyunlar ve ayarlar ekranlarına geçer.
 export function Setup() {
-  const [st, setSt] = useState<Status | null>(null);
+  const st = useStatus();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    invoke<Status>("get_status").then(setSt);
-    const off = listen<Status>("status:changed", (e) => setSt(e.payload));
-    return () => {
-      off.then((f) => f());
-    };
-  }, []);
 
   const login = async () => {
     setBusy(true);

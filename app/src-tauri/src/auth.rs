@@ -65,7 +65,25 @@ pub fn parse_fragment(f: &str) -> Result<Session, AuthError> {
     Ok(Session { access_token: at.clone(), refresh_token: rt.clone(), expires_at, user_id })
 }
 
+/// Kasaya yazma ve silme sırayla yapılır.
+static VAULT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Yenilenen tokenı yalnızca oturum hâlâ geçerliyse saklar; kontrol ile yazma arasına yeni bir giriş giremez.
+pub fn store_refresh_token_if(token: &str, active: impl Fn() -> bool) -> bool {
+    let _v = VAULT.lock().unwrap_or_else(|e| e.into_inner());
+    if !active() {
+        return false;
+    }
+    let _ = write_token(token);
+    true
+}
+
 pub fn store_refresh_token(token: &str) -> Result<(), AuthError> {
+    let _v = VAULT.lock().unwrap_or_else(|e| e.into_inner());
+    write_token(token)
+}
+
+fn write_token(token: &str) -> Result<(), AuthError> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
         .and_then(|e| e.set_password(token))
         .map_err(|e| AuthError::Keyring(e.to_string()))
@@ -76,6 +94,7 @@ pub fn load_refresh_token() -> Option<String> {
 }
 
 pub fn clear() {
+    let _v = VAULT.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(e) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
         let _ = e.delete_credential();
     }

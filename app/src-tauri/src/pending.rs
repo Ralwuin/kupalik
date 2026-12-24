@@ -18,27 +18,36 @@ pub struct PendingUnlock {
 pub struct PendingStore {
     path: PathBuf,
     items: BTreeSet<PendingUnlock>,
+    /// Son yazım başarısız oldu: diskteki liste geride.
+    unsaved: bool,
 }
 
 impl PendingStore {
     /// `path` yoksa ya da okunamıyorsa boş başlar.
     pub fn open(path: PathBuf) -> Self {
         let items = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        Self { path, items }
+        Self { path, items, unsaved: false }
     }
 
-    fn save(&self) {
-        let _ = crate::util::write_atomic(&self.path, &serde_json::to_string(&self.items).unwrap_or_default());
+    fn save(&mut self) {
+        self.unsaved = crate::util::write_atomic(&self.path, &serde_json::to_string(&self.items).unwrap_or_default()).is_err();
     }
 
-    pub fn add(&mut self, app_id: u32, api_name: &str) {
-        if self.items.insert(PendingUnlock { app_id, api_name: api_name.to_string() }) {
+    /// Birden çok açılışı tek yazımla ekler. Döner: hepsi diskte mi?
+    pub fn add_all(&mut self, items: impl IntoIterator<Item = PendingUnlock>) -> bool {
+        let before = self.items.len();
+        self.items.extend(items);
+        if self.items.len() != before || self.unsaved {
             self.save();
         }
+        !self.unsaved
     }
 
-    pub fn remove(&mut self, app_id: u32, api_name: &str) {
-        if self.items.remove(&PendingUnlock { app_id, api_name: api_name.to_string() }) {
+    /// Birden çok açılışı tek yazımla çıkarır.
+    pub fn remove_all(&mut self, items: &[PendingUnlock]) {
+        let before = self.items.len();
+        self.items.retain(|x| !items.contains(x));
+        if self.items.len() != before {
             self.save();
         }
     }
@@ -53,6 +62,10 @@ impl PendingStore {
 mod tests {
     use super::*;
 
+    fn item(app_id: u32, name: &str) -> PendingUnlock {
+        PendingUnlock { app_id, api_name: name.into() }
+    }
+
     #[test]
     fn retry_delays_match_spec() {
         assert_eq!(retry_delays(), [5, 15, 45, 120]);
@@ -63,9 +76,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("pending.json");
         let mut s = PendingStore::open(path.clone());
-        s.add(10, "A");
-        s.add(11, "B");
-        s.remove(11, "B");
+        s.add_all([item(10, "A"), item(11, "B")]);
+        s.remove_all(&[item(11, "B")]);
         let again = PendingStore::open(path);
         assert_eq!(again.all(), vec![PendingUnlock { app_id: 10, api_name: "A".into() }]);
     }
@@ -74,9 +86,21 @@ mod tests {
     fn pending_store_ignores_duplicates() {
         let tmp = tempfile::tempdir().unwrap();
         let mut s = PendingStore::open(tmp.path().join("p.json"));
-        s.add(10, "A");
-        s.add(10, "A");
+        s.add_all([item(10, "A")]);
+        s.add_all([item(10, "A")]);
         assert_eq!(s.all().len(), 1);
+    }
+
+    #[test]
+    fn a_failed_write_is_reported_and_retried_with_the_next_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let blocker = tmp.path().join("engel");
+        std::fs::write(&blocker, "").unwrap();
+        let mut s = PendingStore::open(blocker.join("p.json"));
+        assert!(!s.add_all([item(1, "A")]));
+        std::fs::remove_file(&blocker).unwrap();
+        assert!(s.add_all([item(1, "A")]), "aynı kayıt yeniden gelince de yazılır");
+        assert_eq!(PendingStore::open(blocker.join("p.json")).all(), vec![item(1, "A")]);
     }
 
     #[test]
@@ -85,5 +109,16 @@ mod tests {
         let path = tmp.path().join("p.json");
         std::fs::write(&path, "{bozuk").unwrap();
         assert!(PendingStore::open(path).all().is_empty());
+    }
+
+    #[test]
+    fn many_unlocks_are_added_and_removed_together() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("p.json");
+        let mut s = PendingStore::open(path.clone());
+        s.add_all([item(1, "A"), item(1, "B"), item(1, "C")]);
+        assert_eq!(PendingStore::open(path.clone()).all().len(), 3);
+        s.remove_all(&[item(1, "A"), item(1, "C")]);
+        assert_eq!(PendingStore::open(path).all(), vec![item(1, "B")]);
     }
 }

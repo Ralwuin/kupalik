@@ -2,11 +2,12 @@ import { useMemo, useState } from "react";
 import type { GameRow } from "../api";
 import type { Nav } from "../nav";
 import { loadGames } from "../store";
+import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
 import { fmtInt, timeAgoTr } from "../format";
 import { GameCover } from "../ui/GameCover";
 import { EmptyState, ErrorState, Loading } from "../ui/States";
-import { searchGames, sortGames, type SortMode } from "./games";
+import { completionPct, searchGames, sortGames, type SortMode } from "./games";
 import "./games.css";
 
 const SORTS: { key: SortMode; label: string }[] = [
@@ -17,7 +18,7 @@ const SORTS: { key: SortMode; label: string }[] = [
 
 export function GamesScreen({ nav }: { nav: Nav }) {
   const initialPlatinum = nav.screen.name === "games" && nav.screen.filter === "platinum";
-  const { data, error, reload } = useLoad(() => loadGames());
+  const { data, error, reload } = useLoad(() => loadGames(), [useRev()]);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortMode>("recent");
   const [onlyPlat, setOnlyPlat] = useState(initialPlatinum);
@@ -61,7 +62,7 @@ export function GamesScreen({ nav }: { nav: Nav }) {
 }
 
 function GameLine({ g, onOpen }: { g: GameRow; onOpen: () => void }) {
-  const pct = g.total ? Math.round((g.unlocked / g.total) * 100) : 0;
+  const pct = completionPct(g.unlocked, g.total);
   return (
     <button className={`gline ${g.total === 0 ? "dim" : ""}`} onClick={onOpen}>
       <GameCover appId={g.appId} name={g.name} kind="header" headerUrl={g.headerUrl} />

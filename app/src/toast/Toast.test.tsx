@@ -10,4 +10,11 @@ describe("Toast", () => {
     expect(container.textContent).not.toContain("101");
     expect(container.textContent).toContain("Nadir");
   });
+
+  test("a very rare achievement never reads as %0", () => {
+    const { container } = render(
+      <Toast p={{ kind: "unlock", appId: 1, tier: "gold", title: "Nadir", description: "", iconUrl: null, gameName: "Oyun", percent: 0.04, points: null, levelUp: null, extraCount: null }} leaving={false} />,
+    );
+    expect(container.querySelector(".p")?.textContent).toBe("%0,04");
+  });
 });

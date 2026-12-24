@@ -33,10 +33,10 @@ async fn api(engine: &Arc<Engine>) -> Res<Arc<Api>> {
     engine.api().await.ok_or_else(|| SIGNED_OUT.to_string())
 }
 
-/// Hata metni; oturum kalıcı olarak geçersizse motor da "giriş yapılmamış" durumuna geçer.
-async fn fail(engine: &Arc<Engine>, e: ApiError) -> String {
+/// Hata metni; bu isteğin oturumu kalıcı olarak geçersizse motor da "giriş yapılmamış" durumuna geçer.
+async fn fail(engine: &Arc<Engine>, api: &Api, e: ApiError) -> String {
     if e == ApiError::Unauthorized {
-        engine.session_lost().await;
+        engine.session_lost_for(api).await;
     }
     err_text(&e)
 }
@@ -47,7 +47,7 @@ macro_rules! call {
         let $api = api(&engine).await?;
         match $body.await {
             Ok(v) => Ok(v),
-            Err(e) => Err(fail(&engine, e).await),
+            Err(e) => Err(fail(&engine, &$api, e).await),
         }
     }};
 }

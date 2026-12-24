@@ -7,8 +7,9 @@ import type { Status } from "./Setup";
 export function useStatus(): Status | null {
   const [st, setSt] = useState<Status | null>(null);
   useEffect(() => {
-    invoke<Status>("get_status").then(setSt);
     const off = listen<Status>("status:changed", (e) => setSt(e.payload));
+    // Dinleme başladıktan sonra sorulur ki arada değişiklik kaçmasın; olay önce geldiyse yanıt eskidir.
+    off.then(() => invoke<Status>("get_status")).then((s) => setSt((cur) => cur ?? s));
     return () => {
       off.then((f) => f());
     };
