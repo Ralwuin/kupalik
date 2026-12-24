@@ -56,6 +56,8 @@ export interface Repo {
   /** Var olan açılışa dokunmaz (çakışmada hiçbir şey yapma). */
   insertUnlocks(userId: string, gameId: string, rows: UnlockRow[]): Promise<void>;
   updateUserGame(userId: string, gameId: string, patch: UserGamePatch): Promise<void>;
+  /** Oyundaki açık başarım sayısını gerçek kayıtlardan yazar ve döner (eşzamanlı isteklerde de doğru). */
+  refreshUnlockedCount(userId: string, gameId: string): Promise<number>;
   refreshProfileStats(userId: string): Promise<void>;
   getUserGame(userId: string, gameId: string): Promise<UserGameInfo | null>;
   /** Oyunu (yoksa games'e de) kullanıcıya ekler; sync_state='pending'. */

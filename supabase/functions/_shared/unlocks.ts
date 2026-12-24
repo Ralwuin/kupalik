@@ -46,13 +46,14 @@ async function steamName(steam: SteamApi, appId: number): Promise<string> {
   return steam.getGameName(appId);
 }
 
-/** Steam bu oyun için oyuncunun başarım listesini veriyorsa true (aile paylaşımı doğrulaması). */
-async function steamConfirms(steam: SteamApi, steamId: string, appId: number): Promise<boolean> {
+/** Steam bu oyun için oyuncunun başarım listesini veriyor mu (aile paylaşımı doğrulaması)? */
+async function steamConfirms(steam: SteamApi, steamId: string, appId: number): Promise<'yes' | 'no' | 'private'> {
   try {
     await steam.getPlayerAchievements(steamId, appId);
-    return true;
+    return 'yes';
   } catch (e) {
-    if (e instanceof SteamApiError && (e.code === 'NO_STATS' || e.code === 'GAME_DETAILS_PRIVATE')) return false;
+    if (e instanceof SteamApiError && e.code === 'NO_STATS') return 'no';
+    if (e instanceof SteamApiError && e.code === 'GAME_DETAILS_PRIVATE') return 'private';
     throw e;
   }
 }
@@ -76,7 +77,7 @@ export async function recordUnlocks(
     const own = (await steam.getOwnedGames(steamId)).find((g) => g.appId === appId);
     if (own) {
       await repo.addUserGame(userId, { appId, name: own.name }, 'owned');
-    } else if (await steamConfirms(steam, steamId, appId)) {
+    } else if (await steamConfirms(steam, steamId, appId) === 'yes') {
       await repo.addUserGame(userId, { appId, name: await steamName(steam, appId) }, 'shared');
     } else {
       await repo.markUnverified(userId, gameId, now);
@@ -117,6 +118,7 @@ export async function registerLocalGames(
   const ids = [...new Set(appIds)].slice(0, MAX_LOCAL_GAMES);
   const added: number[] = [];
   const skipped: number[] = [];
+  let profileOpen = false;
 
   for (let i = 0; i < ids.length; i++) {
     const appId = ids[i];
@@ -135,7 +137,13 @@ export async function registerLocalGames(
       break;
     }
     try {
-      if (await steamConfirms(steam, steamId, appId)) {
+      const answer = await steamConfirms(steam, steamId, appId);
+      if (answer === 'private' && !profileOpen) {
+        // Profil gizliyse burada hata fırlar: geçici durum yüzünden oyun "doğrulanamadı" diye işaretlenmez.
+        await steam.getOwnedGames(steamId);
+        profileOpen = true;
+      }
+      if (answer === 'yes') {
         await repo.addUserGame(userId, { appId, name: await steamName(steam, appId) }, 'shared');
         added.push(appId);
       } else {
@@ -143,7 +151,7 @@ export async function registerLocalGames(
         skipped.push(appId);
       }
     } catch (e) {
-      if (e instanceof SteamApiError && e.code === 'RATE_LIMITED') {
+      if (e instanceof SteamApiError && (e.code === 'RATE_LIMITED' || e.code === 'GAME_DETAILS_PRIVATE')) {
         skipped.push(...ids.slice(i));
         break;
       }

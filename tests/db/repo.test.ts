@@ -44,6 +44,15 @@ describe.skipIf(!ready)('supabase repo', () => {
     expect((await createSupabaseRepo(admin).getPercents(gameId)).size).toBe(N);
   });
 
+  test('refreshUnlockedCount writes and returns the real number of unlocks', async () => {
+    const repo = createSupabaseRepo(admin);
+    expect(await repo.refreshUnlockedCount(userId, gameId)).toBe(N);
+    const r = await admin.from('user_games').select('unlocked_count').eq('user_id', userId).eq('game_id', gameId).single();
+    expect(r.data!.unlocked_count).toBe(N);
+    const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    expect((await anon.rpc('refresh_unlocked_count', { p_user: userId, p_game: gameId })).error).not.toBeNull();
+  });
+
   test('getUnlockedApiNames returns every unlock beyond 1000', async () => {
     expect((await createSupabaseRepo(admin).getUnlockedApiNames(userId, gameId)).size).toBe(N);
   });

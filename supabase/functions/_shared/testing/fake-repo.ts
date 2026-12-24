@@ -104,6 +104,12 @@ export class FakeRepo implements Repo {
     Object.assign(this.userGame(userId, gameId), patch);
   }
 
+  async refreshUnlockedCount(userId: string, gameId: string) {
+    const n = this.unlocksOf(userId, gameId).size;
+    this.userGame(userId, gameId).unlockedCount = n;
+    return n;
+  }
+
   async refreshProfileStats(_userId: string) {
     this.refreshCalls++;
   }

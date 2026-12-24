@@ -156,3 +156,20 @@ test('registerLocalGames stops checking with Steam when the per-app allowance ru
   const allow = async () => left-- > 0;
   expect(await registerLocalGames(deps, U, SID, [50, 51, 52], allow)).toEqual({ added: [50], skipped: [51, 52] });
 });
+
+test('a temporarily private profile does not blacklist local games', async () => {
+  const { deps, repo, steam } = setup({
+    owned: 'private', names: { 80: 'x' }, schemas: { 80: ['A'], 81: ['A'] }, player: { 80: {}, 81: {} },
+    failOnce: { 'getPlayerAchievements:80': 'GAME_DETAILS_PRIVATE' },
+  });
+  expect(await registerLocalGames(deps, U, SID, [80, 81])).toEqual({ added: [], skipped: [80, 81] });
+  expect(repo.unverified.size).toBe(0);
+  steam.data.owned = []; // kullanıcı gizliliği düzeltti
+  expect((await registerLocalGames(deps, U, SID, [80, 81])).added).toEqual([80, 81]);
+});
+
+test('a game hidden by Steam on an open profile is still remembered as unverifiable', async () => {
+  const { deps, repo } = setup({ owned: [], schemas: { 82: ['A'] }, player: { 82: {} }, failOnce: { 'getPlayerAchievements:82': 'GAME_DETAILS_PRIVATE' } });
+  expect(await registerLocalGames(deps, U, SID, [82])).toEqual({ added: [], skipped: [82] });
+  expect(repo.unverified.has(`${U}|steam:82`)).toBe(true);
+});

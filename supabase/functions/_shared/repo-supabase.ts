@@ -152,6 +152,12 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       check(await db.from('user_games').update(row).eq('user_id', userId).eq('game_id', gameId), 'update user game');
     },
 
+    async refreshUnlockedCount(userId: string, gameId: string) {
+      const r = await db.rpc('refresh_unlocked_count', { p_user: userId, p_game: gameId });
+      if (r.error) throw new Error(`refresh unlocked count: ${r.error.message}`);
+      return Number(r.data);
+    },
+
     async refreshProfileStats(userId: string) {
       check(await db.rpc('refresh_profile_stats', { p_user: userId }), 'refresh profile stats');
     },
