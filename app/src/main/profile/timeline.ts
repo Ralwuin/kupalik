@@ -5,6 +5,8 @@ export interface YearData { year: number; total: number; months: number[]; plati
 
 /** Steam başarımları 2007'de başladı; daha eski tarihler (ör. boş tarihin okunduğu 1970) yok sayılır. */
 export const MIN_YEAR = 2007;
+/** Steam bazı eski açılışlarda tarihi boş verir; o zaman 1970 okunur. */
+export const hasRealDate = (at: string): boolean => new Date(at).getFullYear() >= MIN_YEAR;
 
 export function firstYear(rows: MonthCount[]): number | null {
   const ys = rows.map((r) => r.year).filter((y) => y >= MIN_YEAR);

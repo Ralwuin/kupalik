@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { useNav, type Screen } from "./nav";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { screenKey, useNav, type Screen } from "./nav";
 import type { Status } from "./Setup";
 import { loadGames, loadProfile, invalidate } from "./store";
 import { fmtInt, timeAgoTr } from "./format";
@@ -13,12 +14,6 @@ import { GameScreen } from "./games/GameScreen";
 import { EditScreen, type EditState } from "./edit/EditScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import "./shell.css";
-
-const ICONS = {
-  profile: <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6" /></svg>,
-  games: <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3" /><path d="M8 12h3M9.5 10.5v3M15 11h.01M17 13h.01" /></svg>,
-  settings: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" /></svg>,
-};
 
 const MENU: { key: "profile" | "games" | "settings"; label: string }[] = [
   { key: "profile", label: "Profilim" },
@@ -33,7 +28,7 @@ export function Shell(props: { status: Status }) {
   const st = props.status;
   const [counts, setCounts] = useState<{ achievements: number; games: number } | null>(null);
   const [named, setNamed] = useState<{ appId: number; name: string } | null>(null);
-  const [leaving, setLeaving] = useState<Screen | null>(null);
+  const [leaving, setLeaving] = useState<Screen | "close" | null>(null);
   const [rev, setRev] = useState(0);
   const [edit, setEdit] = useState<EditState>("clean");
 
@@ -58,7 +53,7 @@ export function Shell(props: { status: Status }) {
   useEffect(() => {
     let live = true;
     Promise.all([loadProfile(), loadGames()])
-      .then(([p, g]) => live && setCounts({ achievements: p.achievementCount, games: g.length }))
+      .then(([p, g]) => live && setCounts({ achievements: p.achievementCount, games: g.filter((x) => !x.hidden).length }))
       .catch(() => {});
     return () => {
       live = false;
@@ -89,43 +84,45 @@ export function Shell(props: { status: Status }) {
   };
 
   const s = nav.screen;
+  // Kaydırınca üst şerit kararır; yazılar altından geçen içerikle karışmaz.
+  const main = useRef<HTMLElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => setScrolled((main.current?.scrollTop ?? 0) > 24), [s]);
+
   return (
-    <div className="app">
-      <TitleBar status={st} playing={playing} />
-      <div className="body">
-        <nav className="side">
-          {MENU.map((m) => (
-            <button key={m.key} className={`nv ${section(s) === m.key ? "on" : ""}`} disabled={edit === "saving"} onClick={() => leaveTo({ name: m.key })}>
-              {ICONS[m.key]}
-              {m.label}
-            </button>
-          ))}
-          <div className="sync">
-            Son eşitleme: {st.lastSync ? timeAgoTr(new Date(st.lastSync * 1000).toISOString()) : "—"}
-            {counts && (
-              <>
-                <br />
-                {fmtInt(counts.achievements)} başarım · {fmtInt(counts.games)} oyun
-              </>
-            )}
-          </div>
-        </nav>
-        <main className="main" key={JSON.stringify(s)}>
-          <RevContext.Provider value={rev}>
-            {s.name === "profile" && <ProfileScreen nav={nav} />}
-            {s.name === "games" && <GamesScreen nav={nav} />}
-            {s.name === "game" && <GameScreen nav={nav} gameId={s.gameId} />}
-            {s.name === "edit" && <EditScreen nav={nav} onState={setEdit} />}
-            {s.name === "settings" && <SettingsScreen nav={nav} />}
-          </RevContext.Provider>
-        </main>
-      </div>
+    <div className={`app ${scrolled ? "scrolled" : ""}`}>
+      <TitleBar status={st} playing={playing} onClose={edit === "clean" ? undefined : () => setLeaving("close")} />
+      <nav className="side" aria-label="Menü">
+        {MENU.map((m) => (
+          <button key={m.key} className="nv" aria-current={section(s) === m.key ? "page" : undefined} disabled={edit === "saving"} onClick={() => leaveTo({ name: m.key })}>
+            {m.label}
+          </button>
+        ))}
+        <div className="sync">
+          Son eşitleme: {st.lastSync ? timeAgoTr(new Date(st.lastSync * 1000).toISOString()) : "—"}
+          {counts && (
+            <>
+              <br />
+              {fmtInt(counts.achievements)} başarım · {fmtInt(counts.games)} oyun
+            </>
+          )}
+        </div>
+      </nav>
+      <main className="main" key={screenKey(s)} ref={main} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 24)}>
+        <RevContext.Provider value={rev}>
+          {s.name === "profile" && <ProfileScreen nav={nav} />}
+          {s.name === "games" && <GamesScreen nav={nav} />}
+          {s.name === "game" && <GameScreen nav={nav} gameId={s.gameId} />}
+          {s.name === "edit" && <EditScreen nav={nav} onState={setEdit} />}
+          {s.name === "settings" && <SettingsScreen nav={nav} />}
+        </RevContext.Provider>
+      </main>
       {leaving && (
         <Modal label="Kaydedilmemiş değişiklikler" className="confirm" onClose={() => setLeaving(null)}>
-          <h2 className="serif">Değişikliklerin kaydedilmedi</h2>
+          <h2 className="wide">Değişikliklerin kaydedilmedi</h2>
           <p className="t2">Şimdi çıkarsan profilinde yaptığın değişiklikler kaybolur.</p>
           <div className="actions">
-            <button className="btn" onClick={() => { setLeaving(null); nav.go(leaving); }}>Kaydetmeden çık</button>
+            <button className="btn" onClick={() => { setLeaving(null); if (leaving === "close") getCurrentWindow().close(); else nav.go(leaving); }}>Kaydetmeden çık</button>
             <button className="btn accent" autoFocus onClick={() => setLeaving(null)}>Düzenlemeye dön</button>
           </div>
         </Modal>

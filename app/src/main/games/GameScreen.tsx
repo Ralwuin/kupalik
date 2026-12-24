@@ -1,14 +1,15 @@
-import { useState } from "react";
-import { api, type AchRow } from "../api";
+import { useEffect, useState } from "react";
+import { api, errorText, type AchRow } from "../api";
 import type { Nav } from "../nav";
 import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
-import { fmtDate, fmtInt, fmtPercent, fmtPlaytime } from "../format";
-import { GameCover } from "../ui/GameCover";
-import { coverCandidates, steamAlternates } from "../ui/steamImg";
-import { Img } from "../ui/Img";
-import { EmptyState, ErrorState, Loading, TierDot } from "../ui/States";
-import { completionPct, filterAchievements, type AchFilter } from "./games";
+import { fmtDate, fmtInt, fmtPlaytime, fmtSpan } from "../format";
+import { Counts } from "../ui/Counts";
+import { heroSources } from "../ui/steamImg";
+import { AchLine } from "../ui/AchLine";
+import { LitArt } from "../ui/LitArt";
+import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
+import { completionPct, filterAchievements, unlockSpan, type AchFilter } from "./games";
 import "./games.css";
 
 const FILTERS: { key: AchFilter; label: string }[] = [
@@ -19,81 +20,88 @@ const FILTERS: { key: AchFilter; label: string }[] = [
 ];
 
 export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
-  const { data, error, reload } = useLoad(() => api.game(gameId ?? ""), [gameId, useRev()]);
+  const { data, error, stale, reload } = useLoad(() => api.game(gameId ?? ""), [gameId, useRev()]);
   const [filter, setFilter] = useState<AchFilter>("all");
+  // Gizleme düğmesine basılınca sunucunun yanıtı; liste yeniden gelene kadar bunun dediği geçerli.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => setChosen(null), [data]);
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!data) return <Loading />;
   const g = data.game;
-  const t = data.tiers;
-  const pct = g.total ? (g.unlocked / g.total) * 100 : 0;
+  const hidden = chosen ?? !!g.hidden;
+  const toggleHidden = async () => {
+    setSaving(true);
+    setErr(null);
+    try {
+      await api.setGameHidden(g.gameId, !hidden);
+      setChosen(!hidden);
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   const list = filterAchievements(data.achievements, filter);
   const opened = data.achievements.filter((a) => a.unlockedAt).length;
-  const count = (f: AchFilter) => (f === "unlocked" ? opened : f === "locked" ? data.achievements.length - opened : data.achievements.length);
+  const count = (f: AchFilter) => (f === "unlocked" ? opened : f === "locked" ? data.achievements.length - opened : f === "all" ? data.achievements.length : null);
+
+  const tiers = (rows: AchRow[], platinum: number) => {
+    const n = { bronze: 0, silver: 0, gold: 0, platinum };
+    for (const a of rows) n[a.tier]++;
+    return n;
+  };
+  const span = unlockSpan(data.achievements, g.isPlatinum ? g.platinumAt : null);
+  const size = g.name.length > 34 ? "small" : g.name.length > 17 ? "mid" : "";
 
   return (
     <div className="game">
-      <div className="ghero">
-        {<Img src={[...coverCandidates(g.appId, "hero"), ...(g.headerUrl ? steamAlternates(g.headerUrl) : [])]} className="hero" />}
-        <button className="back" onClick={() => nav.back()} aria-label="Geri">← Geri</button>
-      </div>
-      <div className="ghead">
-        <GameCover appId={g.appId} name={g.name} headerUrl={g.headerUrl} className="gcov" />
-        <div className="ginfo">
-          <h1 className="serif">{g.name}{g.isPlatinum && <span className="plat">Platin</span>}</h1>
-          <div className="gprog big">
-            <div className="bar"><i style={{ width: `${pct}%`, background: g.isPlatinum ? "var(--pl)" : undefined }} /></div>
-            <span className="mono">{fmtInt(g.unlocked)} / {fmtInt(g.total)} · %{completionPct(g.unlocked, g.total)}</span>
-          </div>
-          <div className="tlab">
-            <span><TierDot tier="bronze" />Bronz {fmtInt(t.bronze)}</span>
-            <span><TierDot tier="silver" />Gümüş {fmtInt(t.silver)}</span>
-            <span><TierDot tier="gold" />Altın {fmtInt(t.gold)}</span>
-            {g.playtimeMinutes > 0 && <span className="t3">{fmtPlaytime(g.playtimeMinutes)} oynandı</span>}
-          </div>
-        </div>
-      </div>
-      <div className="pad">
-        <div className="tabs" role="tablist">
-          {FILTERS.map((f) => (
-            <button key={f.key} role="tab" aria-selected={filter === f.key} className={filter === f.key ? "on" : ""} onClick={() => setFilter(f.key)}>
-              {f.label}<b>{fmtInt(count(f.key))}</b>
-            </button>
-          ))}
-        </div>
+      <header className="scene">
+        <div className="curtain"><LitArt src={heroSources(g.appId, g.headerUrl)} name="" lit={g.total > 0 ? completionPct(g.unlocked, g.total) : 100} className="enter" /></div>
+        <button className="back" onClick={() => nav.back()} aria-label="Geri">
+          <svg viewBox="0 0 8 14" aria-hidden><path d="M7 1 1 7l6 6" /></svg>Geri
+        </button>
+        <h1 className={`wide ${size}`}>{g.name}</h1>
+        {(g.total > 0 || g.playtimeMinutes > 0) && (
+          <p className="gsum">
+            {g.total > 0 && <span>{fmtInt(g.unlocked)}/{fmtInt(g.total)} başarım</span>}
+            {g.playtimeMinutes > 0 && <span className="played">{fmtPlaytime(g.playtimeMinutes)} oynandı</span>}
+          </p>
+        )}
+        {span && (
+          <p className="gspan">
+            <span>İlk başarım {fmtDate(span.first)}, son başarım {fmtDate(span.last)}</span>
+            {/* Hepsi birden açılan oyunlarda süre bir şey anlatmaz. */}
+            {span.toPlatinum != null && span.toPlatinum >= 60 && <span>İlk başarımdan platine {fmtSpan(span.toPlatinum)}</span>}
+          </p>
+        )}
+        {data.achievements.length > 0 && <Counts done={tiers(data.achievements.filter((a) => a.unlockedAt), g.isPlatinum ? 1 : 0)} total={tiers(data.achievements, 1)} />}
+        <div className="corner"><button disabled={saving} onClick={toggleHidden}>{hidden ? "Profilde göster" : "Profilden gizle"}</button></div>
+      </header>
+      <div className="under">
+        {err && <p className="err" role="alert">{err}</p>}
+        {hidden && <p className="ghidden">Bu oyun profilinde gizli. Başarımları ve yüzdesi sayılarına katılmıyor.</p>}
+        <StaleNote show={stale} onRetry={reload} />
         {data.achievements.length === 0 ? (
           <EmptyState>Bu oyunun Steam başarımı yok.</EmptyState>
-        ) : list.length === 0 ? (
-          <EmptyState>{filter === "unlocked" ? "Bu oyunda henüz başarım açmadın." : "Hepsini açtın."}</EmptyState>
         ) : (
-          <div className="alist">{list.map((a) => <AchLine key={a.apiName} a={a} />)}</div>
+          <>
+            <div className="tabs" role="group" aria-label="Başarımları süz">
+              {FILTERS.map((f) => (
+                <button key={f.key} className="pickable" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
+                  {f.label}{count(f.key) != null && <small>{fmtInt(count(f.key)!)}</small>}
+                </button>
+              ))}
+            </div>
+            {list.length === 0 ? (
+              <EmptyState>{filter === "unlocked" ? "Bu oyunda henüz başarım açmadın." : `Kalan başarım yok, ${g.name} tamam.`}</EmptyState>
+            ) : (
+              <div className="alist">{list.map((a) => <AchLine key={a.apiName} a={a} />)}</div>
+            )}
+          </>
         )}
-      </div>
-    </div>
-  );
-}
-
-function AchLine({ a }: { a: AchRow }) {
-  const [reveal, setReveal] = useState(false);
-  const locked = !a.unlockedAt;
-  const noText = !a.description.trim();
-  const secret = a.hidden && locked && !reveal && !noText;
-  // Kilitliyken gri simge; açılmazsa renklisi (soluk görünür).
-  const icons = (locked ? [a.iconGrayUrl, a.iconUrl] : [a.iconUrl]).flatMap((u) => (u ? steamAlternates(u) : []));
-  return (
-    <div className={`aline ${locked ? "locked" : ""}`}>
-      <Img src={icons} className="aic" />
-      <div className="amain">
-        <div className="aname">{a.name}</div>
-        {secret ? (
-          <button className="secret" onClick={() => setReveal(true)}>Gizli başarım — göstermek için tıkla</button>
-        ) : (
-          <div className="adesc">{noText ? (a.hidden ? "Steam bu gizli başarımın açıklamasını paylaşmıyor." : "") : a.description}</div>
-        )}
-      </div>
-      <div className="aside">
-        <span className="mono" style={{ color: a.tier === "gold" ? "var(--go)" : "var(--t2)" }}><TierDot tier={a.tier} />{fmtPercent(a.percent)}</span>
-        <span className="when">{a.unlockedAt ? fmtDate(a.unlockedAt) : "Açılmadı"}</span>
       </div>
     </div>
   );

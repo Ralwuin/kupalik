@@ -1,26 +1,18 @@
-@import "@fontsource/fraunces/500.css";
-@import "@fontsource/fraunces/600.css";
-@import "@fontsource/geist/400.css";
-@import "@fontsource/geist/500.css";
-@import "@fontsource/geist/600.css";
-
+/* Oyun sahnede: karartılmış salon. Zemin tam siyah; kart, çerçeve ve panel yok. Renk yalnızca oyun görselinden ve kupalardan gelir. */
 :root {
   color-scheme: dark;
-  --bg: #0b0d10;
-  --s1: #12151a;
-  --s2: #181c22;
-  --ln: #232831;
-  --ln2: #2c323c;
-  --tx: #eceef1;
-  --t2: #a3aab5;
-  --t3: #6b7380;
-  --ac: #ff6b4a;
-  --br: #c98552;
-  --si: #c4ccd6;
-  --go: #e9b949;
-  --pl: #a9dcff;
-  --serif: Fraunces, Georgia, serif;
-  --sans: Geist, system-ui, sans-serif;
+  --bg: #000;
+  --tx: #f4f2ee;
+  --t2: #cfcfcf;
+  --t3: #a6a6a6;
+  --dim: #6a6a6a;
+  --ctl: #1f1f1f;
+  --ctl-on: #2e2e2e;
+  --pop: #181818;
+  --bad: #ff9d8c;
+  --ease: cubic-bezier(.16, .84, .28, 1);
+  --edge: cubic-bezier(.6, .05, .2, 1);
+  --sans: "Mona Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; min-width: 0; }

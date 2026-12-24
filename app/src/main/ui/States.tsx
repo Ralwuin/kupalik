@@ -1,5 +1,7 @@
 import type { Tier } from "../api";
 
+export const tierName: Record<Tier | "platinum", string> = { bronze: "Bronz", silver: "Gümüş", gold: "Altın", platinum: "Platin" };
+
 export function ErrorState(props: { message: string; onRetry: () => void }) {
   return (
     <div className="state">
@@ -14,12 +16,16 @@ export function EmptyState(props: { children: React.ReactNode }) {
 }
 
 export function Loading() {
-  return <div className="state"><span className="spinner" aria-label="Yükleniyor" /></div>;
+  return <div className="state"><span className="spinner" role="img" aria-label="Yükleniyor" /></div>;
 }
 
-export function TierDot(props: { tier: Tier | "platinum" }) {
-  const c = { bronze: "b", silver: "s", gold: "g", platinum: "p" }[props.tier];
-  return <i className={`d ${c}`} aria-hidden />;
+/** Yenileme başarısız olunca eldeki veri ekranda kalır; bunun eski olduğu burada söylenir. */
+export function StaleNote(props: { show: boolean; onRetry: () => void }) {
+  if (!props.show) return null;
+  return (
+    <div className="stale" role="status">
+      <span>Yenilenemedi. Son alınan bilgileri görüyorsun.</span>
+      <button className="link" onClick={props.onRetry}>Yeniden dene</button>
+    </div>
+  );
 }
-
-export const tierColor: Record<Tier, string> = { bronze: "var(--br)", silver: "var(--si)", gold: "var(--go)" };

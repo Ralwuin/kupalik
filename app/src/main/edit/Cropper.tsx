@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import EasyCrop from "react-easy-crop";
 import { errorText, type MediaKind } from "../api";
 import { Modal } from "../ui/Modal";
@@ -37,7 +37,7 @@ export function Cropper(props: { kind: MediaKind; img: HTMLImageElement; src: st
 
   return (
     <Modal label={props.kind === "cover" ? "Kapak görselini kırp" : "Profil fotoğrafını kırp"} className="crop-sheet" onClose={props.onCancel}>
-        <h2 className="serif">{props.kind === "cover" ? "Kapak görselini ayarla" : "Profil fotoğrafını ayarla"}</h2>
+        <h2 className="wide">{props.kind === "cover" ? "Kapak görselini ayarla" : "Profil fotoğrafını ayarla"}</h2>
         <div className="crop-area">
           <EasyCrop
             image={props.src}
@@ -53,7 +53,7 @@ export function Cropper(props: { kind: MediaKind; img: HTMLImageElement; src: st
         </div>
         <label className="zoom">
           <span>Yakınlaştır</span>
-          <input type="range" min={1} max={3} step={0.01} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
+          <input type="range" min={1} max={3} step={0.01} value={zoom} style={{ "--v": `${(zoom - 1) * 50}%` } as CSSProperties} onChange={(e) => setZoom(Number(e.target.value))} />
         </label>
         {err && <p className="err" role="alert">{err}</p>}
         <div className="actions">

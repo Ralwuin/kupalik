@@ -20,9 +20,10 @@ const view = (): ProfileView => ({
 });
 vi.mock("./api", async (orig) => ({
   ...(await orig<typeof import("./api")>()),
-  api: { profile: () => { profile(); return Promise.resolve(view()); }, games: () => Promise.resolve(gameList), timeline: () => Promise.resolve([]), saveProfile: () => new Promise(() => {}) },
+  api: { profile: () => { profile(); return Promise.resolve(view()); }, games: () => Promise.resolve(gameList), timeline: () => Promise.resolve([]), extras: () => new Promise(() => {}), next: () => new Promise(() => {}), saveProfile: () => new Promise(() => {}) },
 }));
-vi.mock("./ui/TitleBar", () => ({ TitleBar: ({ playing }: { playing: string | null }) => <div data-testid="playing">{playing ?? "yok"}</div> }));
+const closeWindow = vi.fn();
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: closeWindow, minimize: vi.fn(), toggleMaximize: vi.fn() }) }));
 
 import { Shell } from "./Shell";
 import { invalidate } from "./store";
@@ -39,6 +40,17 @@ describe("Shell", () => {
     render(<Shell status={st({})} />);
     await flush();
     expect(profile).toHaveBeenCalledTimes(1);
+  });
+
+  test("pressing Oyunlar again starts the list afresh", async () => {
+    render(<Shell status={st({})} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Oyunlar" }));
+    await flush();
+    fireEvent.change(screen.getByLabelText("Oyun ara"), { target: { value: "yok" } });
+    fireEvent.click(screen.getByRole("button", { name: "Oyunlar" }));
+    await flush();
+    expect((screen.getByLabelText("Oyun ara") as HTMLInputElement).value).toBe("");
   });
 
   test("the open screen refreshes after a sync", async () => {
@@ -60,16 +72,23 @@ describe("Shell", () => {
     expect(document.querySelector(".stt")?.textContent).toContain("6");
   });
 
+  test("a hidden game is not counted under the menu", async () => {
+    gameList = [game(1, "Birinci"), { ...game(2, "Gizli"), hidden: true }];
+    render(<Shell status={st({})} />);
+    await flush();
+    expect(document.querySelector(".sync")?.textContent).toContain("1 oyun");
+  });
+
   test("the previous game's name does not stay when an unknown game starts", async () => {
     const { rerender } = render(<Shell status={st({ nowPlaying: 1 })} />);
     await flush();
-    expect(screen.getByTestId("playing").textContent).toBe("Birinci");
+    expect(screen.getByText("Steam'e bağlı · Birinci oynuyorsun")).toBeTruthy();
     rerender(<Shell status={st({ nowPlaying: 2 })} />);
-    expect(screen.getByTestId("playing").textContent).toBe("yok");
+    expect(screen.getByText("Steam'e bağlı")).toBeTruthy();
     gameList = [game(1, "Birinci"), game(2, "İkinci")];
     await act(async () => listeners["data:changed"]?.());
     await flush();
-    expect(screen.getByTestId("playing").textContent).toBe("İkinci");
+    expect(screen.getByText("Steam'e bağlı · İkinci oynuyorsun")).toBeTruthy();
   });
 
   test("leaving the editor with unsaved changes asks first", async () => {
@@ -87,6 +106,21 @@ describe("Shell", () => {
     await flush();
     expect(screen.queryByLabelText("Tanıtım")).toBeNull();
     expect(screen.getByRole("heading", { name: "Oyunlar" })).toBeTruthy();
+  });
+
+  test("closing the window with unsaved changes asks first", async () => {
+    render(<Shell status={st({})} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Profili düzenle" }));
+    await flush();
+    fireEvent.change(screen.getByLabelText("Tanıtım"), { target: { value: "Taslak" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
+    expect(closeWindow).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Düzenlemeye dön" }));
+    expect((screen.getByLabelText("Tanıtım") as HTMLTextAreaElement).value).toBe("Taslak");
+    fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydetmeden çık" }));
+    expect(closeWindow).toHaveBeenCalledTimes(1);
   });
 
   test("the menu waits while the profile is being saved", async () => {

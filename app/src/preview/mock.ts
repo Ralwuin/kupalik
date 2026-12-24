@@ -1,5 +1,5 @@
 // Tauri köprüsünün sahtesi: komutlara örnek veriyle yanıt verir.
-import type { AchCard, AchRow, GameDetail, GameRow, MonthCount, ProfileView } from "../main/api";
+import type { AchCard, AchRow, Extras, GameDetail, GameRow, MonthCount, ProfileView } from "../main/api";
 
 const icon = (app: number, hash: string) => `https://shared.akamai.steamstatic.com/community_assets/images/apps/${app}/${hash}.jpg`;
 const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
@@ -25,7 +25,7 @@ const profile: ProfileView = {
   tiers: { bronze: 5607, silver: 5412, gold: 807 }, showcase, recent: cards,
   platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli Oyun"), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
     plat(1245620, "ELDEN RING"), plat(1172470, "Apex Legends"), plat(40800, "Super Meat Boy"), ...Array.from({ length: 32 }, (_, i) => plat(1000 + i, `Oyun ${i}`))],
-  showInLeaderboard: true, sections: ["featured", "recent", "platinums"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
+  showInLeaderboard: true, sections: ["featured", "platinums", "recent"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
 };
 const emptyProfile: ProfileView = { ...profile, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100, totalPoints: 0, achievementCount: 0, platinumCount: 0,
   tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], sections: [], rarest: [] };
@@ -39,13 +39,13 @@ const gameNames: [number, string, number, number][] = [
   [1172470, "Apex Legends", 0, 12], [570, "Dota 2", 0, 0], [413150, "Stardew Valley", 25, 40], [367520, "Hollow Knight", 40, 63], [1145360, "Hades", 49, 49],
   [892970, "Valheim", 4, 41], [105600, "Terraria", 88, 115], [250900, "The Binding of Isaac: Rebirth", 401, 637], [1794680, "Vampire Survivors", 204, 204], [1, "How to Fish", 12, 12],
 ];
-const games: GameRow[] = gameNames.map(([appId, name, u, t], i) => ({ gameId: `steam:${appId}`, appId, name, unlocked: u, total: t, isPlatinum: t > 0 && u === t,
+const games: GameRow[] = gameNames.map(([appId, name, u, t], i) => ({ gameId: `steam:${appId}`, appId, name, unlocked: u, total: t, isPlatinum: t > 0 && u === t, platinumAt: t > 0 && u === t ? ago(3) : null,
   lastPlayed: i < 15 ? ago(i * 9) : null, playtimeMinutes: 600 + i * 300, adult: false, headerUrl: null }));
 games.push({ gameId: "steam:2", appId: 2, name: "The Witcher 3", unlocked: 3, total: 20, isPlatinum: false, lastPlayed: ago(40), playtimeMinutes: 120, adult: true, headerUrl: null });
 
 function detail(gameId: string): GameDetail {
   const g = games.find((x) => x.gameId === gameId) ?? games[0];
-  const achs: AchRow[] = Array.from({ length: Math.min(g.total, 40) || 0 }, (_, i) => {
+  const achs: AchRow[] = Array.from({ length: g.total }, (_, i) => {
     const p = [62, 41, 18, 9.4, 3.2, 0.8][i % 6];
     const unlocked = i < g.unlocked;
     return { apiName: `A${i}`, name: i % 7 === 3 ? "Gizli başarım" : `Başarım ${i + 1}`, description: i % 7 === 3 ? "Hikâyede büyük bir sırrı ortaya çıkar." : "Bir görevi zorluk seviyesi en yüksekteyken tamamla.",
@@ -57,17 +57,32 @@ function detail(gameId: string): GameDetail {
   return { game: g, tiers: t, achievements: achs };
 }
 
+const extras: Extras = {
+  stats: { games: 214, completion: 41.6, remaining: 9120, perDay: 0.84 },
+  hours: [180, 96, 60, 31, 12, 4, 4, 6, 18, 55, 90, 120, 140, 162, 171, 190, 205, 214, 260, 301, 344, 392, 351, 232], weekdays: [410, 395, 402, 431, 560, 780, 660],
+};
+const noExtras: Extras = { stats: { games: 0, completion: 0, remaining: 0, perDay: 0 }, hours: Array(24).fill(0), weekdays: Array(7).fill(0) };
 let settings = { notifications: true, sound: true, volume: 0.7, autostart: true, showInLeaderboard: true as boolean | null };
-const status = { signedIn: true, steamFound: true, privacyOk: true, importing: null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
+let status = { signedIn: true, steamFound: true, privacyOk: true, importing: null as number | null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
 
-export function installMock(empty: boolean) {
+const SETUP: Record<string, Partial<typeof status>> = {
+  giris: { signedIn: false },
+  gizli: { privacyOk: false },
+  aktarim: { importing: 128 },
+};
+
+export function installMock(empty: boolean, setup: string | null) {
+  status = { ...status, ...(setup ? SETUP[setup] : {}) };
   const delay = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), 250));
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
     get_status: () => status,
     get_profile: () => (empty ? emptyProfile : profile),
     get_timeline: () => (empty ? [] : timeline),
+    get_extras: () => (empty ? noExtras : extras),
+    get_next: () => (empty ? [] : cards.map((c, i) => ({ ...c, percent: 60 - i * 14, tier: i < 3 ? "bronze" : "silver", unlockedAt: null }))),
     get_games: () => (empty ? [] : games),
     get_game: (a) => detail(String(a.gameId)),
+    set_game_hidden: (a) => { const g = games.find((x) => x.gameId === a.gameId); if (g) g.hidden = Boolean(a.hidden); return null; },
     search_unlocked: (a) => [...cards, ...showcase].filter((c) => c.name.toLocaleLowerCase("tr").includes(String(a.query).toLocaleLowerCase("tr"))),
     save_profile: () => null,
     upload_media: () => "https://example.invalid/cover.webp",
@@ -77,6 +92,7 @@ export function installMock(empty: boolean) {
     set_settings: (a) => { settings = a.view as typeof settings; return null; },
     get_app_info: () => ({ version: "0.2.0", update: "upToDate" }),
     sign_out: () => null,
+    unsent_count: () => 0,
     preview_sound: () => null,
   };
   (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: unknown }).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };

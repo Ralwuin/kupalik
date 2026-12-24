@@ -63,6 +63,16 @@ pub async fn get_timeline(engine: State<'_, Arc<Engine>>, tz: String) -> Res<Vec
 }
 
 #[tauri::command]
+pub async fn get_extras(engine: State<'_, Arc<Engine>>, tz: String) -> Res<Extras> {
+    call!(engine, |a| a.extras(&tz))
+}
+
+#[tauri::command]
+pub async fn get_next(engine: State<'_, Arc<Engine>>) -> Res<Vec<AchCard>> {
+    call!(engine, |a| a.next_up())
+}
+
+#[tauri::command]
 pub async fn get_games(engine: State<'_, Arc<Engine>>) -> Res<Vec<GameRow>> {
     call!(engine, |a| a.games_list())
 }
@@ -70,6 +80,12 @@ pub async fn get_games(engine: State<'_, Arc<Engine>>) -> Res<Vec<GameRow>> {
 #[tauri::command]
 pub async fn get_game(engine: State<'_, Arc<Engine>>, game_id: String) -> Res<GameDetail> {
     call!(engine, |a| a.game_detail(&game_id))
+}
+
+#[tauri::command]
+pub async fn set_game_hidden(engine: State<'_, Arc<Engine>>, game_id: String, hidden: bool) -> Res<()> {
+    let me = engine.inner().clone();
+    call!(engine, |a| me.set_game_hidden(&a, &game_id, hidden))
 }
 
 #[tauri::command]
@@ -154,6 +170,11 @@ pub fn get_app_info(app: AppHandle) -> AppInfo {
 pub async fn sign_out(engine: State<'_, Arc<Engine>>) -> Res<()> {
     engine.inner().clone().sign_out().await;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn unsent_count(engine: State<'_, Arc<Engine>>) -> Res<usize> {
+    Ok(engine.unsent_count().await)
 }
 
 #[tauri::command]

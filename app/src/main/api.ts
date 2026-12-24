@@ -16,20 +16,26 @@ export interface ProfileView {
   tiers: Tiers; showcase: AchCard[]; recent: AchCard[]; platinums: GameCard[]; showInLeaderboard: boolean;
   /** Profilde görünen vitrinler, kullanıcının sırasıyla. */
   sections: SectionType[]; rarest: AchCard[];
+  /** Bu sürümün tanımadığı vitrinler (`store.ts`): gösterilmez, kaydederken korunur. */
+  newerSections?: string[];
 }
 export type SectionType = "featured" | "rarest" | "platinums" | "recent";
 export interface MonthCount { year: number; month: number; unlocks: number; platinums: number }
 export interface GameRow {
-  gameId: string; appId: number; name: string; unlocked: number; total: number; isPlatinum: boolean;
+  gameId: string; appId: number; name: string; unlocked: number; total: number; isPlatinum: boolean; platinumAt?: string | null;
   lastPlayed: string | null; playtimeMinutes: number; adult: boolean; headerUrl: string | null;
+  /** Profilden gizlendi: sayılara katılmaz, listelerde yalnızca "Gizlenenler"de görünür. */
+  hidden?: boolean;
 }
 export interface AchRow {
   apiName: string; name: string; description: string; hidden: boolean; iconUrl: string | null; iconGrayUrl: string | null;
   percent: number | null; tier: Tier; points: number; unlockedAt: string | null;
 }
+/** `hours` 0-23; `weekdays` pazartesiden başlar. */
+export interface Extras { stats: { games: number; completion: number; remaining: number; perDay: number }; hours: number[]; weekdays: number[] }
 export interface GameDetail { game: GameRow; tiers: Tiers; achievements: AchRow[] }
 export interface ShowcaseItem { gameId: string; apiName: string }
-export interface ProfileEdit { bio: string | null; showcase: ShowcaseItem[]; showInLeaderboard: boolean | null; sections?: SectionType[] }
+export interface ProfileEdit { bio: string | null; showcase: ShowcaseItem[]; showInLeaderboard: boolean | null; sections?: string[] }
 export type MediaKind = "cover" | "avatar";
 export interface SettingsView { notifications: boolean; sound: boolean; volume: number; autostart: boolean; showInLeaderboard: boolean | null }
 export type UpdateState = "checking" | "upToDate" | "downloading" | "readyAfterGame" | "failed" | "disabled";
@@ -38,8 +44,12 @@ export interface AppInfo { version: string; update: UpdateState }
 export const api = {
   profile: () => invoke<ProfileView>("get_profile"),
   timeline: (tz: string) => invoke<MonthCount[]>("get_timeline", { tz }),
+  extras: (tz: string) => invoke<Extras>("get_extras", { tz }),
+  /** Son oynanan dört oyundan, açması en kolay birer başarım. */
+  next: () => invoke<AchCard[]>("get_next"),
   games: () => invoke<GameRow[]>("get_games"),
   game: (gameId: string) => invoke<GameDetail>("get_game", { gameId }),
+  setGameHidden: (gameId: string, hidden: boolean) => invoke<void>("set_game_hidden", { gameId, hidden }),
   searchUnlocked: (query: string) => invoke<AchCard[]>("search_unlocked", { query }),
   saveProfile: (edit: ProfileEdit) => invoke<void>("save_profile", { edit }),
   uploadMedia: (kind: MediaKind, bytes: Uint8Array) => invoke<string>("upload_media", { kind, bytes: Array.from(bytes) }),
@@ -49,6 +59,7 @@ export const api = {
   setSettings: (view: SettingsView) => invoke<void>("set_settings", { view }),
   appInfo: () => invoke<AppInfo>("get_app_info"),
   signOut: () => invoke<void>("sign_out"),
+  unsentCount: () => invoke<number>("unsent_count"),
   previewSound: (tier: Tier) => invoke<void>("preview_sound", { tier }),
 };
 

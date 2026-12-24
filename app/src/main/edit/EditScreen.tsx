@@ -4,12 +4,17 @@ import { SECTION_INFO, SECTION_TYPES } from "../sections";
 import type { Nav } from "../nav";
 import { invalidate, loadProfile } from "../store";
 import { useLoad } from "../useLoad";
+import { MedalIcon } from "../../medal/Medal";
 import { fmtPercent } from "../format";
 import { Img } from "../ui/Img";
-import { ErrorState, Loading, tierColor } from "../ui/States";
+import { LitArt } from "../ui/LitArt";
+import { steamAlternates } from "../ui/steamImg";
+import { ErrorState, Loading, tierName } from "../ui/States";
 import { Cropper } from "./Cropper";
 import { openImage } from "./image";
+import { useBlobUrl } from "./useBlobUrl";
 import { cardKey, SHOWCASE_MAX, ShowcasePicker } from "./ShowcasePicker";
+import "../profile/profile.css";
 import "./edit.css";
 
 /** Kullanıcının kendi yüklediği görsel mi (Steam fotoğrafı değil)? */
@@ -64,6 +69,8 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
       return n;
     });
   const [media, setMedia] = useState<Record<MediaKind, Media>>({ cover: { kind: "keep" }, avatar: { kind: "keep" } });
+  useBlobUrl(media.cover.kind === "set" ? media.cover.url : null);
+  useBlobUrl(media.avatar.kind === "set" ? media.avatar.url : null);
   const [crop, setCrop] = useState<{ kind: MediaKind; img: HTMLImageElement; src: string } | null>(null);
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -99,7 +106,7 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
         setMedia((all) => ({ ...all, [kind]: { ...m, saved: true } }));
         if (!open.current) return; // oturum düştü: kalan adımlar başka bir oturumla gönderilmesin
       }
-      await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null, sections });
+      await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null, sections: [...sections, ...(p.newerSections ?? [])] });
       invalidate();
       if (open.current) nav.go({ name: "profile" });
     } catch (e) {
@@ -127,37 +134,38 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
   const avatar = shown("avatar");
   return (
     <fieldset className="edit-screen" disabled={busy}>
-      <div className={`cover ${cover ? "" : "none"}`}>
-        {cover && <Img src={cover} className="cv" />}
+      <header className={`scene ehead ${cover ? "" : "bare"}`}>
+        {cover && <div className="curtain"><LitArt key={cover} src={steamAlternates(cover)} name="" lit={100} /></div>}
         <div className="cover-tools">
-          <button className="btn glass" onClick={() => files.cover.current?.click()}>{cover ? "Kapağı değiştir" : "Kapak yükle"}</button>
-          {cover && <button className="btn glass" onClick={() => setMedia((m) => ({ ...m, cover: { kind: "remove" } }))}>Kaldır</button>}
+          <button className="btn" onClick={() => files.cover.current?.click()}>{cover ? "Kapağı değiştir" : "Kapak yükle"}</button>
+          {cover && <button className="btn" onClick={() => setMedia((m) => ({ ...m, cover: { kind: "remove" } }))}>Kaldır</button>}
         </div>
-      </div>
-      <div className="pad edit-body">
         <div className="av-row">
           <Img className="av" src={avatar} fallback={p.personaName.slice(0, 1).toLocaleUpperCase("tr")} />
-          <div className="av-tools">
-            <h1 className="serif">{p.personaName}</h1>
+          <div>
+            <h1 className="wide">{p.personaName}</h1>
             <div className="row-btns">
               <button className="btn" onClick={() => files.avatar.current?.click()}>{avatar ? "Fotoğrafı değiştir" : "Fotoğraf yükle"}</button>
               {media.avatar.kind !== "remove" && (isOwnMedia(p.avatarUrl) || media.avatar.kind === "set") && (
                 <button className="btn" onClick={() => setMedia((m) => ({ ...m, avatar: { kind: "remove" } }))}>Steam fotoğrafına dön</button>
               )}
             </div>
-            <p className="t3 hint">JPEG, PNG ya da WebP · en fazla 5 MB · kapak en az 1200×400</p>
           </div>
         </div>
+      </header>
+      <div className="under edit-body">
+        <p className="t3 hint">Görseller JPEG, PNG ya da WebP olabilir; en fazla 5 MB. Kapak en az 1200×400.</p>
 
         <label className="field">
           <span className="lbl">Tanıtım</span>
           <textarea aria-label="Tanıtım" rows={3} value={bio} placeholder="Kendinden kısaca bahset" onChange={(e) => setBio([...e.target.value].slice(0, BIO_MAX).join(""))} />
-          <span className={`count mono ${bioLen >= BIO_MAX ? "max" : ""}`}>{bioLen} / {BIO_MAX}</span>
+          <span className={`count ${bioLen >= BIO_MAX ? "max" : ""}`}>{bioLen} / {BIO_MAX}</span>
         </label>
 
         <div className="field">
-          <span className="lbl">Vitrinler <span className="t3">· profilinde yalnızca eklediklerin, bu sırayla görünür</span></span>
-          {sections.length === 0 && <p className="t3 sect-none">Henüz vitrin eklemedin; profilinde yalnızca üst kısım görünür.</p>}
+          <span className="lbl">Vitrinler</span>
+          <p className="t3 sect-note">Eklediklerin profilinde bu sırayla, oyunlarının üstünde görünür.</p>
+          {sections.length === 0 && <p className="t3 sect-none">Henüz vitrin eklemedin.</p>}
           <div className="sect-list">
             {sections.map((s, i) => (
               <div className="sect-row" key={s}>
@@ -179,9 +187,9 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
                     if (a) {
                       return (
                         <div className="slot" key={cardKey(a)}>
-                          <Img src={a.iconUrl} className="sic" style={{ boxShadow: `0 0 0 1.5px ${tierColor[a.tier]}` }} />
+                          <Img src={a.iconUrl} className="vic" />
+                          <span className="vpct wide"><MedalIcon kind={a.tier} size={18} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
                           <b>{a.name}</b>
-                          <span style={{ color: tierColor[a.tier] }}>{fmtPercent(a.percent)}</span>
                           <button className="x" aria-label={`${a.name} vitrinden çıkar`} onClick={() => toggle(a)}>×</button>
                         </div>
                       );

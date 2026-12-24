@@ -1,6 +1,8 @@
 import "./toast.css";
-import { fmtPercent } from "../main/format";
+import { fmtInt, fmtPercent } from "../main/format";
 import { Img } from "../main/ui/Img";
+import { heroSources } from "../main/ui/steamImg";
+import { MedalDefs, MedalIcon } from "../medal/Medal";
 
 export type ToastTier = "bronze" | "silver" | "gold" | "platinum";
 
@@ -16,42 +18,63 @@ export interface ToastPayload {
   points: number | null;
   levelUp: number | null;
   extraCount: number | null;
+  /** Özete katılan başarımların seviyeleri. */
+  tiers?: ToastTier[];
 }
 
-const LABEL: Record<ToastTier, string> = {
-  bronze: "Bronz",
-  silver: "Gümüş",
-  gold: "Altın",
-  platinum: "Platin",
-};
+const TIERS: ToastTier[] = ["platinum", "gold", "silver", "bronze"];
+const LABEL: Record<ToastTier, string> = { bronze: "Bronz", silver: "Gümüş", gold: "Altın", platinum: "Platin" };
+const CUP: Record<ToastTier, number> = { bronze: 30, silver: 34, gold: 40, platinum: 52 };
+/** Kupanın üstüne düşen huzmeler. */
+const BEAMS: Partial<Record<ToastTier, string[]>> = { silver: ["tk-mid"], gold: ["tk-left", "tk-right"] };
 
-function kicker(p: ToastPayload): string {
-  if (p.kind === "summary") return "Başarımlar açıldı";
-  if (p.kind === "platinum") return "Platin · Oyun tamamlandı";
-  if (!p.tier) return "Başarım açıldı";
-  return p.tier === "gold" ? "Altın · Nadir başarım" : `${LABEL[p.tier]} · Başarım açıldı`;
+/** İkinci satır: seviye ve oran; platinde oyunun başarım sayısı, özette seviye başına sayı. */
+function Alt({ p }: { p: ToastPayload }) {
+  if (p.kind === "summary") {
+    const counts = TIERS.map((t) => [t, p.tiers?.filter((x) => x === t).length ?? 0] as const).filter(([, n]) => n > 0);
+    if (!counts.length && p.levelUp == null) return <span>Hepsi profiline eklendi.</span>;
+    return counts.map(([t, n]) => <span key={t} className="tk-count"><MedalIcon kind={t} size={16} label={LABEL[t]} />{fmtInt(n)}</span>);
+  }
+  return (
+    <>
+      <span>{p.tier ? LABEL[p.tier] : "Başarım açıldı"}</span>
+      {/* Platinde oran gösterilmez: elimizdeki, oyunu bitirenlerin değil en nadir başarımın oranı. */}
+      {p.kind === "platinum" ? <span>{p.description.replace(/^Platin · /, "")}</span> : p.percent != null && <span className="tk-percent">{fmtPercent(p.percent)}</span>}
+    </>
+  );
 }
 
 export function Toast({ p, leaving }: { p: ToastPayload; leaving: boolean }) {
-  const cls = ["toast", p.tier ? `t-${p.tier}` : "", leaving ? "leaving" : ""].join(" ");
-  return (
-    <div className={cls} role="status" aria-live="polite">
-      <div className="ic">
-        {p.iconUrl ? <Img src={p.iconUrl} fallback={<i />} className="tic" /> : <div className="gem"><i /></div>}
-      </div>
-      <div>
-        <div className="k">{kicker(p)}</div>
-        <div className="n">{p.title}</div>
-        {p.description && <div className="d">{p.description}</div>}
-        {p.kind === "summary" && <div className="d">Hepsi profiline eklendi.</div>}
-        {p.levelUp != null && <div className="lv">Seviye {p.levelUp}</div>}
-      </div>
-      {p.tier && p.kind !== "summary" && (
-        <div className="r">
-          <div className="tr" />
-          {p.percent != null && <div className="p">{fmtPercent(p.percent)}</div>}
+  const summary = p.kind === "summary";
+  const tier = summary ? null : p.tier;
+  const art = p.kind === "platinum" ? heroSources(p.appId) : null;
+  const face = (
+    <>
+      {tier && <MedalIcon kind={tier} size={CUP[tier]} className="tk-cup" />}
+      <div className="tk-text">
+        <div className="tk-name">{p.title}</div>
+        <div className="tk-alt">
+          <Alt p={p} />
+          {p.levelUp != null && <span className="tk-level">Seviye {p.levelUp}</span>}
         </div>
-      )}
+      </div>
+      {p.kind === "unlock" && p.iconUrl && <Img className="tk-icon" src={p.iconUrl} />}
+    </>
+  );
+  return (
+    <div className={`toast tk-${summary ? "summary" : (tier ?? "unknown")}${leaving ? " leaving" : ""}`} role="status" aria-live="polite">
+      <MedalDefs />
+      {art && <div className="tk-spill" aria-hidden><Img src={art} /></div>}
+      <div className="tk-glow" />
+      <div className="tk-box">
+        <div className="tk-face tk-dim" aria-hidden>{face}</div>
+        <div className="tk-lit">
+          {art && <div className="tk-art"><Img src={art} /></div>}
+          {tier && BEAMS[tier]?.map((b) => <div key={b} className={`tk-beam ${b}`} />)}
+          <div className="tk-face">{face}</div>
+        </div>
+        <div className="tk-edge" />
+      </div>
     </div>
   );
 }

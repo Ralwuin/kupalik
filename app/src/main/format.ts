@@ -24,6 +24,21 @@ export function fmtPlaytime(minutes: number): string {
   return `${fmtInt(Math.round(minutes / 60))} saat`;
 }
 
+/** Süre, en büyük iki birimiyle: "2 yıl 2 ay", "3 gün 5 saat", "45 dk". */
+export function fmtSpan(minutes: number): string {
+  const days = Math.floor(minutes / 1440);
+  const two = (a: number, an: string, b: number, bn: string) => `${fmtInt(a)} ${an}${b > 0 ? ` ${b} ${bn}` : ""}`;
+  const MONTH = 30.44;
+  if (days >= 365) return two(Math.floor(days / 365), "yıl", Math.floor((days % 365) / MONTH), "ay");
+  if (days >= 31) return two(Math.floor(days / MONTH), "ay", Math.floor(days % MONTH), "gün");
+  if (days >= 1) return two(days, "gün", Math.floor((minutes % 1440) / 60), "saat");
+  if (minutes >= 60) return two(Math.floor(minutes / 60), "saat", Math.floor(minutes % 60), "dk");
+  return `${Math.max(1, Math.floor(minutes))} dk`;
+}
+
+/** Tek ondalıklı sayı; sıfırdan büyük ama çok küçükse "0,1". */
+export const fmtDecimal = (n: number): string => oneDecimal.format(n > 0 ? Math.max(0.1, n) : 0);
+
 export const fmtDate = (iso: string): string => longDate.format(new Date(iso));
 
 export function timeAgoTr(iso: string, now: number = Date.now()): string {

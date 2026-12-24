@@ -7,6 +7,15 @@ export type Screen =
   | { name: "edit" }
   | { name: "settings" };
 
+const keys = new WeakMap<Screen, number>();
+let lastKey = 0;
+/** Ekran kaydının anahtarı: aynı menüye yeniden basmak yeni kayıt açar, ekran da baştan başlar. */
+export function screenKey(s: Screen): number {
+  let k = keys.get(s);
+  if (!k) keys.set(s, (k = ++lastKey));
+  return k;
+}
+
 /** Basit ekran yığını: menüden gidiş yığını sıfırlar, ayrıntıya gidiş üstüne ekler. */
 export function useNav() {
   const [stack, setStack] = useState<Screen[]>([{ name: "profile" }]);

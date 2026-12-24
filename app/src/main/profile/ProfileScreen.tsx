@@ -1,160 +1,169 @@
-import { api, type AchCard, type ProfileView, type SectionType } from "../api";
+import { useRef, useState } from "react";
+import { MedalIcon } from "../../medal/Medal";
+import { api, type AchCard, type GameCard, type ProfileView, type SectionType } from "../api";
 import { SECTION_INFO } from "../sections";
 import type { Nav } from "../nav";
 import { loadProfile } from "../store";
 import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
 import { fmtInt, fmtPercent, timeAgoTr } from "../format";
+import { Counts } from "../ui/Counts";
 import { GameCover } from "../ui/GameCover";
 import { Img } from "../ui/Img";
-import { EmptyState, ErrorState, Loading, TierDot, tierColor } from "../ui/States";
+import { LitArt } from "../ui/LitArt";
+import { heroSources, steamAlternates } from "../ui/steamImg";
+import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/States";
+import { useKept, useKeptScroll } from "../ui/useKept";
 import { History } from "./History";
+import { NextUp, Numbers, PlayedGames, Rarest } from "./ProfileParts";
 import "./profile.css";
 
-const SHELF = 8;
+const SHELF = 5;
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 export function ProfileScreen({ nav }: { nav: Nav }) {
   const rev = useRev();
-  const { data: p, error, reload } = useLoad(() => loadProfile(), [rev]);
+  const { data: p, error, stale, reload } = useLoad(() => loadProfile(), [rev]);
   // Geçmiş tek istekte gelir; başlıktaki "… yılından beri" için baştan alınır, grafik Göster'le açılır.
   const hist = useLoad(() => api.timeline(tz()), [rev]);
+  const extras = useLoad(() => api.extras(tz()), [rev]);
+  const root = useRef<HTMLDivElement>(null);
+  useKeptScroll(nav.screen, root, !!p);
+  // Platin rafından sahneye çıkarılan oyun.
+  const [picked, setPicked] = useKept<string | null>(nav.screen, "stage", null);
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!p) return <Loading />;
+  const shelf = p.sections.includes("platinums") ? p.platinums.slice(0, SHELF) : [];
+  // Sahnede senin kapağın durur; kapak yoksa rafın ilk oyunu. Raftan seçilen oyun ikisinin de önüne geçer.
+  const onStage = shelf.find((g) => g.gameId === picked) ?? (p.coverUrl ? null : (shelf[0] ?? null));
+  const toStage = (g: GameCard) => {
+    setPicked(g.gameId);
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    root.current?.closest(".main")?.scrollTo?.({ top: 0, behavior: calm ? "auto" : "smooth" });
+  };
   return (
-    <div className="profile">
-      <Header p={p} onEdit={() => nav.go({ name: "edit" })} />
-      <div className="pad">
-        <TierBar p={p} />
-        <History rows={hist.data} error={hist.error} total={p.achievementCount} onRetry={hist.reload} />
-        {p.sections.length === 0 ? (
-          <div className="box profile-empty">
+    <div className="profile" ref={root}>
+      <Header p={p} game={onStage} nav={nav} />
+      <div className="under">
+        <StaleNote show={stale || extras.stale} onRetry={() => { reload(); extras.reload(); }} />
+        {p.achievementCount > 0 && <Numbers extras={extras} />}
+        {p.achievementCount === 0 && p.sections.length === 0 ? (
+          <div className="profile-empty">
             <p>Profilin henüz boş. Vitrin ekleyip neleri göstereceğini sen seç.</p>
-            <button className="btn" onClick={() => nav.go({ name: "edit" })}>Vitrin ekle</button>
+            <button className="btn accent" onClick={() => nav.go({ name: "edit" })}>Vitrin ekle</button>
           </div>
         ) : (
-          p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} />)
+          <div className={p.achievementCount > 0 ? "pcols" : ""}>
+            <div>
+              {p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} onStage={onStage?.gameId ?? null} toStage={toStage} />)}
+              {p.achievementCount > 0 && <PlayedGames nav={nav} />}
+            </div>
+            {p.achievementCount > 0 && (
+              <aside>
+                <NextUp nav={nav} />
+                {p.rarest.length > 0 && !p.sections.includes("rarest") && <Rarest cards={p.rarest} nav={nav} />}
+              </aside>
+            )}
+          </div>
         )}
+        <History rows={hist.data} error={hist.error} stale={hist.stale} total={p.achievementCount} onRetry={hist.reload} habits={extras.data} />
       </div>
     </div>
   );
 }
 
-function Section({ type, p, nav }: { type: SectionType; p: ProfileView; nav: Nav }) {
-  const title = SECTION_INFO[type].title;
+function Section({ type, p, nav, onStage, toStage }: { type: SectionType; p: ProfileView; nav: Nav; onStage: string | null; toStage: (g: GameCard) => void }) {
+  const title = <h3>{SECTION_INFO[type].title}</h3>;
+  const edit = () => nav.go({ name: "edit" });
   if (type === "featured" || type === "rarest") {
     const cards = type === "featured" ? p.showcase : p.rarest;
     return (
-      <div className="box sect">
-        <div className="hd"><h3>{title}</h3>{type === "featured" && <button className="link" onClick={() => nav.go({ name: "edit" })}>Düzenle</button>}</div>
-        {cards.length === 0 ? (
-          type === "featured" ? (
-            <button className="vit-empty" onClick={() => nav.go({ name: "edit" })}>Bu vitrine başarım seç</button>
-          ) : (
-            <EmptyState>Henüz başarım yok</EmptyState>
-          )
-        ) : (
-          <div className="vit">
-            {cards.map((a) => (
-              <button key={`${a.gameId}/${a.apiName}`} onClick={() => nav.go({ name: "game", gameId: a.gameId })} title={`${a.name} · ${a.gameName}`}>
-                <Img src={a.iconUrl} style={{ boxShadow: `0 0 0 1.5px ${tierColor[a.tier]}` }} />
-                <b>{a.name}</b>
-                <span style={{ color: tierColor[a.tier] }}>{fmtPercent(a.percent)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <section className="sect">
+        <div className="hd">{title}{type === "featured" && <button className="link" onClick={edit}>Düzenle</button>}</div>
+        <div className="vit">
+          {cards.map((a) => (
+            <button key={`${a.gameId}/${a.apiName}`} onClick={() => nav.go({ name: "game", gameId: a.gameId })} title={`${a.name} · ${a.gameName}`}>
+              <Img src={a.iconUrl} className="vic" />
+              <span className="vpct wide"><MedalIcon kind={a.tier} size={20} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
+              <strong>{a.name}</strong>
+            </button>
+          ))}
+          {cards.length === 0 && (type === "featured" ? <button className="vit-empty" onClick={edit}>Bu vitrine başarım seç</button> : <EmptyState>Henüz başarım yok</EmptyState>)}
+        </div>
+      </section>
     );
   }
   if (type === "recent") {
     return (
-      <div className="box sect">
-        <div className="hd"><h3>{title}</h3>{p.recent.length > 0 && <button className="link" onClick={() => nav.go({ name: "games" })}>Oyunlar</button>}</div>
+      <section className="sect">
+        <div className="hd">{title}</div>
         {p.recent.length === 0 ? (
           <EmptyState>Henüz başarım yok</EmptyState>
         ) : (
-          p.recent.map((a) => <RecentRow key={`${a.gameId}/${a.apiName}`} a={a} onOpen={() => nav.go({ name: "game", gameId: a.gameId })} />)
+          <div className="rows">{p.recent.map((a) => <RecentRow key={`${a.gameId}/${a.apiName}`} a={a} onOpen={() => nav.go({ name: "game", gameId: a.gameId })} />)}</div>
         )}
-      </div>
+      </section>
     );
   }
+  const rest = p.platinums.length - SHELF;
   return (
-    <div className="box sect">
-      <div className="hd">
-        <h3>{title}</h3>
-        {p.platinums.length > 0 && <button className="link" onClick={() => nav.go({ name: "games", filter: "platinum" })}>Tümü ({fmtInt(p.platinums.length)})</button>}
-      </div>
-      {p.platinums.length === 0 ? (
-        <EmptyState>Henüz platin yok. Bir oyunun bütün başarımlarını açınca burada görünür.</EmptyState>
-      ) : (
-        <div className="shelf">
-          {p.platinums.slice(0, p.platinums.length > SHELF + 1 ? SHELF : SHELF + 1).map((g) => (
-            <button key={g.gameId} onClick={() => nav.go({ name: "game", gameId: g.gameId })} title={g.name}>
+    <section className="sect">
+      <div className="hd">{title}</div>
+      <div className="shelf">
+        {p.platinums.slice(0, SHELF).map((g) => {
+          const on = g.gameId === onStage;
+          return (
+            <button key={g.gameId} aria-pressed={on} aria-label={on ? `${g.name}, sahnede` : `${g.name}, sahneye çıkar`} title={g.name} onClick={() => toStage(g)}>
               <GameCover appId={g.appId} name={g.name} headerUrl={g.headerUrl} />
             </button>
-          ))}
-          {p.platinums.length > SHELF + 1 && (
-            <button className="cover-portrait cover-box more" onClick={() => nav.go({ name: "games", filter: "platinum" })}>
-              +{fmtInt(p.platinums.length - SHELF)}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
+          );
+        })}
+        {rest > 0 && <button className="more" onClick={() => nav.go({ name: "games", filter: "platinum" })}>{fmtInt(rest)} platin daha</button>}
+        {p.platinums.length === 0 && <EmptyState>Henüz platin yok. Bir oyunun bütün başarımlarını açınca burada görünür.</EmptyState>}
+      </div>
+    </section>
   );
 }
 
-function Header({ p, onEdit }: { p: ProfileView; onEdit: () => void }) {
-  const pct = p.levelNext ? Math.min(100, (p.levelInto / p.levelNext) * 100) : 0;
+interface Art { key: string; src: string[]; name: string }
+
+/** Sahnedeki görsel değişince yenisi, ışık gibi soldan sağa eskisinin üstüne gelir. */
+function Curtain({ art }: { art: Art | null }) {
+  const [shown, setShown] = useState<Art[]>(art ? [art] : []);
+  if (art && shown[shown.length - 1]?.key !== art.key) setShown([...shown.slice(-1), art]);
+  if (!art) return null;
+  return <div className="curtain">{shown.map((a, i) => <LitArt key={a.key} src={a.src} name={a.name} lit={100} className={i > 0 ? "enter" : ""} />)}</div>;
+}
+
+function Header({ p, game, nav }: { p: ProfileView; game: GameCard | null; nav: Nav }) {
+  const pct = p.levelNext ? Math.max(0, Math.min(99, Math.floor((p.levelInto / p.levelNext) * 100))) : 0;
+  const art: Art | null = game
+    ? { key: game.gameId, src: heroSources(game.appId, game.headerUrl), name: game.name }
+    : p.coverUrl ? { key: p.coverUrl, src: steamAlternates(p.coverUrl), name: "" } : null;
   return (
-    <>
-      <div className={`cover ${p.coverUrl ? "" : "none"}`}>
-        {p.coverUrl && <Img src={p.coverUrl} className="cv" />}
-        <button className="edit" onClick={onEdit}>Profili düzenle</button>
-      </div>
-      <div className="id">
+    <header className={`scene phead ${art ? "" : "bare"}`}>
+      <Curtain art={art} />
+      <div className="who">
         <Img className="av" src={p.avatarUrl} fallback={p.personaName.slice(0, 1).toLocaleUpperCase("tr")} />
         <div>
-          <h1 className="serif">{p.personaName}</h1>
-          <div className="lv">
-            <b>Seviye {fmtInt(p.level)}</b>
-            <div className="bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>
-          </div>
-          {p.bio && <p className="bio t2">{p.bio}</p>}
-        </div>
-        <div className="stt">
-          <div><span>Başarım</span><strong>{fmtInt(p.achievementCount)}</strong></div>
-          <div><span>Platin</span><strong style={{ color: "var(--pl)" }}>{fmtInt(p.platinumCount)}</strong></div>
+          <h1 className="wide" title={p.personaName}>{p.personaName}</h1>
+          {p.bio && <p className="bio">{p.bio}</p>}
         </div>
       </div>
-    </>
-  );
-}
-
-function TierBar({ p }: { p: ProfileView }) {
-  const t = p.tiers;
-  const sum = t.bronze + t.silver + t.gold;
-  const w = (n: number) => `${sum ? (n / sum) * 100 : 0}%`;
-  return (
-    <>
-      <div className={`tbar ${sum ? "" : "none"}`}>
-        {sum > 0 && (
-          <>
-            <i style={{ width: w(t.bronze), background: "var(--br)" }} />
-            <i style={{ width: w(t.silver), background: "var(--si)" }} />
-            <i style={{ width: w(t.gold), background: "var(--go)" }} />
-          </>
-        )}
+      <div className="stt">
+        <div className="lv">
+          <span className="wide">Seviye {fmtInt(p.level)}</span>
+          <div className="lvline" role="img" aria-label={`Sonraki seviyeye yüzde ${pct}`}><i style={{ width: `${pct}%` }} /></div>
+        </div>
+        <span className="wide">{fmtInt(p.achievementCount)} başarım</span>
       </div>
-      <div className="tlab">
-        <span><TierDot tier="bronze" />Bronz {fmtInt(t.bronze)}</span>
-        <span><TierDot tier="silver" />Gümüş {fmtInt(t.silver)}</span>
-        <span><TierDot tier="gold" />Altın {fmtInt(t.gold)}</span>
-        <span><TierDot tier="platinum" />Platin {fmtInt(p.platinumCount)}</span>
+      <Counts done={{ platinum: p.platinumCount, ...p.tiers }} />
+      <div className="corner">
+        {game && <button aria-label={`${game.name}, oyuna git`} onClick={() => nav.go({ name: "game", gameId: game.gameId })}>{game.name}<svg viewBox="0 0 8 14" aria-hidden><path d="m1 1 6 6-6 6" /></svg></button>}
+        <button onClick={() => nav.go({ name: "edit" })}>Profili düzenle</button>
       </div>
-    </>
+    </header>
   );
 }
 
@@ -162,11 +171,11 @@ function RecentRow({ a, onOpen }: { a: AchCard; onOpen: () => void }) {
   return (
     <button className="row" onClick={onOpen}>
       <Img src={a.iconUrl} />
-      <div>
-        <div className="n">{a.name}</div>
-        <div className="g">{a.gameName}{a.unlockedAt ? ` · ${timeAgoTr(a.unlockedAt)}` : ""}</div>
-      </div>
-      <span className="mono" style={{ color: a.tier === "gold" ? "var(--go)" : "var(--t2)" }}><TierDot tier={a.tier} />{fmtPercent(a.percent)}</span>
+      <span className="m">
+        <strong>{a.name}</strong>
+        <span>{a.gameName}{a.unlockedAt ? `, ${timeAgoTr(a.unlockedAt)}` : ""}</span>
+      </span>
+      <span className="pct"><MedalIcon kind={a.tier} size={18} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
     </button>
   );
 }

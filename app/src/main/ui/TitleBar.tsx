@@ -1,8 +1,9 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Mark } from "../../medal/Medal";
 import type { Status } from "../Setup";
 
-/** Çerçevesiz pencerenin üst şeridi: işaret, Steam durumu, küçült / büyüt / kapat. Boş alandan sürüklenir. */
-export function TitleBar(props: { status: Status | null; playing?: string | null }) {
+/** Çerçevesiz pencerenin üst şeridi: işaret, Steam durumu, küçült / büyüt / kapat. Boş alandan sürüklenir. `onClose`: kapatmadan önce sorulacaksa. */
+export function TitleBar(props: { status: Status | null; playing?: string | null; onClose?: () => void }) {
   const st = props.status;
   let dot = "off";
   let text = "Bağlanıyor…";
@@ -19,17 +20,17 @@ export function TitleBar(props: { status: Status | null; playing?: string | null
   const w = getCurrentWindow();
   return (
     <header className="tb" data-tauri-drag-region>
-      <div className="mk" data-tauri-drag-region><i />kupalık</div>
-      <div className="st" data-tauri-drag-region><b className={dot} />{text}</div>
+      <div className="mk" data-tauri-drag-region><Mark />kupalık</div>
+      <div className="st" data-tauri-drag-region><b className={dot} /><span data-tauri-drag-region>{text}</span></div>
       <div className="wc">
         <button aria-label="Küçült" onClick={() => w.minimize()}>
-          <svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg>
+          <svg viewBox="0 0 11 11"><path d="M0 5.500h11" /></svg>
         </button>
         <button aria-label="Büyüt" onClick={() => w.toggleMaximize()}>
-          <svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" /></svg>
+          <svg viewBox="0 0 11 11"><path d="M.5.5h10v10H.5z" /></svg>
         </button>
-        <button aria-label="Kapat" className="close" onClick={() => w.close()}>
-          <svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" /></svg>
+        <button aria-label="Kapat" className="close" onClick={() => (props.onClose ? props.onClose() : w.close())}>
+          <svg viewBox="0 0 11 11"><path d="m.5.5 10 10M10.500.5l-10 10" /></svg>
         </button>
       </div>
     </header>

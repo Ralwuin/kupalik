@@ -1,4 +1,4 @@
-// Profil vitrinleri: kullanıcı profil düzenlemede ekler; profilde yalnızca eklenenler, eklenen sırayla görünür.
+// Profil vitrinleri: kullanıcı profil düzenlemede ekler, eklediği sırayla görünür. Her profilde duran bölümler ProfileParts.tsx'te.
 // Yeni bir vitrin türü eklemek için: buraya, sunucudaki `sections_valid` listesine ve ProfileScreen'deki çizime ekle.
 import type { SectionType } from "./api";
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useStatus } from "./status";
+import { MedalIcon } from "../medal/Medal";
 import "./setup.css";
 
 export interface Status {
@@ -47,21 +48,20 @@ export function Setup() {
 
   return (
     <div className="setup">
-      <div className="card">
-        <div className="mark"><i />kupalık</div>
-
+      <div className="spot" aria-hidden><i /><i /><MedalIcon kind="gold" size={132} /></div>
+      <div className="setup-text">
         {!st.steamFound && (
           <p className="warn">Bu bilgisayarda Steam bulunamadı. Başarımları anında yakalamak için Steam kurulu ve açık olmalı.</p>
         )}
 
         {!st.signedIn && (
           <>
-            <h1>Steam ile giriş yap</h1>
+            <h1 className="wide">Steam ile giriş yap</h1>
             <p className="t2">
               Tarayıcında Steam'in kendi giriş sayfası açılacak. Şifren bize hiç gelmez; adres çubuğunda
               <b> steamcommunity.com</b> yazdığından emin ol.
             </p>
-            <button className="primary" onClick={login} disabled={busy}>
+            <button className="btn accent big" onClick={login} disabled={busy}>
               {busy ? "Tarayıcıda giriş bekleniyor…" : "Steam ile giriş yap"}
             </button>
             {err && <p className="error">{err}</p>}
@@ -70,27 +70,27 @@ export function Setup() {
 
         {st.signedIn && st.privacyOk === false && (
           <>
-            <h1>Steam profilin gizli</h1>
+            <h1 className="wide">Steam profilin gizli</h1>
             <p className="t2">
               Başarımlarını okuyabilmemiz için Steam profilinde <b>Oyun ayrıntıları</b> herkese açık olmalı:
               Steam → Profil → Profili düzenle → Gizlilik ayarları → Oyun ayrıntıları: <b>Herkese açık</b>.
             </p>
-            <button className="primary" onClick={retry} disabled={busy}>Değiştirdim, tekrar dene</button>
+            <button className="btn accent big" onClick={retry} disabled={busy}>Değiştirdim, tekrar dene</button>
           </>
         )}
 
         {st.signedIn && st.privacyOk !== false && st.importing != null && (
           <>
-            <h1>Başarımların aktarılıyor</h1>
+            <h1 className="wide">Başarımların aktarılıyor</h1>
             <p className="t2">İlk kurulumda bütün Steam geçmişin aktarılır. Büyük kütüphanelerde birkaç dakika sürebilir.</p>
-            <div className="progress"><i /></div>
-            <p className="mono t2">Kalan oyun: {st.importing}</p>
+            <div className="sweep"><i /></div>
+            <p className="t2">{st.importing > 0 ? `Kalan oyun: ${st.importing}` : "Kütüphanen okunuyor…"}</p>
           </>
         )}
 
         {st.signedIn && st.privacyOk !== false && st.importing == null && (
           <>
-            <h1>Kupalık çalışıyor</h1>
+            <h1 className="wide">Kupalık çalışıyor</h1>
             <p className="t2">
               Pencereyi kapatabilirsin; Kupalık saatin yanındaki simgede çalışmaya devam eder ve bir başarım açtığın an
               sana haber verir.

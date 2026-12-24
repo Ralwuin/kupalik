@@ -5,7 +5,7 @@ import type { AchCard, GameDetail, GameRow } from "../api";
 const row = (appId: number, name: string, unlocked: number, lastPlayed: string | null): GameRow => ({
   gameId: `steam:${appId}`, appId, name, unlocked, total: 10, isPlatinum: false, lastPlayed, playtimeMinutes: 0, adult: false, headerUrl: null,
 });
-const games = [row(1, "Eski Oyun", 4, "2014-05-01T00:00:00Z"), row(2, "Yeni Oyun", 2, "2026-12-01T00:00:00Z"), row(3, "Hiç Açılmamış", 0, null)];
+const games = [row(1, "Eski Oyun", 4, "2014-05-01T00:00:00Z"), row(2, "Yeni Oyun", 2, "2026-12-01T00:00:00Z"), row(3, "Hiç Açılmamış", 0, null), { ...row(4, "Gizli Oyun", 3, null), hidden: true }];
 const detail: GameDetail = {
   game: games[0], tiers: { bronze: 1, silver: 0, gold: 1 },
   achievements: [
@@ -31,6 +31,7 @@ describe("ShowcasePicker", () => {
     render(<ShowcasePicker selected={[]} onToggle={onToggle} onClose={() => {}} />);
     expect(await screen.findByRole("button", { name: /Yeni Oyun/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Hiç Açılmamış/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Gizli Oyun/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Eski Oyun/ }));
     const items = await screen.findAllByRole("button", { name: /^(Nadir|Yaygın)/ });
     expect(items.map((b) => b.textContent?.split("Eski")[0])).toEqual(["Nadir", "Yaygın"]);
@@ -75,6 +76,18 @@ describe("ShowcasePicker", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(await screen.findByRole("button", { name: /Yeni Oyun/ }), { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not claim there is no result before the search has answered", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<ShowcasePicker selected={[]} onToggle={() => {}} onClose={() => {}} />);
+    await screen.findByRole("button", { name: /Yeni Oyun/ });
+    fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "zzz" } });
+    expect(screen.getByText("Aranıyor…")).toBeTruthy();
+    expect(screen.queryByText(/Eşleşen oyun/)).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(400); });
+    expect(screen.getByText(/Eşleşen oyun/)).toBeTruthy();
+    vi.useRealTimers();
   });
 
   test("an old search error disappears with the next search", async () => {
