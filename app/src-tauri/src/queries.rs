@@ -2,6 +2,7 @@
 //! PostgREST tek yanıtta en fazla 1000 satır verir; 1000'i aşabilecek okumalar sayfalanır.
 
 use crate::api::{Api, ApiError};
+use crate::scoring::Tier;
 use crate::views::*;
 use serde::de::DeserializeOwned;
 
@@ -11,7 +12,9 @@ pub const MAX_MEDIA_BYTES: usize = 5 * 1024 * 1024;
 pub const BIO_MAX: usize = 160;
 pub const SHOWCASE_MAX: usize = 4;
 const UNLOCK_SELECT: &str = "game_id,api_name,unlocked_at,tier,points,rarity_at_unlock,achievements(name,icon_url,global_percent,games(name))";
-const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,last_played,playtime_minutes,games(name,external_id,achievement_count,adult,header_url)";
+/// Başarımlar ekranında bir seferde gelen satır sayısı (`LOG_PAGE`, src/main/log/LogScreen.tsx ile aynı).
+pub const LOG_PAGE: u32 = 50;
+const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,platinum_at,last_played,playtime_minutes,games(name,external_id,achievement_count,adult,header_url)";
 
 /// PostgREST `in.(…)` listesi: her değer çift tırnakla, içindeki `"` ve `\` kaçışlı.
 pub fn in_list(values: &[&str]) -> String {
@@ -131,6 +134,41 @@ impl Api {
     pub async fn timeline(&self, tz: &str) -> Result<Vec<MonthCount>, ApiError> {
         let uid = self.user_id().await;
         self.rpc("profile_timeline", serde_json::json!({ "p_user": uid, "p_tz": tz })).await
+    }
+
+    pub async fn extras(&self, tz: &str) -> Result<Extras, ApiError> {
+        let uid = self.user_id().await;
+        let e: Extras = self.rpc("profile_extras", serde_json::json!({ "p_user": uid, "p_tz": tz })).await?;
+        Ok(e.with_fixed_icons())
+    }
+
+    /// Açılmış başarımların günlüğü: yeniden eskiye ya da en nadirden başlayarak, isteğe bağlı tek kupa türü.
+    pub async fn unlock_log(&self, tier: Option<Tier>, rarest: bool, page: u32) -> Result<Vec<LogRow>, ApiError> {
+        let u = Self::enc(&self.user_id().await);
+        let select = UNLOCK_SELECT.replace("achievements(name,", "achievements(name,description,");
+        let tier = match tier {
+            None => "",
+            Some(Tier::Bronze) => "&tier=eq.bronze",
+            Some(Tier::Silver) => "&tier=eq.silver",
+            Some(Tier::Gold) => "&tier=eq.gold",
+        };
+        let first = if rarest { "achievements(global_percent).asc.nullslast," } else { "" };
+        let rows: Vec<UnlockRowDb> = self
+            .get_json(&format!(
+                "user_achievements?user_id=eq.{u}{tier}&select={select}&order={first}unlocked_at.desc,game_id,api_name&limit={LOG_PAGE}&offset={}",
+                page * LOG_PAGE
+            ))
+            .await?;
+        Ok(rows.iter().map(log_row_from).collect())
+    }
+
+    /// Başlanmış oyunlarda açılmamış başarımlar, kolaydan zora. `pick`: son oynanan dört oyundan birer kolay başarım.
+    pub async fn locked(&self, pick: bool, page: u32) -> Result<Vec<LogRow>, ApiError> {
+        let uid = self.user_id().await;
+        let limit = if pick { 4 } else { LOG_PAGE };
+        let body = serde_json::json!({ "p_user": uid, "p_pick": pick, "p_limit": limit, "p_offset": page * limit });
+        let rows: Vec<LockedDb> = self.rpc("profile_locked", body).await?;
+        Ok(rows.into_iter().map(locked_row_from).collect())
     }
 
     pub async fn games_list(&self) -> Result<Vec<GameRow>, ApiError> {
@@ -357,6 +395,52 @@ mod tests {
             .await;
         let api = Api::new(&srv.url(), session());
         assert_eq!(api.timeline("Europe/Istanbul").await.unwrap(), vec![MonthCount { year: 2026, month: 12, unlocks: 12, platinums: 1 }]);
+    }
+
+    #[tokio::test]
+    async fn extras_reach_the_window_in_camel_case_with_reachable_icons() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("POST", "/rest/v1/rpc/profile_extras")
+            .match_body(Matcher::Json(serde_json::json!({ "p_user": "u1", "p_tz": "UTC" })))
+            .with_body(r#"{"milestones":[{"kind":"nth","n":100,"game_id":"steam:1","game_name":"G","name":"A","icon_url":"https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/1/x.jpg","at":"2026-01-01T00:00:00+00:00","minutes":null}],"stats":{"games":3,"completion":41.2,"remaining":9,"per_day":2.5},"hours":[1],"weekdays":[2]}"#)
+            .create_async()
+            .await;
+        let v = serde_json::to_value(Api::new(&srv.url(), session()).extras("UTC").await.unwrap()).unwrap();
+        assert_eq!(v["milestones"][0]["gameId"], "steam:1");
+        assert_eq!(v["milestones"][0]["iconUrl"], "https://shared.akamai.steamstatic.com/community_assets/images/apps/1/x.jpg");
+        assert_eq!(v["stats"]["perDay"], 2.5);
+    }
+
+    #[tokio::test]
+    async fn unlock_log_asks_for_the_right_page_tier_and_order() {
+        let mut srv = mockito::Server::new_async().await;
+        let m = srv
+            .mock("GET", Matcher::Regex("^/rest/v1/user_achievements".into()))
+            .match_query(Matcher::AllOf(vec![
+                Matcher::UrlEncoded("tier".into(), "eq.gold".into()),
+                Matcher::UrlEncoded("order".into(), "achievements(global_percent).asc.nullslast,unlocked_at.desc,game_id,api_name".into()),
+                Matcher::UrlEncoded("limit".into(), "50".into()),
+                Matcher::UrlEncoded("offset".into(), "100".into()),
+            ]))
+            .with_body(r#"[{"game_id":"steam:2","api_name":"B","unlocked_at":"2026-01-01T00:00:00+00:00","tier":"gold","points":15,"rarity_at_unlock":null,"achievements":{"name":"Ad","description":"Tarif","icon_url":null,"global_percent":1.5,"games":{"name":"G"}}}]"#)
+            .create_async()
+            .await;
+        let rows = Api::new(&srv.url(), session()).unlock_log(Some(Tier::Gold), true, 2).await.unwrap();
+        m.assert_async().await;
+        let v = serde_json::to_value(&rows[0]).unwrap();
+        assert_eq!((v["gameName"].as_str(), v["description"].as_str(), v["apiName"].as_str()), (Some("G"), Some("Tarif"), Some("B")));
+    }
+
+    #[tokio::test]
+    async fn locked_rows_carry_the_tier_they_would_give() {
+        let mut srv = mockito::Server::new_async().await;
+        srv.mock("POST", "/rest/v1/rpc/profile_locked")
+            .match_body(Matcher::Json(serde_json::json!({ "p_user": "u1", "p_pick": true, "p_limit": 4, "p_offset": 0 })))
+            .with_body(r#"[{"game_id":"steam:2","api_name":"B","name":"Ad","description":"","hidden":true,"icon_url":null,"icon_gray_url":null,"percent":3.1,"game_name":"G"}]"#)
+            .create_async()
+            .await;
+        let rows = Api::new(&srv.url(), session()).locked(true, 0).await.unwrap();
+        assert_eq!((rows[0].ach.tier, rows[0].ach.hidden, rows[0].ach.unlocked_at.is_none()), (Tier::Gold, true, true));
     }
 
     #[tokio::test]

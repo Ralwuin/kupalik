@@ -1,5 +1,5 @@
 // Tauri köprüsünün sahtesi: komutlara örnek veriyle yanıt verir.
-import type { AchCard, AchRow, GameDetail, GameRow, MonthCount, ProfileView } from "../main/api";
+import type { AchCard, AchRow, Extras, GameDetail, GameRow, LogRow, MonthCount, ProfileView } from "../main/api";
 
 const icon = (app: number, hash: string) => `https://shared.akamai.steamstatic.com/community_assets/images/apps/${app}/${hash}.jpg`;
 const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
@@ -25,7 +25,7 @@ const profile: ProfileView = {
   tiers: { bronze: 5607, silver: 5412, gold: 807 }, showcase, recent: cards,
   platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli Oyun"), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
     plat(1245620, "ELDEN RING"), plat(1172470, "Apex Legends"), plat(40800, "Super Meat Boy"), ...Array.from({ length: 32 }, (_, i) => plat(1000 + i, `Oyun ${i}`))],
-  showInLeaderboard: true, sections: ["featured", "recent", "platinums"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
+  showInLeaderboard: true, sections: ["featured", "stats", "next", "milestones", "recent", "platinums"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
 };
 const emptyProfile: ProfileView = { ...profile, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100, totalPoints: 0, achievementCount: 0, platinumCount: 0,
   tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], sections: [], rarest: [] };
@@ -39,7 +39,7 @@ const gameNames: [number, string, number, number][] = [
   [1172470, "Apex Legends", 0, 12], [570, "Dota 2", 0, 0], [413150, "Stardew Valley", 25, 40], [367520, "Hollow Knight", 40, 63], [1145360, "Hades", 49, 49],
   [892970, "Valheim", 4, 41], [105600, "Terraria", 88, 115], [250900, "The Binding of Isaac: Rebirth", 401, 637], [1794680, "Vampire Survivors", 204, 204], [1, "How to Fish", 12, 12],
 ];
-const games: GameRow[] = gameNames.map(([appId, name, u, t], i) => ({ gameId: `steam:${appId}`, appId, name, unlocked: u, total: t, isPlatinum: t > 0 && u === t,
+const games: GameRow[] = gameNames.map(([appId, name, u, t], i) => ({ gameId: `steam:${appId}`, appId, name, unlocked: u, total: t, isPlatinum: t > 0 && u === t, platinumAt: t > 0 && u === t ? ago(3) : null,
   lastPlayed: i < 15 ? ago(i * 9) : null, playtimeMinutes: 600 + i * 300, adult: false, headerUrl: null }));
 games.push({ gameId: "steam:2", appId: 2, name: "The Witcher 3", unlocked: 3, total: 20, isPlatinum: false, lastPlayed: ago(40), playtimeMinutes: 120, adult: true, headerUrl: null });
 
@@ -57,6 +57,27 @@ function detail(gameId: string): GameDetail {
   return { game: g, tiers: t, achievements: achs };
 }
 
+const extras: Extras = {
+  milestones: [
+    { kind: "latest_platinum", n: null, gameId: "steam:1245620", gameName: "ELDEN RING", name: null, iconUrl: null, at: "2026-10-04T19:12:00Z", minutes: null },
+    { kind: "nth", n: 2500, gameId: "steam:2694490", gameName: "Path of Exile 2", name: "Faridun Kralı", iconUrl: cards[0].iconUrl, at: "2025-05-11T18:00:00Z", minutes: null },
+    { kind: "nth", n: 1000, gameId: "steam:221040", gameName: "Resident Evil 6", name: "Easy Pickings", iconUrl: cards[2].iconUrl, at: "2021-02-02T18:00:00Z", minutes: null },
+    { kind: "fastest_platinum", n: null, gameId: "steam:288160", gameName: "The Room", name: null, iconUrl: null, at: "2019-08-17T18:00:00Z", minutes: 136 },
+    { kind: "nth", n: 100, gameId: "steam:214950", gameName: "Total War: ROME II", name: "Anadolu'ya Gelmeyecektin", iconUrl: showcase[2].iconUrl, at: "2015-06-08T18:00:00Z", minutes: null },
+    { kind: "first", n: null, gameId: "steam:2073850", gameName: "THE FINALS", name: "Saksı Değilim Ben", iconUrl: showcase[1].iconUrl, at: "2015-01-03T18:00:00Z", minutes: null },
+  ],
+  stats: { games: 214, completion: 41.6, remaining: 9120, perDay: 0.84 },
+  hours: [180, 96, 60, 31, 12, 4, 4, 6, 18, 55, 90, 120, 140, 162, 171, 190, 205, 214, 260, 301, 344, 392, 351, 232], weekdays: [410, 395, 402, 431, 560, 780, 660],
+};
+const noExtras: Extras = { milestones: [], stats: { games: 0, completion: 0, remaining: 0, perDay: 0 }, hours: Array(24).fill(0), weekdays: Array(7).fill(0) };
+const logRows = (open: boolean, page: number, tier: unknown): LogRow[] => Array.from({ length: page < 2 ? 50 : 12 }, (_, i) => {
+  const n = page * 50 + i;
+  const c = [...cards, ...showcase][n % 8];
+  const percent = open ? c.percent! : Math.max(0.4, 94 - n * 0.7);
+  return { gameId: c.gameId, gameName: c.gameName, apiName: `L${n}`, name: c.name, description: "Bir görevi zorluk seviyesi en yüksekteyken tamamla.", hidden: !open && n % 6 === 4, iconUrl: c.iconUrl, iconGrayUrl: c.iconUrl,
+    percent, tier: percent >= 25 ? "bronze" as const : percent >= 5 ? "silver" as const : "gold" as const, points: 15, unlockedAt: open ? ago(n * 1.7) : null };
+}).filter((r) => !tier || r.tier === tier);
+
 let settings = { notifications: true, sound: true, volume: 0.7, autostart: true, showInLeaderboard: true as boolean | null };
 let status = { signedIn: true, steamFound: true, privacyOk: true, importing: null as number | null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
 
@@ -73,6 +94,9 @@ export function installMock(empty: boolean, setup: string | null) {
     get_status: () => status,
     get_profile: () => (empty ? emptyProfile : profile),
     get_timeline: () => (empty ? [] : timeline),
+    get_extras: () => (empty ? noExtras : extras),
+    get_unlock_log: (a) => (empty ? [] : logRows(true, Number(a.page), a.tier)),
+    get_locked: (a) => (empty ? [] : a.pick ? logRows(false, 0, null).filter((r) => !r.hidden).slice(0, 4) : logRows(false, Number(a.page), null)),
     get_games: () => (empty ? [] : games),
     get_game: (a) => detail(String(a.gameId)),
     search_unlocked: (a) => [...cards, ...showcase].filter((c) => c.name.toLocaleLowerCase("tr").includes(String(a.query).toLocaleLowerCase("tr"))),

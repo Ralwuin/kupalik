@@ -36,6 +36,20 @@
 .row:hover .m > span { color: var(--tx); }
 .row .pct { display: flex; align-items: center; gap: 10px; font-size: 17px; }
 
+/* Kilometre taşları */
+.miles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 32px; }
+.mile { all: unset; display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 18px; align-items: center; cursor: pointer; }
+.mile > img, .mile > .ph { display: block; width: 60px; height: 60px; border-radius: 3px; object-fit: cover; background: #1b1b1b; }
+.mile > .mcup { display: grid; place-items: center; width: 60px; height: 60px; }
+.mile strong, .mile .m > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mile strong { font-size: 16px; font-weight: 600; }
+.mile .m > .t3 { transition: color .15s; }
+.mile:hover .m > .t3 { color: var(--tx); }
+
+/* Sayılarla */
+.nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+.nums .wide { display: block; margin-bottom: 8px; font-size: 34px; white-space: nowrap; }
+
 /* Platin rafı: tıklanan oyun sahneye çıkar */
 .shelf { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 92px; gap: 14px; align-items: end; padding-bottom: 9px; }
 .shelf > button:not(.more) { all: unset; position: relative; cursor: pointer; transition: transform .25s var(--ease); }
@@ -76,12 +90,23 @@
 .col.cur i { background: var(--tx); }
 .col .top { display: grid; justify-items: center; gap: 4px; margin-bottom: 6px; font-size: 13px; line-height: 1; white-space: nowrap; }
 .mon { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; margin-top: 6px; font-size: 13px; color: var(--t3); text-align: center; }
+.habits { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 12fr); gap: 32px; margin-top: 40px; }
+.habits p { margin: 0 0 14px; }
+.bars { display: grid; gap: 4px; align-items: end; }
+.bars > div { display: flex; flex-direction: column; justify-content: flex-end; height: 92px; }
+.bars i { flex: none; background: #6a6a6a; }
+.bars .top i { background: var(--tx); }
+.bars span { height: 24px; padding-top: 5px; font-size: 13px; line-height: 19px; color: var(--t3); white-space: nowrap; }
+.bars .top span { color: var(--tx); }
 .hist-err { display: flex; align-items: center; gap: 16px; color: var(--t2); }
 
 @media (max-width: 1000px) {
   .who h1 { font-size: 44px; }
   .stt { gap: 28px; }
-  .vit { gap: 18px; }
+  .vit, .nums { gap: 18px; }
+  .nums .wide { font-size: 29px; }
+  .miles { gap: 24px 20px; }
+  .habits { gap: 24px; }
   .vic { width: 84px; height: 84px; }
   .shelf { grid-template-columns: repeat(5, minmax(0, 1fr)) 76px; gap: 10px; }
 }

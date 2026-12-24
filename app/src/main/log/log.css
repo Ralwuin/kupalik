@@ -1,0 +1,3 @@
+/* Başarımlar: bütün oyunların başarımları tek listede */
+.log-tools { justify-content: space-between; flex-wrap: wrap; gap: 6px 26px; }
+.log-more { margin-top: 32px; }

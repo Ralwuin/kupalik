@@ -129,4 +129,13 @@ describe("EditScreen showcases", () => {
     expect(removeMedia).toHaveBeenCalledTimes(1);
     profile.coverUrl = null;
   });
+
+  test("a showcase added by a newer version survives a save from this one", async () => {
+    saveProfile.mockReset().mockResolvedValue(undefined);
+    profile.newerSections = ["yeni-tur"];
+    render(<EditScreen nav={nav} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalledWith(expect.objectContaining({ sections: ["featured", "yeni-tur"] })));
+    delete profile.newerSections;
+  });
 });

@@ -1,16 +1,15 @@
 import { useState } from "react";
-import { MedalIcon } from "../../medal/Medal";
 import { api, type AchRow } from "../api";
 import type { Nav } from "../nav";
 import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
-import { fmtDate, fmtInt, fmtPercent, fmtPlaytime } from "../format";
+import { fmtDate, fmtInt, fmtPlaytime, fmtSpan } from "../format";
 import { Counts } from "../ui/Counts";
-import { heroSources, steamAlternates } from "../ui/steamImg";
-import { Img } from "../ui/Img";
+import { heroSources } from "../ui/steamImg";
+import { AchLine } from "../ui/AchLine";
 import { LitArt } from "../ui/LitArt";
-import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/States";
-import { completionPct, filterAchievements, type AchFilter } from "./games";
+import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
+import { completionPct, filterAchievements, unlockSpan, type AchFilter } from "./games";
 import "./games.css";
 
 const FILTERS: { key: AchFilter; label: string }[] = [
@@ -36,6 +35,7 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
     for (const a of rows) n[a.tier]++;
     return n;
   };
+  const span = unlockSpan(data.achievements, g.isPlatinum ? g.platinumAt : null);
   const size = g.name.length > 34 ? "small" : g.name.length > 17 ? "mid" : "";
 
   return (
@@ -50,6 +50,13 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
           <p className="gsum">
             {g.total > 0 && <span>{fmtInt(g.unlocked)}/{fmtInt(g.total)} başarım</span>}
             {g.playtimeMinutes > 0 && <span className="played">{fmtPlaytime(g.playtimeMinutes)} oynandı</span>}
+          </p>
+        )}
+        {span && (
+          <p className="gspan">
+            <span>İlk başarım {fmtDate(span.first)}, son başarım {fmtDate(span.last)}</span>
+            {/* Hepsi birden açılan oyunlarda süre bir şey anlatmaz. */}
+            {span.toPlatinum != null && span.toPlatinum >= 60 && <span>İlk başarımdan platine {fmtSpan(span.toPlatinum)}</span>}
           </p>
         )}
         {data.achievements.length > 0 && <Counts done={tiers(data.achievements.filter((a) => a.unlockedAt), g.isPlatinum ? 1 : 0)} total={tiers(data.achievements, 1)} />}
@@ -75,34 +82,6 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
           </>
         )}
       </div>
-    </div>
-  );
-}
-
-function AchLine({ a }: { a: AchRow }) {
-  const [reveal, setReveal] = useState(false);
-  const locked = !a.unlockedAt;
-  const noText = !a.description.trim();
-  const covered = a.hidden && locked;
-  const secret = covered && !reveal;
-  // Kilitliyken gri simge; açılmazsa renklisi (soluk görünür).
-  const icons = (locked ? [a.iconGrayUrl, a.iconUrl] : [a.iconUrl]).flatMap((u) => (u ? steamAlternates(u) : []));
-  return (
-    <div className={`aline ${locked ? "locked" : ""} ${covered && reveal ? "revealed" : ""}`}>
-      <span className="aic">
-        {!secret && <Img src={icons} />}
-        {covered && <span className="veil" aria-hidden>?</span>}
-      </span>
-      <div className="amain">
-        <div className="aname">{secret ? "Gizli başarım" : a.name}</div>
-        {secret ? (
-          <div className="adesc">Hikâyeyi ele verebilir.<button className="secret" aria-label="Gizli başarımı göster" onClick={() => setReveal(true)}>Göster</button></div>
-        ) : (
-          <div className="adesc">{noText ? (a.hidden ? "Steam bu gizli başarımın açıklamasını paylaşmıyor." : "") : a.description}</div>
-        )}
-      </div>
-      <span className="apct"><MedalIcon kind={a.tier} size={18} empty={locked} label={`${tierName[a.tier]}${locked ? ", açılmadı" : ""}`} />{fmtPercent(a.percent)}</span>
-      <span className="when">{a.unlockedAt ? fmtDate(a.unlockedAt) : "Açılmadı"}</span>
     </div>
   );
 }

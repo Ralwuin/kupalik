@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fmtInt, fmtPercent, fmtPlaytime, monthsTr, timeAgoTr } from "./format";
+import { fmtInt, fmtPercent, fmtPlaytime, fmtSpan, monthsTr, timeAgoTr } from "./format";
 
 describe("format", () => {
   test("numbers use Turkish grouping", () => {
@@ -37,5 +37,15 @@ describe("format", () => {
     expect(fmtPlaytime(59)).toBe("59 dk");
     expect(fmtPlaytime(90)).toBe("2 saat");
     expect(fmtPlaytime(60 * 1234)).toBe("1.234 saat");
+  });
+
+  test("a span is told with its two biggest units", () => {
+    expect(fmtSpan(136)).toBe("2 saat 16 dk");
+    expect(fmtSpan(60)).toBe("1 saat");
+    expect(fmtSpan(45)).toBe("45 dk");
+    expect(fmtSpan(3 * 1440 + 5 * 60)).toBe("3 gün 5 saat");
+    expect(fmtSpan(45 * 1440)).toBe("1 ay 14 gün");
+    expect(fmtSpan(800 * 1440)).toBe("2 yıl 2 ay");
+    expect(fmtSpan(364 * 1440)).toBe("11 ay 29 gün");
   });
 });

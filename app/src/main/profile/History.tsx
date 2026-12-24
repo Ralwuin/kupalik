@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MedalIcon } from "../../medal/Medal";
-import type { MonthCount } from "../api";
+import type { Extras, MonthCount } from "../api";
 import { fmtInt, monthsTr } from "../format";
 import { StaleNote } from "../ui/States";
 import { buildYears, chartScale, sinceYear, firstYear } from "./timeline";
 
 /** "Başarım geçmişin": kapalı gelir; Göster ile yıl seçmeli aylık başarım sayısı grafiği açılır. */
-export function History(props: { rows: MonthCount[] | null; error: string | null; stale?: boolean; total: number; onRetry: () => void }) {
+export function History(props: { rows: MonthCount[] | null; error: string | null; stale?: boolean; total: number; onRetry: () => void; habits?: Pick<Extras, "hours" | "weekdays"> | null }) {
   const [open, setOpen] = useState(false);
   const now = new Date();
   const years = useMemo(() => buildYears(props.rows ?? [], now), [props.rows, now.getFullYear()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -80,10 +80,46 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
                 })}
               </div>
               <div className="mon">{monthsTr.map((m) => <span key={m}>{m}</span>)}</div>
+              {props.habits && props.habits.weekdays.some((n) => n > 0) && <Habits {...props.habits} />}
             </>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+const DAYS = ["pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar"];
+const clock = (h: number) => `${String(h % 24).padStart(2, "0")}.00`;
+
+/** Bütün yıllarda başarımların günlere ve saatlere dağılımı; en yoğun olan parlak. */
+function Habits({ hours, weekdays }: Pick<Extras, "hours" | "weekdays">) {
+  const day = weekdays.indexOf(Math.max(...weekdays));
+  const hour = hours.indexOf(Math.max(...hours));
+  return (
+    <div className="habits">
+      <div>
+        <p>En çok {DAYS[day]} günü açıyorsun</p>
+        <Bars values={weekdays} name={(i) => DAYS[i]} mark={(i) => ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"][i]} />
+      </div>
+      <div>
+        <p>En çok {clock(hour)} ile {clock(hour + 1)} arasında açıyorsun</p>
+        <Bars values={hours} name={clock} mark={(i) => (i % 6 === 0 ? clock(i) : "")} />
+      </div>
+    </div>
+  );
+}
+
+function Bars({ values, name, mark }: { values: number[]; name: (i: number) => string; mark: (i: number) => string }) {
+  const top = Math.max(...values);
+  return (
+    <div className="bars" style={{ gridTemplateColumns: `repeat(${values.length}, minmax(0, 1fr))` }}>
+      {values.map((n, i) => (
+        <div key={i} className={n === top ? "top" : ""} title={`${name(i)}: ${fmtInt(n)} başarım`}>
+          <i style={{ height: n ? `max(2px, calc((100% - 24px) * ${n / top}))` : 0 }} />
+          <span>{mark(i)}</span>
+        </div>
+      ))}
     </div>
   );
 }

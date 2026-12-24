@@ -106,7 +106,7 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
         setMedia((all) => ({ ...all, [kind]: { ...m, saved: true } }));
         if (!open.current) return; // oturum düştü: kalan adımlar başka bir oturumla gönderilmesin
       }
-      await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null, sections });
+      await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null, sections: [...sections, ...(p.newerSections ?? [])] });
       invalidate();
       if (open.current) nav.go({ name: "profile" });
     } catch (e) {

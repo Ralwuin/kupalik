@@ -1,5 +1,6 @@
 // Oyun listesi sıralama/arama ve başarım filtreleri (saf işlevler).
 import type { AchRow, GameRow } from "../api";
+import { hasRealDate } from "../profile/timeline";
 
 export type SortMode = "recent" | "completion" | "name";
 export type AchFilter = "all" | "unlocked" | "locked" | "rarest";
@@ -41,4 +42,16 @@ export function filterAchievements(list: AchRow[], f: AchFilter): AchRow[] {
     return [...list].sort((a, b) => (a.percent ?? Infinity) - (b.percent ?? Infinity));
   }
   return list;
+}
+
+/**
+ * Oyundaki ilk ve son açılış; ikisi aynı gündeyse anlatacak bir aralık yoktur. Tarihi bozuk (1970) açılışlar sayılmaz.
+ * `toPlatinum`: ilk açılıştan platine kaç dakika geçti (platinden sonra gelen ek paket başarımları uzatmaz).
+ */
+export function unlockSpan(list: AchRow[], platinumAt?: string | null): { first: string; last: string; toPlatinum: number | null } | null {
+  const at = list.flatMap((a) => (a.unlockedAt && hasRealDate(a.unlockedAt) ? [a.unlockedAt] : []))
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+  const [first, last] = [at[0], at[at.length - 1]];
+  if (!first || new Date(first).toDateString() === new Date(last).toDateString()) return null;
+  return { first, last, toPlatinum: platinumAt ? Math.floor((new Date(platinumAt).getTime() - new Date(first).getTime()) / 60000) : null };
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ProfileView } from "../api";
+import type { Extras, ProfileView } from "../api";
 
 let empty: ProfileView = {
   personaName: "Yeni Oyuncu", avatarUrl: null, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100,
@@ -8,9 +8,20 @@ let empty: ProfileView = {
   showcase: [], recent: [], platinums: [], showInLeaderboard: true, sections: [], rarest: [],
 };
 const timeline = vi.fn().mockResolvedValue([]);
+const full: Extras = {
+  milestones: [
+    { kind: "fastest_platinum", n: null, gameId: "steam:7", gameName: "Hızlı Oyun", name: null, iconUrl: null, at: "2026-03-01T00:00:00Z", minutes: 136 },
+    { kind: "nth", n: 1000, gameId: "steam:8", gameName: "Bininci Oyun", name: "Bininci Ad", iconUrl: null, at: "2025-03-12T10:00:00Z", minutes: null },
+    { kind: "first", n: null, gameId: "steam:9", gameName: "İlk Oyun", name: "İlk Ad", iconUrl: null, at: "2015-03-02T10:00:00Z", minutes: null },
+  ],
+  stats: { games: 312, completion: 41.2, remaining: 9874, perDay: 1.46 },
+  hours: Array.from({ length: 24 }, (_, i) => (i === 21 ? 9 : 1)), weekdays: [1, 1, 1, 1, 1, 8, 2],
+};
+const extras = vi.fn().mockResolvedValue(full);
+const locked = vi.fn().mockResolvedValue([]);
 vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(empty) }));
 const card = (n: string) => ({ gameId: "steam:1", appId: 1, gameName: "Oyun", apiName: n, name: n, iconUrl: null, percent: 1, tier: "gold" as const, points: 0, unlockedAt: "2026-01-01T00:00:00Z" });
-vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { timeline: () => timeline() } }));
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { timeline: () => timeline(), extras: () => extras(), locked: (...a: unknown[]) => locked(...a) } }));
 
 import { History } from "./History";
 import { ProfileScreen } from "./ProfileScreen";
@@ -107,5 +118,57 @@ describe("ProfileScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: /Yıl seç/ }));
     expect(screen.getAllByRole("option")[0].textContent).toContain("2027");
     vi.useRealTimers();
+  });
+
+  const withSections = async (sections: ProfileView["sections"], f: () => Promise<void>) => {
+    const saved = empty;
+    empty = { ...empty, sections };
+    render(<ProfileScreen nav={nav} />);
+    await screen.findByText("Yeni Oyuncu");
+    await f();
+    empty = saved;
+  };
+
+  test("milestones say which achievement it was and open its game", () => withSections(["milestones"], async () => {
+    await screen.findByText("1.000. başarımın");
+    expect(screen.getByText("İlk başarımın")).toBeTruthy();
+    expect(screen.getByText("En hızlı platinin")).toBeTruthy();
+    expect(screen.getByText(/2 saat 16 dk/)).toBeTruthy();
+    expect(screen.getByText(/12 Mart 2025/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Bininci Ad"));
+    expect(nav.go).toHaveBeenCalledWith({ name: "game", gameId: "steam:8" });
+  }));
+
+  test("the numbers showcase never talks about points", () => withSections(["stats"], async () => {
+    await screen.findByText("312");
+    expect(screen.getByText("%41,2")).toBeTruthy();
+    expect(screen.getByText("9.874")).toBeTruthy();
+    expect(screen.getByText("1,5")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/puan/i);
+  }));
+
+  test("what is next shows a few easy ones and leads to the whole list", () => withSections(["next"], async () => {
+    expect(locked).toHaveBeenCalledWith(true, 0);
+    await screen.findByText(/Şu an önerecek başarım yok/);
+    fireEvent.click(screen.getByRole("button", { name: "Tümünü gör" }));
+    expect(nav.go).toHaveBeenCalledWith({ name: "log", tab: "locked" });
+  }));
+
+  test("a showcase that could not load says so and can be tried again; the rest of the profile stays", () => {
+    extras.mockRejectedValueOnce("İnternet yok.");
+    return withSections(["stats"], async () => {
+      await screen.findByText("İnternet yok.");
+      fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
+      await screen.findByText("312");
+    });
+  });
+
+  test("the opened history also tells the usual day and hour", async () => {
+    render(<ProfileScreen nav={nav} />);
+    await screen.findByText("Yeni Oyuncu");
+    expect(screen.queryByText(/cumartesi/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Başarım geçmişin/ }));
+    expect(await screen.findByText(/En çok cumartesi günü/)).toBeTruthy();
+    expect(screen.getByText(/En çok 21.00 ile 22.00 arasında/)).toBeTruthy();
   });
 });

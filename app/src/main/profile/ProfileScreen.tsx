@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import { MedalIcon } from "../../medal/Medal";
-import { api, type AchCard, type GameCard, type ProfileView, type SectionType } from "../api";
+import { api, type AchCard, type Extras, type GameCard, type ProfileView, type SectionType } from "../api";
 import { SECTION_INFO } from "../sections";
 import type { Nav } from "../nav";
 import { loadProfile } from "../store";
 import { useRev } from "../rev";
-import { useLoad } from "../useLoad";
+import { useLoad, type Loaded } from "../useLoad";
 import { fmtInt, fmtPercent, timeAgoTr } from "../format";
 import { Counts } from "../ui/Counts";
 import { GameCover } from "../ui/GameCover";
@@ -14,6 +14,7 @@ import { LitArt } from "../ui/LitArt";
 import { heroSources, steamAlternates } from "../ui/steamImg";
 import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/States";
 import { useKept, useKeptScroll } from "../ui/useKept";
+import { Milestones, NextUp, Numbers } from "./ExtraSections";
 import { History } from "./History";
 import "./profile.css";
 
@@ -25,6 +26,7 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
   const { data: p, error, stale, reload } = useLoad(() => loadProfile(), [rev]);
   // Geçmiş tek istekte gelir; başlıktaki "… yılından beri" için baştan alınır, grafik Göster'le açılır.
   const hist = useLoad(() => api.timeline(tz()), [rev]);
+  const extras = useLoad(() => api.extras(tz()), [rev]);
   const root = useRef<HTMLDivElement>(null);
   useKeptScroll(nav.screen, root, !!p);
   // Platin rafından sahneye çıkarılan oyun.
@@ -44,22 +46,22 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
     <div className="profile" ref={root}>
       <Header p={p} game={onStage} nav={nav} />
       <div className="under">
-        <StaleNote show={stale} onRetry={reload} />
+        <StaleNote show={stale || extras.stale} onRetry={() => { reload(); extras.reload(); }} />
         {p.sections.length === 0 ? (
           <div className="profile-empty">
             <p>Profilin henüz boş. Vitrin ekleyip neleri göstereceğini sen seç.</p>
             <button className="btn accent" onClick={() => nav.go({ name: "edit" })}>Vitrin ekle</button>
           </div>
         ) : (
-          p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} onStage={onStage?.gameId ?? null} toStage={toStage} />)
+          p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} extras={extras} onStage={onStage?.gameId ?? null} toStage={toStage} />)
         )}
-        <History rows={hist.data} error={hist.error} stale={hist.stale} total={p.achievementCount} onRetry={hist.reload} />
+        <History rows={hist.data} error={hist.error} stale={hist.stale} total={p.achievementCount} onRetry={hist.reload} habits={extras.data} />
       </div>
     </div>
   );
 }
 
-function Section({ type, p, nav, onStage, toStage }: { type: SectionType; p: ProfileView; nav: Nav; onStage: string | null; toStage: (g: GameCard) => void }) {
+function Section({ type, p, nav, extras, onStage, toStage }: { type: SectionType; p: ProfileView; nav: Nav; extras: Loaded<Extras>; onStage: string | null; toStage: (g: GameCard) => void }) {
   const title = <h3>{SECTION_INFO[type].title}</h3>;
   const edit = () => nav.go({ name: "edit" });
   if (type === "featured" || type === "rarest") {
@@ -80,10 +82,13 @@ function Section({ type, p, nav, onStage, toStage }: { type: SectionType; p: Pro
       </section>
     );
   }
+  if (type === "milestones") return <Milestones title={title} extras={extras} nav={nav} />;
+  if (type === "next") return <NextUp title={title} nav={nav} />;
+  if (type === "stats") return <Numbers title={title} extras={extras} />;
   if (type === "recent") {
     return (
       <section className="sect">
-        <div className="hd">{title}{p.recent.length > 0 && <button className="link" onClick={() => nav.go({ name: "games" })}>Oyunlar</button>}</div>
+        <div className="hd">{title}{p.recent.length > 0 && <button className="link" onClick={() => nav.go({ name: "log" })}>Tümünü gör</button>}</div>
         {p.recent.length === 0 ? (
           <EmptyState>Henüz başarım yok</EmptyState>
         ) : (

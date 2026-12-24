@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 export type Screen =
   | { name: "profile" }
   | { name: "games"; filter?: "platinum" }
+  | { name: "log"; tab?: "locked" }
   | { name: "game"; gameId: string }
   | { name: "edit" }
   | { name: "settings" };

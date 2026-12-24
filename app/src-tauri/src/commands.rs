@@ -2,6 +2,7 @@
 
 use crate::api::{Api, ApiError};
 use crate::engine::Engine;
+use crate::scoring::Tier;
 use crate::settings::{Settings, SettingsStore};
 use crate::toast::ToastController;
 use crate::toast_queue::ToastTier;
@@ -60,6 +61,21 @@ pub async fn get_profile(engine: State<'_, Arc<Engine>>) -> Res<ProfileView> {
 #[tauri::command]
 pub async fn get_timeline(engine: State<'_, Arc<Engine>>, tz: String) -> Res<Vec<MonthCount>> {
     call!(engine, |a| a.timeline(&tz))
+}
+
+#[tauri::command]
+pub async fn get_extras(engine: State<'_, Arc<Engine>>, tz: String) -> Res<Extras> {
+    call!(engine, |a| a.extras(&tz))
+}
+
+#[tauri::command]
+pub async fn get_unlock_log(engine: State<'_, Arc<Engine>>, tier: Option<Tier>, rarest: bool, page: u32) -> Res<Vec<LogRow>> {
+    call!(engine, |a| a.unlock_log(tier, rarest, page))
+}
+
+#[tauri::command]
+pub async fn get_locked(engine: State<'_, Arc<Engine>>, pick: bool, page: u32) -> Res<Vec<LogRow>> {
+    call!(engine, |a| a.locked(pick, page))
 }
 
 #[tauri::command]

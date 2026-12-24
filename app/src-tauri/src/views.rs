@@ -55,7 +55,7 @@ pub struct ProfileView {
     pub recent: Vec<AchCard>,
     pub platinums: Vec<GameCard>,
     pub show_in_leaderboard: bool,
-    /// Profilde görünen vitrinler, kullanıcının sırasıyla: "featured" | "rarest" | "platinums" | "recent".
+    /// Profilde görünen vitrinler, kullanıcının sırasıyla: "featured" | "rarest" | "platinums" | "recent" | "milestones" | "next" | "stats".
     pub sections: Vec<String>,
     /// En nadir 4 başarım (vitrin türü "rarest").
     pub rarest: Vec<AchCard>,
@@ -78,6 +78,7 @@ pub struct GameRow {
     pub unlocked: u32,
     pub total: u32,
     pub is_platinum: bool,
+    pub platinum_at: Option<String>,
     pub last_played: Option<String>,
     pub playtime_minutes: u32,
     /// `games.adult` null (bilinmiyor) → false.
@@ -108,7 +109,66 @@ pub struct GameDetail {
     pub achievements: Vec<AchRow>,
 }
 
+/// Başarımlar ekranının satırı: hangi oyundan olduğu bilinen bir başarım (açılmış ya da açılmamış).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogRow {
+    pub game_id: String,
+    pub game_name: String,
+    #[serde(flatten)]
+    pub ach: AchRow,
+}
+
+/// Profildeki kilometre taşı: "first" | "nth" | "first_platinum" | "latest_platinum" | "fastest_platinum".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct Milestone {
+    pub kind: String,
+    /// "nth" için kaçıncı başarım.
+    pub n: Option<u32>,
+    pub game_id: String,
+    pub game_name: String,
+    /// Başarımın adı; platinlerde yok.
+    pub name: Option<String>,
+    pub icon_url: Option<String>,
+    pub at: String,
+    /// "fastest_platinum" için ilk başarımdan platine geçen süre.
+    pub minutes: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct Stats {
+    pub games: u32,
+    pub completion: f64,
+    pub remaining: u32,
+    pub per_day: f64,
+}
+
+/// Kilometre taşları, özet sayılar ve başarımların saatlere (0-23), günlere (pazartesiden) dağılımı.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Extras {
+    pub milestones: Vec<Milestone>,
+    pub stats: Stats,
+    pub hours: Vec<u32>,
+    pub weekdays: Vec<u32>,
+}
+
 // ---- Sunucu satırları (PostgREST, snake_case) ----
+
+/// `profile_locked` satırı.
+#[derive(Debug, Clone, Deserialize)]
+pub struct LockedDb {
+    pub game_id: String,
+    pub game_name: String,
+    pub percent: Option<f64>,
+    pub api_name: String,
+    pub name: String,
+    pub description: String,
+    pub hidden: bool,
+    pub icon_url: Option<String>,
+    pub icon_gray_url: Option<String>,
+}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct GameEmbed {
@@ -128,6 +188,8 @@ pub struct GameEmbed {
 pub struct AchEmbed {
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
+    pub description: String,
     pub icon_url: Option<String>,
     pub global_percent: Option<f64>,
     pub games: Option<GameEmbed>,
@@ -153,6 +215,8 @@ pub struct UserGameDb {
     pub unlocked_count: u32,
     #[serde(default)]
     pub is_platinum: bool,
+    #[serde(default)]
+    pub platinum_at: Option<String>,
     pub last_played: Option<String>,
     #[serde(default)]
     pub playtime_minutes: u32,
@@ -271,6 +335,57 @@ pub fn card_from(row: &UnlockRowDb) -> AchCard {
     }
 }
 
+/// Açılmış başarım, Başarımlar ekranı için.
+pub fn log_row_from(row: &UnlockRowDb) -> LogRow {
+    let c = card_from(row);
+    LogRow {
+        game_id: c.game_id,
+        game_name: c.game_name,
+        ach: AchRow {
+            api_name: c.api_name,
+            name: c.name,
+            description: row.achievements.as_ref().map(|a| a.description.clone()).unwrap_or_default(),
+            hidden: false, // açılmışın saklanacak yanı yok
+            icon_url: c.icon_url,
+            icon_gray_url: None,
+            percent: c.percent,
+            tier: c.tier,
+            points: c.points,
+            unlocked_at: c.unlocked_at,
+        },
+    }
+}
+
+/// Açılmamış başarım; kupası "kazanırsan" hesabıyla.
+pub fn locked_row_from(r: LockedDb) -> LogRow {
+    LogRow {
+        game_id: r.game_id,
+        game_name: r.game_name,
+        ach: AchRow {
+            icon_url: icon(r.icon_url.as_deref()),
+            icon_gray_url: icon(r.icon_gray_url.as_deref()),
+            tier: tier_for(r.percent),
+            points: points_for(r.percent),
+            api_name: r.api_name,
+            name: r.name,
+            description: r.description,
+            hidden: r.hidden,
+            percent: r.percent,
+            unlocked_at: None,
+        },
+    }
+}
+
+impl Extras {
+    /// Simge adresleri öteki ekranlardaki gibi yeni sunucuya çevrilir.
+    pub fn with_fixed_icons(mut self) -> Self {
+        for m in &mut self.milestones {
+            m.icon_url = icon(m.icon_url.as_deref());
+        }
+        self
+    }
+}
+
 /// "En nadir başarımlarım" vitrini: ekranda görünen (güncel) yüzdeye göre en nadir `n` başarım; yüzdesi
 /// bilinmeyenler sona. Sunucu açılış anındaki nadirliğe göre geniş bir aday listesi verir, son sıralama burada.
 pub fn rarest_cards(rows: &[UnlockRowDb], n: usize) -> Vec<AchCard> {
@@ -289,6 +404,7 @@ pub fn game_row_from(row: &UserGameDb) -> GameRow {
         unlocked: row.unlocked_count,
         total: g.achievement_count.unwrap_or(0),
         is_platinum: row.is_platinum,
+        platinum_at: row.platinum_at.clone(),
         last_played: row.last_played.clone(),
         playtime_minutes: row.playtime_minutes,
         adult: g.adult.unwrap_or(false),
@@ -376,6 +492,7 @@ mod tests {
             rarity_at_unlock: Some(2.0),
             achievements: Some(AchEmbed {
                 name: "Ad".into(),
+                description: String::new(),
                 icon_url: icon.map(Into::into),
                 global_percent: Some(1.5),
                 games: Some(GameEmbed { name: "Oyun".into(), ..Default::default() }),
@@ -445,6 +562,7 @@ mod tests {
             game_id: "steam:5".into(),
             unlocked_count: 3,
             is_platinum: false,
+            platinum_at: None,
             last_played: None,
             playtime_minutes: 60,
             games: Some(GameEmbed { name: "G".into(), external_id: Some("5".into()), achievement_count: Some(9), adult: None, header_url: None }),
@@ -456,7 +574,7 @@ mod tests {
     #[test]
     fn game_row_carries_the_store_header_image_and_ignores_empty_ones() {
         let mk = |h: Option<&str>| UserGameDb {
-            game_id: "steam:7".into(), unlocked_count: 0, is_platinum: false, last_played: None, playtime_minutes: 0,
+            game_id: "steam:7".into(), unlocked_count: 0, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0,
             games: Some(GameEmbed { name: "G".into(), header_url: h.map(Into::into), ..Default::default() }),
         };
         assert_eq!(game_row_from(&mk(Some("https://x/h.jpg"))).header_url.as_deref(), Some("https://x/h.jpg"));
@@ -466,7 +584,7 @@ mod tests {
 
     #[test]
     fn game_detail_computes_tier_for_locked() {
-        let game = game_row_from(&UserGameDb { game_id: "steam:5".into(), unlocked_count: 1, is_platinum: false, last_played: None, playtime_minutes: 0, games: None });
+        let game = game_row_from(&UserGameDb { game_id: "steam:5".into(), unlocked_count: 1, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, games: None });
         let ach = |n: &str, p: Option<f64>| AchievementDb { api_name: n.into(), name: n.into(), description: String::new(), hidden: false, icon_url: None, icon_gray_url: None, global_percent: p };
         let d = build_detail(game, vec![ach("L1", Some(3.0)), ach("L2", Some(40.0)), ach("U", Some(12.0))], vec![OwnUnlockDb { api_name: "U".into(), unlocked_at: "2026-01-01T00:00:00+00:00".into(), tier: Tier::Silver, points: 44 }]);
         let names: Vec<&str> = d.achievements.iter().map(|a| a.api_name.as_str()).collect();

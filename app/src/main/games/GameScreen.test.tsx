@@ -76,4 +76,22 @@ describe("GameScreen", () => {
     expect(document.querySelector<HTMLImageElement>(".aline img")?.src).toContain("renkli");
     detail.achievements.pop();
   });
+
+  test("the game tells when you started and, with a platinum, how long it took", async () => {
+    const saved = { ...detail, achievements: detail.achievements.map((a) => ({ ...a })) };
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("İlk Adım");
+    expect(screen.queryByText(/İlk başarım/)).toBeNull(); // tek başarımda aralık yok
+    cleanup();
+    detail.achievements[1] = { ...detail.achievements[1], unlockedAt: "2026-01-04T05:00:00Z" };
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText(/İlk başarım 1 Ocak 2026, son başarım 4 Ocak 2026/);
+    cleanup();
+    detail.game = { ...detail.game, unlocked: 2, isPlatinum: true, platinumAt: "2026-01-04T05:00:00Z" };
+    // Platinden sonra açılan ek paket başarımı süreyi uzatmaz.
+    detail.achievements.push({ ...detail.achievements[1], apiName: "DLC", name: "Ek paket", unlockedAt: "2026-06-04T05:00:00Z" });
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText(/İlk başarımdan platine 3 gün 5 saat/);
+    Object.assign(detail, saved);
+  });
 });

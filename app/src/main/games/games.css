@@ -41,26 +41,12 @@
 .back svg { width: 8px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
 .gsum { display: flex; align-items: baseline; gap: 24px; margin: 14px 0 0; font-size: 17px; }
 .gsum .played { font-size: 15px; color: #c8c8c8; }
+.gspan { display: flex; flex-wrap: wrap; gap: 2px 24px; margin: 8px 0 0; color: #c8c8c8; }
 .game .counts { margin-top: 24px; }
 .under { max-width: calc(1100px + var(--x)); padding: 0 var(--side) 56px var(--x); }
 .tabs { display: flex; gap: 28px; margin: 30px 0 26px; }
 .tabs .pickable { font-size: 16px; gap: 6px; }
 .tabs small { font-size: 14px; font-weight: 400; color: var(--t3); }
-
-.alist { display: grid; gap: 26px; }
-.aline { display: grid; grid-template-columns: 52px minmax(0, 1fr) 92px 124px; gap: 18px; align-items: center; content-visibility: auto; contain-intrinsic-size: auto 52px; }
-.aic { position: relative; width: 52px; height: 52px; border-radius: 3px; overflow: hidden; background: #1b1b1b; }
-.aic img, .aic .ph { display: block; width: 100%; height: 100%; object-fit: cover; }
-.aline.locked .aic img { filter: grayscale(1) brightness(.55); }
-.veil { position: absolute; inset: 0; display: grid; place-items: center; background: #1b1b1b; color: #8d8d8d; font-size: 24px; }
-.revealed .veil { animation: unveil .5s var(--edge) both; }
-@keyframes unveil { from { clip-path: inset(0); } to { clip-path: inset(0 0 0 100%); } }
-.aname { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.aline.locked .aname, .aline.locked .apct { color: #b8b8b8; }
-.adesc { color: var(--t3); overflow-wrap: anywhere; }
-.secret { all: unset; margin-left: 8px; color: var(--tx); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
-.apct { display: flex; align-items: center; gap: 10px; font-size: 17px; }
-.when { text-align: right; color: var(--t3); }
 
 @media (max-width: 1000px) {
   .games-tools { gap: 18px; }
@@ -72,5 +58,4 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .wall.first .lit-on, .wall.first .lit-edge { animation: none; }
-  .revealed .veil { animation-duration: 1ms; }
 }

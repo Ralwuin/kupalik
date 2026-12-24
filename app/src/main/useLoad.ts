@@ -42,3 +42,6 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   }, [run]);
   return { data, error, stale, loading, reload: run, setData };
 }
+
+/** `useLoad` sonucunun, veriyi yalnızca gösteren bileşenlere geçen kısmı. */
+export type Loaded<T> = Pick<ReturnType<typeof useLoad<T>>, "data" | "error" | "reload">;
