@@ -67,6 +67,7 @@ pub fn demo_toasts(app: &AppHandle) {
     ctl.attach_level_up(144);
     let mut plat = mk(Some(ToastTier::Platinum), "ELDEN RING", "Platin · 42/42 başarım", "ELDEN RING", Some(4.1), Some(374), None);
     plat.kind = ToastKind::Platinum;
+    plat.app_id = 1245620;
     ctl.push(plat);
     for t in [ToastTier::Gold, ToastTier::Silver, ToastTier::Bronze, ToastTier::Bronze] {
         ctl.push(mk(Some(t), "Özete katılan", "", "", None, None, None));

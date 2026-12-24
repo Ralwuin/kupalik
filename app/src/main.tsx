@@ -1,6 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import "@fontsource-variable/commissioner/full.css";
+import "@fontsource-variable/mona-sans/wdth.css";
 import "./theme.css";
 import { ToastRoot } from "./toast/ToastRoot";
 import { MainRoot } from "./main/MainRoot";

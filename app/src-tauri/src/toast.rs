@@ -1,5 +1,5 @@
 //! Bildirim penceresi: kuyruktan sıradaki kutucuğu alır, ekranın alt ortasına yerleştirir, yaklaşık 5 sn gösterir.
-//! Ses, madalya yuvasına otururken çalar. Tam ekranda kutucuk gösterilemez: sesler sırayla hemen çalar,
+//! Ses, ışık kupanın üstünden geçerken çalar. Tam ekranda kutucuk gösterilemez: sesler sırayla hemen çalar,
 //! kutucuklar tam ekrandan çıkılınca sessizce gösterilir.
 
 use crate::fullscreen::is_exclusive_fullscreen;
@@ -16,15 +16,21 @@ const BOTTOM_MARGIN: f64 = 56.0;
 /// Kutucuğun ekranda kalma süresi; hareketi uzun olan daha çok kalır.
 fn show_for(tier: Option<ToastTier>) -> Duration {
     Duration::from_millis(match tier {
-        Some(ToastTier::Platinum) => 5600,
-        Some(ToastTier::Gold) => 4850,
-        _ => 4650,
+        Some(ToastTier::Platinum) => 5350,
+        Some(ToastTier::Gold) => 4750,
+        Some(ToastTier::Bronze) => 4350,
+        _ => 4550,
     })
 }
 
-/// Kutucuğun belirmesiyle ilk vuruş arasındaki süre (toast.css'teki hareketle eşli; ses aygıtının açılış payı düşülmüş).
+/// Kutucuğun belirmesiyle sesin başlaması arasındaki süre: ışık o anda kupaya varır, platinde son vuruşla (toast.css'teki hareketle eşli; ses aygıtının açılış payı düşülmüş).
 fn strike_after(tier: ToastTier) -> Duration {
-    Duration::from_millis(if tier == ToastTier::Platinum { 180 } else { 300 })
+    Duration::from_millis(match tier {
+        ToastTier::Bronze => 370,
+        ToastTier::Silver => 480,
+        ToastTier::Gold => 620,
+        ToastTier::Platinum => 280,
+    })
 }
 
 pub struct ToastController {

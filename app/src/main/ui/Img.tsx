@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties, type ReactEventHandler, type Rea
 import { steamAlternates } from "./steamImg";
 
 /** Görsel; Steam sunucularından biri açılmazsa sıradakini dener. Hiçbiri açılmazsa ya da adres yoksa sade bir kutu. */
-export function Img(props: { src: string | string[] | null | undefined; className?: string; alt?: string; style?: CSSProperties; fallback?: ReactNode; onLoad?: ReactEventHandler<HTMLImageElement> }) {
+export function Img(props: { src: string | string[] | null | undefined; className?: string; alt?: string; style?: CSSProperties; fallback?: ReactNode; onLoad?: ReactEventHandler<HTMLImageElement>; crossOrigin?: "anonymous"; lazy?: boolean }) {
   const list = useMemo(() => {
     if (!props.src) return [];
     return Array.isArray(props.src) ? props.src : steamAlternates(props.src);
@@ -17,5 +17,5 @@ export function Img(props: { src: string | string[] | null | undefined; classNam
   if (!src) {
     return <span className={`${props.className ?? ""} ph`} style={props.style} aria-hidden>{props.fallback}</span>;
   }
-  return <img className={props.className} src={src} alt={props.alt ?? ""} style={props.style} onLoad={props.onLoad} onError={() => setAt((i) => i + 1)} />;
+  return <img className={props.className} crossOrigin={props.crossOrigin} loading={props.lazy ? "lazy" : undefined} src={src} alt={props.alt ?? ""} style={props.style} onLoad={props.onLoad} onError={() => setAt((i) => i + 1)} />;
 }

@@ -15,13 +15,16 @@ const nav = (s: Screen): Nav => ({ screen: s, canBack: false, go: vi.fn(), back:
 afterEach(cleanup);
 
 describe("GamesScreen", () => {
-  test("the platinum socket is full only for a finished game", async () => {
+  test("the platinum cup and the full light are only for a finished game", async () => {
     render(<GamesScreen nav={nav({ name: "games" })} />);
     const done = (await screen.findByText("Bitmiş Oyun")).closest("button")!;
     expect(done.querySelector('[aria-label="Platin alındı"]')).toBeTruthy();
     const half = screen.getByText("Yarım Oyun").closest("button")!;
     expect(half.querySelector('[aria-label="Platin alındı"]')).toBeNull();
     expect(half.textContent).toContain("2/10");
+    expect(half.textContent).toContain("8 başarım kaldı");
+    const lit = (b: HTMLElement) => b.querySelector<HTMLElement>(".lit")!.style.getPropertyValue("--p");
+    expect([lit(done), lit(half)]).toEqual(["1", "0.2"]);
     expect(screen.getByText("Başarımsız Oyun").closest("button")!.textContent).toContain("Başarımı yok");
   });
 

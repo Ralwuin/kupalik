@@ -18,3 +18,7 @@ export function coverCandidates(appId: number, kind: CoverKind): string[] {
   const [fastly, ...rest] = SHARED_HOSTS.map((h) => `https://${h}/store_item_assets/steam/apps/${appId}/${f}`);
   return [fastly, `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/${f}`, ...rest];
 }
+
+/** Oyunun geniş görseli; yeni oyunlarda standart adresler açılmaz, mağazanın verdiği başlık görseli son çaredir. */
+export const heroSources = (appId: number, headerUrl?: string | null): string[] =>
+  appId ? [...coverCandidates(appId, "hero"), ...(headerUrl ? steamAlternates(headerUrl) : [])] : [];

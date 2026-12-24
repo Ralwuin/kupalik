@@ -39,6 +39,27 @@ describe("ProfileScreen", () => {
     empty = saved;
   });
 
+  test("a game from the platinum shelf goes on stage first, and opens from there", async () => {
+    const saved = empty;
+    const game = (n: number, name: string) => ({ gameId: `steam:${n}`, appId: n, name, adult: false, headerUrl: null });
+    empty = { ...empty, platinumCount: 2, platinums: [game(10, "Birinci Oyun"), game(20, "İkinci Oyun")] };
+    const { unmount } = render(<ProfileScreen nav={nav} />);
+    await screen.findByText("Yeni Oyuncu");
+    expect(document.querySelector(".scene img")).toBeNull(); // raf eklenmediyse sahne de boş
+    unmount();
+    empty = { ...empty, sections: ["platinums"] };
+    render(<ProfileScreen nav={nav} />);
+    await screen.findByText("Yeni Oyuncu");
+    const onStage = () => [...document.querySelectorAll<HTMLImageElement>(".scene img")].pop()!.src;
+    expect(onStage()).toContain("/10/library_hero.jpg");
+    fireEvent.click(screen.getByRole("button", { name: "İkinci Oyun, sahneye çıkar" }));
+    expect(onStage()).toContain("/20/library_hero.jpg");
+    expect(nav.go).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "İkinci Oyun, oyuna git" }));
+    expect(nav.go).toHaveBeenCalledWith({ name: "game", gameId: "steam:20" });
+    empty = saved;
+  });
+
   test("an old history chart says that it could not be refreshed", () => {
     const retry = vi.fn();
     render(<History rows={[]} error={null} stale total={5} onRetry={retry} />);

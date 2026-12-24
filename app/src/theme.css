@@ -1,28 +1,21 @@
-/* Madalya dolabı: koyu çuha yeşili zemin, oyulmuş yuvalar, taş rengi yazı. Işık her yerde sol üstten gelir. */
+/* Oyun sahnede: karartılmış salon. Zemin tam siyah; kart, çerçeve ve panel yok. Renk yalnızca oyun görselinden ve kupalardan gelir. */
 :root {
   color-scheme: dark;
-  --bg: #111b17;
-  --tray: #1a2b24;
-  --raise: #243830;
-  --well: #0b110e;
-  --edge: #0a0f0d;
-  --lip: #33453c;
-  --line: #26342d;
-  --notch: #5c7167;
-  --tx: #efebdf;
-  --t2: #c2ccc4;
-  --t3: #a6b3aa;
-  --bronze: #d99467;
-  --silver: #cbd4d8;
-  --gold: #e9bb55;
-  --platinum: #d5ebf0;
-  --ok: #7cc79a;
-  --bad: #f2a08c;
-  --ease: cubic-bezier(.2, .8, .2, 1);
-  --sans: "Commissioner Variable", "Segoe UI", system-ui, sans-serif;
+  --bg: #000;
+  --tx: #f4f2ee;
+  --t2: #cfcfcf;
+  --t3: #a6a6a6;
+  --dim: #6a6a6a;
+  --ctl: #1f1f1f;
+  --ctl-on: #2e2e2e;
+  --pop: #181818;
+  --bad: #ff9d8c;
+  --ease: cubic-bezier(.16, .84, .28, 1);
+  --edge: cubic-bezier(.6, .05, .2, 1);
+  --sans: "Mona Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; min-width: 0; }
 html, body, #root { margin: 0; height: 100%; }
-body { font: 14px/1.45 var(--sans); font-feature-settings: "tnum" 1; color: var(--tx); background: var(--bg); -webkit-font-smoothing: antialiased; }
+body { font: 14px/1.45 var(--sans); color: var(--tx); background: var(--bg); -webkit-font-smoothing: antialiased; }
 body.toast-body { background: transparent; overflow: hidden; }

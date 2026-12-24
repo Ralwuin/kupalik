@@ -34,7 +34,7 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
     <div className="hist">
       <button className="hb" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span>
-          <b className="carved">Başarım geçmişin</b>
+          <b className="h3">Başarım geçmişin</b>
           <span className="t3">{first ? `${sinceYear(first)} beri ` : ""}{fmtInt(props.total)} başarım</span>
         </span>
         <span className="yb">{open ? "Gizle" : "Göster"}<Chevron up={open} /></span>
@@ -73,7 +73,7 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
                   const cur = isThisYear && i === now.getMonth();
                   return (
                     <div key={i} className={`col ${big ? "big" : ""} ${cur ? "cur" : ""}`} title={`${monthsTr[i]} ${year.year}: ${fmtInt(n)} başarım${year.platinumMonths[i] ? " · platin" : ""}`}>
-                      <span className="top">{year.platinumMonths[i] && <MedalIcon kind="platinum" size={20} bare label="Platin" />}{n ? `${big ? "↑ " : ""}${fmtInt(n)}` : ""}</span>
+                      <span className="top">{year.platinumMonths[i] && <MedalIcon kind="platinum" size={16} label="Platin" />}{n ? `${big ? "↑ " : ""}${fmtInt(n)}` : ""}</span>
                       <i style={{ height: `${h}%` }} />
                     </div>
                   );

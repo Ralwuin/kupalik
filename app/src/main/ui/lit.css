@@ -1,0 +1,17 @@
+/* Işıklı görsel. --p: aydınlık kısım (0-1). --at: ışığın sınırının soldan uzaklığı. */
+.lit { --at: calc(var(--p) * 100%); position: absolute; inset: 0; overflow: hidden; }
+.lit.full { --at: 100% !important; }
+.lit > div { position: absolute; inset: 0; }
+.lit > :not(.lit-edge) { isolation: isolate; overflow: hidden; background: #141414; }
+.lit img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; }
+.lit .ph { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 24px; overflow: hidden; white-space: nowrap;
+  font-size: 40px; font-weight: 700; font-stretch: 125%; letter-spacing: -.03em; line-height: .95; color: #8b8b8b; }
+.lit-off .ph { color: #3f3f3f; }
+/* Simsiyah görsel bile zeminden seçilsin diye en koyu yeri biraz açılır. */
+.lit > :not(.lit-edge)::after { content: ""; position: absolute; inset: 0; background: #121212; mix-blend-mode: lighten; }
+.lit > .lit-off::after { background: #1f1f1f; }
+.lit-off img { filter: grayscale(1) brightness(.3); }
+.lit-on img { filter: brightness(var(--boost)); }
+.lit-on { clip-path: inset(0 calc(100% - var(--at)) 0 0); }
+.lit-edge { transform: translateX(var(--at)); }
+.lit-edge::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: #fff; }

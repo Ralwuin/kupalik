@@ -1,16 +1,23 @@
-/* Giriş ve ilk kurulum */
-.setup { min-height: 100%; display: grid; place-items: center; padding: 24px; }
-.card { width: min(540px, 100%); padding: 34px 36px; background: var(--tray); border-radius: 6px; box-shadow: inset 0 2px var(--edge), inset 0 0 0 1px #15201b, 0 1px var(--lip); }
-.mark { display: flex; align-items: center; gap: 9px; font-size: 18px; margin-bottom: 26px; }
-.setup h1 { font-size: 32px; margin: 0 0 10px; }
-.setup p { margin: 0 0 20px; }
-.setup .t2 b { color: var(--tx); }
-.setup .warn { background: var(--well); color: var(--gold); border-radius: 4px; padding: 10px 14px; }
-.error { color: var(--bad); margin: 16px 0 0 !important; }
-.progress { height: 14px; background: var(--well); overflow: hidden; margin-bottom: 12px; border-radius: 2px; }
-.progress i { display: block; height: 100%; width: 35%; background: repeating-linear-gradient(90deg, #c4bfaf 0 6px, transparent 6px 8px); animation: slide 1.5s ease-in-out infinite; }
-@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
-.facts { list-style: none; padding: 0; margin: 0; }
-.facts li { display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid #2b3d34; }
-.facts span { color: var(--t2); }
-@media (prefers-reduced-motion: reduce) { .progress i { animation: none; } }
+/* Giriş ve ilk kurulum: boş sahne, ışık altında tek kupa */
+.setup { position: relative; min-height: 100%; display: grid; grid-template-columns: minmax(0, 540px) minmax(0, 1fr); align-items: center; gap: 48px; padding: 24px var(--side) 64px 96px; }
+.setup-text { grid-area: 1 / 1; }
+.setup h1 { margin: 0 0 18px; font-size: 54px; text-wrap: balance; }
+.setup p { margin: 0 0 26px; font-size: 16px; line-height: 1.55; max-width: 54ch; }
+.setup .t2 b { color: var(--tx); font-weight: 600; }
+.setup .warn { color: var(--tx); font-weight: 500; }
+.setup .error { margin: 18px 0 0; color: var(--bad); }
+/* Aktarım sürerken ışık çizgi boyunca gidip gelir; ne kadar kaldığı bilinmediği için doluluk göstermez. */
+.sweep { position: relative; height: 2px; margin-bottom: 18px; overflow: hidden; background: #5a5a5a; }
+.sweep i { position: absolute; inset: 0; width: 30%; background: var(--tx); animation: sweep 1.8s var(--edge) infinite alternate; }
+@keyframes sweep { from { transform: translateX(-60%); } to { transform: translateX(290%); } }
+.facts { list-style: none; padding: 0; margin: 0; font-size: 16px; }
+.facts li { display: flex; gap: 24px; padding: 6px 0; }
+.facts span { width: 160px; color: var(--t3); }
+.facts b { font-weight: 500; }
+.spot { grid-area: 1 / 2; position: absolute; inset: -40px 0 0 0; display: grid; place-items: center; overflow: hidden; }
+.spot i { position: absolute; top: 0; left: 50%; width: min(460px, 100%); height: calc(50% + 96px); margin-left: calc(min(460px, 100%) / -2); background: linear-gradient(rgba(244, 194, 74, .34), rgba(244, 194, 74, .02)); filter: blur(3px); }
+.spot i:first-child { clip-path: polygon(8% 0, 16% 0, 76% 100%, 34% 100%); }
+.spot i + i { clip-path: polygon(84% 0, 92% 0, 66% 100%, 24% 100%); }
+.spot svg { position: relative; }
+@media (max-width: 1000px) { .setup { padding-left: 48px; gap: 24px; } .setup h1 { font-size: 44px; } }
+@media (prefers-reduced-motion: reduce) { .sweep i { animation: none; width: 100%; opacity: .5; } }

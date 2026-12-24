@@ -52,7 +52,7 @@ pub struct ToastPayload {
     pub points: Option<u32>,
     pub level_up: Option<u32>,
     pub extra_count: Option<u32>,
-    /// Özete katılan başarımların kupaları (en değerlisi önce, en çok 4).
+    /// Özete katılan başarımların kupaları (en değerlisi önce).
     pub tiers: Vec<ToastTier>,
     /// Sesi zaten çaldı (tam ekrandayken).
     #[serde(skip)]
@@ -131,7 +131,6 @@ impl ToastQueue {
                 };
                 tiers.extend(p.tier);
                 tiers.sort_by(|a, b| b.cmp(a));
-                tiers.truncate(4);
                 let sum = ToastPayload { level_up, tiers, ..ToastPayload::summary(n) };
                 match old {
                     Some(i) => self.q[i] = sum,
@@ -300,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn the_overflow_summary_lists_the_best_tiers_and_is_silent() {
+    fn the_overflow_summary_lists_every_tier_and_is_silent() {
         let mut q = ToastQueue::new();
         for i in 0..3 {
             q.push(unlock(1, &format!("U{i}")));
@@ -309,7 +308,7 @@ mod tests {
             q.push(ToastPayload { tier: Some(t), ..unlock(1, "x") });
         }
         let sum = std::iter::from_fn(|| q.next(false)).last().unwrap();
-        assert_eq!(sum.tiers, vec![ToastTier::Gold, ToastTier::Silver, ToastTier::Bronze, ToastTier::Bronze]);
+        assert_eq!(sum.tiers, vec![ToastTier::Gold, ToastTier::Silver, ToastTier::Bronze, ToastTier::Bronze, ToastTier::Bronze]);
         assert_eq!((sum.extra_count, sum.tier), (Some(5), None));
         assert_eq!(q.take_sound(), None);
     }

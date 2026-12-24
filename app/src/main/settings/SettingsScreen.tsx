@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, errorText, type AppInfo, type SettingsView, type UpdateState } from "../api";
 import type { Nav } from "../nav";
 import { loadProfile } from "../store";
@@ -121,12 +121,12 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
 
   return (
     <div className="settings pad">
-      <h1 className="carved">Ayarlar</h1>
+      <h1 className="wide">Ayarlar</h1>
       {err && <p className="err" role="alert">{err}</p>}
 
       <section className="group">
-        <h2 className="carved">Genel</h2>
-        <div className="tray">
+        <h2 className="h3">Genel</h2>
+        <div>
           <Row title="Windows ile başlat" hint="Bilgisayar açılınca Kupalık tepside sessizce başlar; başarımları kaçırmazsın.">
             <Switch label="Windows ile başlat" on={s.autostart} onToggle={() => save({ autostart: !s.autostart })} />
           </Row>
@@ -134,8 +134,8 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
       </section>
 
       <section className="group">
-        <h2 className="carved">Bildirimler</h2>
-        <div className="tray">
+        <h2 className="h3">Bildirimler</h2>
+        <div>
           <Row title="Başarım bildirimleri" hint="Başarım açtığın an ekranın altında küçük bir kutucuk.">
             <Switch label="Başarım bildirimleri" on={s.notifications} onToggle={() => save({ notifications: !s.notifications })} />
           </Row>
@@ -144,7 +144,7 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
           </Row>
           <Row title="Ses seviyesi">
             <div className="vol">
-              <input type="range" min={0} max={100} step={1} value={volume} disabled={!s.notifications || !s.sound} aria-label="Ses seviyesi" onChange={(e) => onVolume(Number(e.target.value))} />
+              <input type="range" min={0} max={100} step={1} value={volume} style={{ "--v": `${volume}%` } as CSSProperties} disabled={!s.notifications || !s.sound} aria-label="Ses seviyesi" onChange={(e) => onVolume(Number(e.target.value))} />
               <span>%{volume}</span>
             </div>
           </Row>
@@ -152,8 +152,8 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
       </section>
 
       <section className="group">
-        <h2 className="carved">Gizlilik</h2>
-        <div className="tray">
+        <h2 className="h3">Gizlilik</h2>
+        <div>
           <Row
             title="Sıralamada göster"
             hint={s.showInLeaderboard == null ? "Bu ayar şu an okunamıyor. Bağlantın gelince ekranı yeniden aç." : "Kapatırsan sitedeki genel sıralamada yer almazsın. Profilin yine herkese açık kalır."}
@@ -164,8 +164,8 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
       </section>
 
       <section className="group">
-        <h2 className="carved">Hesap</h2>
-        <div className="tray">
+        <h2 className="h3">Hesap</h2>
+        <div>
           <Row title={name ? `Steam: ${name}` : "Steam hesabı"} hint="Bu bilgisayarda bağlı Steam hesabın.">
             <button className="btn" onClick={askSignOut}>Çıkış yap</button>
           </Row>
@@ -173,8 +173,8 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
       </section>
 
       <section className="group">
-        <h2 className="carved">Hakkında</h2>
-        <div className="tray">
+        <h2 className="h3">Hakkında</h2>
+        <div>
           <Row title={`Kupalık ${info.version}`} hint={UPDATE_TEXT[info.update]}>
             <span />
           </Row>
@@ -183,7 +183,7 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
 
       {confirm && (
         <Modal label="Çıkış yap" className="confirm" onClose={() => !leaving && setConfirm(false)}>
-            <h2 className="carved">Çıkış yap</h2>
+            <h2 className="wide">Çıkış yap</h2>
             <p className="t2">Çıkış yaparsan bu bilgisayarda başarımların yakalanmaz. Emin misin?</p>
             {!!unsent && <p className="warn" role="status">{unsent} başarım henüz gönderilmedi. Çıkarken bir kez daha denenir; olmazsa yeniden giriş yaptığında Steam’den alınır.</p>}
             <div className="actions">

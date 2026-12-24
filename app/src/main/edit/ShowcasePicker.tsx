@@ -94,7 +94,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
         <span className="pn">{a.name}</span>
         <span className="pg">{a.gameName}</span>
         <Img src={a.iconUrl} className="pic" />
-        <span className="pp"><MedalIcon kind={a.tier} size={24} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
+        <span className="pp"><MedalIcon kind={a.tier} size={18} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
         <span className="pc">{on ? "Seçili" : ""}</span>
       </button>
     );
@@ -103,7 +103,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
   return (
     <Modal label="Vitrine başarım seç" className="pick-sheet" onClose={game ? backToGames : props.onClose}>
         <div className="pick-head">
-          <h2 className="carved">Vitrine başarım seç</h2>
+          <h2 className="wide">Vitrine başarım seç</h2>
           <span className="t3">{full ? `Vitrin dolu (${SHOWCASE_MAX}/${SHOWCASE_MAX})` : `${props.selected.length}/${SHOWCASE_MAX} seçili`}</span>
         </div>
         {game && (

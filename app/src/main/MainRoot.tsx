@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Setup } from "./Setup";
 import { invalidate } from "./store";
+import { MedalDefs } from "../medal/Medal";
 import { Shell } from "./Shell";
 import { useStatus } from "./status";
 import { TitleBar } from "./ui/TitleBar";
@@ -15,9 +16,10 @@ export function MainRoot() {
   const wasReady = useRef(false);
   if (ready && !wasReady.current) invalidate();
   wasReady.current = ready;
-  if (st && ready) return <Shell status={st} />;
+  if (st && ready) return <><MedalDefs /><Shell status={st} /></>;
   return (
     <div className="app">
+      <MedalDefs />
       <TitleBar status={st} />
       <div className="setup-frame">
         <Setup />

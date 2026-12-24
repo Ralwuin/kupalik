@@ -1,7 +1,6 @@
 import type { Tier } from "../api";
 
 export const tierName: Record<Tier | "platinum", string> = { bronze: "Bronz", silver: "Gümüş", gold: "Altın", platinum: "Platin" };
-export const tierColor: Record<Tier, string> = { bronze: "var(--bronze)", silver: "var(--silver)", gold: "var(--gold)" };
 
 export function ErrorState(props: { message: string; onRetry: () => void }) {
   return (

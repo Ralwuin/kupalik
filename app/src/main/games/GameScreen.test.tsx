@@ -18,12 +18,20 @@ const nav = { screen: { name: "game" as const, gameId: "steam:5" }, canBack: tru
 afterEach(cleanup);
 
 describe("GameScreen", () => {
-  test("a hidden locked achievement keeps its description until clicked", async () => {
+  test("a hidden locked achievement gives neither its name nor its description away until asked", async () => {
     render(<GameScreen nav={nav} gameId="steam:5" />);
-    await screen.findByText("Sır");
+    await screen.findByText("Gizli başarım");
+    expect(screen.queryByText("Sır")).toBeNull();
     expect(screen.queryByText("Kötü adam aslında kardeşin.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Gizli başarım/ }));
+    expect(screen.getByText("Sır")).toBeTruthy();
     expect(screen.getByText("Kötü adam aslında kardeşin.")).toBeTruthy();
+  });
+
+  test("the artwork is lit as far as the game is finished", async () => {
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("İlk Adım");
+    expect(document.querySelector<HTMLElement>(".scene .lit")!.style.getPropertyValue("--p")).toBe("0.5");
   });
 
   test("a hidden achievement Steam gives no description for says so instead of revealing nothing", async () => {
@@ -36,23 +44,23 @@ describe("GameScreen", () => {
 
   test("achievement rows do not show points", async () => {
     render(<GameScreen nav={nav} gameId="steam:5" />);
-    await screen.findByText("Sır");
+    await screen.findByText("İlk Adım");
     expect(document.body.textContent).not.toMatch(/puan/i);
   });
 
   test("the tier is said in words, not only by shape and colour", async () => {
     render(<GameScreen nav={nav} gameId="steam:5" />);
     const row = (n: string) => screen.getByText(n).closest(".aline")!;
-    await screen.findByText("Sır");
+    await screen.findByText("İlk Adım");
     expect(row("İlk Adım").querySelector('[aria-label="Bronz"]')).toBeTruthy();
-    expect(row("Sır").querySelector('[aria-label="Altın, açılmadı"]')).toBeTruthy();
+    expect(row("Gizli başarım").querySelector('[aria-label="Altın, açılmadı"]')).toBeTruthy();
   });
 
   test("filters narrow the list", async () => {
     render(<GameScreen nav={nav} gameId="steam:5" />);
-    await screen.findByText("Sır");
+    await screen.findByText("İlk Adım");
     fireEvent.click(screen.getByRole("tab", { name: /Açtıklarım/ }));
-    expect(screen.queryByText("Sır")).toBeNull();
+    expect(screen.queryByText("Gizli başarım")).toBeNull();
     expect(screen.getByText("İlk Adım")).toBeTruthy();
   });
 
