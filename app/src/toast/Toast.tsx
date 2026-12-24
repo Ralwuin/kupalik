@@ -42,8 +42,8 @@ export function Toast({ p, leaving }: { p: ToastPayload; leaving: boolean }) {
       <div>
         <div className="k">{kicker(p)}</div>
         <div className="n">{p.title}</div>
-        {p.description && <div className="d">{p.description}</div>}
-        {p.kind === "summary" && <div className="d">Hepsi profiline eklendi.</div>}
+        {p.description && <div className="ds">{p.description}</div>}
+        {p.kind === "summary" && <div className="ds">Hepsi profiline eklendi.</div>}
         {p.levelUp != null && <div className="lv">Seviye {p.levelUp}</div>}
       </div>
       {p.tier && p.kind !== "summary" && (
