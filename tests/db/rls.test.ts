@@ -17,7 +17,9 @@ describe.skipIf(!ready)('database access rules', () => {
   let admin: SupabaseClient;
   let anon: SupabaseClient;
   let userClient: SupabaseClient;
+  let stranger: SupabaseClient;
   let userId: string;
+  let strangerId: string;
   const tag = Math.random().toString(36).slice(2, 10);
   const gameId = `steam:rls${tag}`;
 
@@ -45,18 +47,44 @@ describe.skipIf(!ready)('database access rules', () => {
     userClient = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
     const signIn = await userClient.auth.signInWithPassword({ email, password });
     if (signIn.error) throw signIn.error;
+
+    const strangerEmail = `rls-other-${tag}@steam.invalid`;
+    const other = await admin.auth.admin.createUser({ email: strangerEmail, password, email_confirm: true });
+    if (other.error) throw other.error;
+    strangerId = other.data.user.id;
+    must(await admin.from('profiles').insert({ id: strangerId, steam_id: `other${tag}`, persona_name: 'Stranger' }));
+    stranger = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
+    must(await stranger.auth.signInWithPassword({ email: strangerEmail, password }));
   });
 
   afterAll(async () => {
     if (!admin) return;
-    if (userId) await admin.auth.admin.deleteUser(userId); // cascade: profile, user rows
+    for (const id of [userId, strangerId]) if (id) await admin.auth.admin.deleteUser(id); // cascade: profile, user rows
     await admin.from('games').delete().eq('id', gameId);
   });
 
-  test('anon can read profiles', async () => {
-    const r = await anon.from('profiles').select('persona_name').eq('id', userId);
-    expect(r.error).toBeNull();
-    expect(r.data).toEqual([{ persona_name: 'RLS Test' }]);
+  const TABLES = ['profiles', 'games', 'achievements', 'user_games', 'user_achievements', 'shown_achievements', 'play_sessions'];
+  const RPCS = [['profile_tiers', {}], ['profile_timeline', { p_tz: 'UTC' }], ['profile_extras', { p_tz: 'UTC' }], ['profile_next', {}]] as const;
+
+  test('without signing in nothing can be read', async () => {
+    for (const t of TABLES) expect((await anon.from(t).select('*').limit(1)).error?.code, t).toBe('42501');
+    for (const [f, args] of RPCS) expect((await anon.rpc(f, { p_user: userId, ...args })).error?.code, f).toBe('42501');
+  });
+
+  test('another signed-in user sees nothing of mine, not even which games I have', async () => {
+    const rows = async (c: SupabaseClient, t: string, col: string, v: string) => {
+      const r = await c.from(t).select(col).eq(col, v);
+      expect(r.error, t).toBeNull();
+      return r.data!.length;
+    };
+    for (const [t, col, v, n] of [
+      ['profiles', 'id', userId, 1], ['user_games', 'user_id', userId, 1], ['user_achievements', 'user_id', userId, 2],
+      ['shown_achievements', 'user_id', userId, 2], ['games', 'id', gameId, 1], ['achievements', 'game_id', gameId, 2],
+    ] as const) {
+      expect(await rows(stranger, t, col, v), t).toBe(0);
+      expect(await rows(userClient, t, col, v), t).toBe(n);
+    }
+    expect((await stranger.rpc('profile_tiers', { p_user: userId })).data).toEqual([{ bronze: 0, silver: 0, gold: 0 }]);
   });
 
   test('anon cannot insert user_achievements', async () => {

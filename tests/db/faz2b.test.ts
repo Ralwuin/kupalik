@@ -167,8 +167,7 @@ describe.skipIf(!ready)('faz2b database additions', () => {
   });
 
   test('profile_tiers counts tiers', async () => {
-    const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
-    const r = await anon.rpc('profile_tiers', { p_user: myId });
+    const r = await me.rpc('profile_tiers', { p_user: myId });
     expect(r.error).toBeNull();
     expect(r.data).toEqual([{ bronze: 1, silver: 1, gold: 1 }]);
   });

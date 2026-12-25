@@ -15,7 +15,8 @@ const opts = { auth: { persistSession: false, autoRefreshToken: false } };
 
 describe.skipIf(!ready)('profile extras', () => {
   let admin: SupabaseClient;
-  let anon: SupabaseClient;
+  let mine: SupabaseClient;
+  let fresh: SupabaseClient; // yeni kullanıcı
   let me: string;
   let empty: string;
   const tag = Math.random().toString(36).slice(2, 10);
@@ -27,16 +28,21 @@ describe.skipIf(!ready)('profile extras', () => {
 
   beforeAll(async () => {
     admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, opts);
-    anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
     const must = (r: { error: unknown }) => { if (r.error) throw r.error; };
     const ids: string[] = [];
+    const clients: SupabaseClient[] = [];
     for (const n of ['me', 'empty']) {
-      const u = await admin.auth.admin.createUser({ email: `x-${n}-${tag}@steam.invalid`, email_confirm: true });
+      const login = { email: `x-${n}-${tag}@steam.invalid`, password: `pw-${tag}-${Math.random().toString(36)}` };
+      const u = await admin.auth.admin.createUser({ ...login, email_confirm: true });
       if (u.error) throw u.error;
       ids.push(u.data.user.id);
       must(await admin.from('profiles').insert({ id: u.data.user.id, steam_id: `x${n}${tag}`, persona_name: n }));
+      const c = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts);
+      must(await c.auth.signInWithPassword(login));
+      clients.push(c);
     }
     [me, empty] = ids;
+    [mine, fresh] = clients;
     must(await admin.from('games').insert(games.map((id, i) => ({ id, external_id: id.slice(6), name: ['Yavaş', 'Hızlı', 'Yarım'][i], achievement_count: i < 2 ? 12 : 4 }))));
     const ach = (game_id: string, i: number, percent: number | null, hidden = false) => ({ game_id, api_name: `A${String(i).padStart(2, '0')}`, name: `Başarım ${i}`, description: `Tarif ${i}`, hidden, global_percent: percent });
     must(await admin.from('achievements').insert([
@@ -63,30 +69,30 @@ describe.skipIf(!ready)('profile extras', () => {
   }, 60_000);
 
   test('stats count started games, average completion and what is left', async () => {
-    const { data } = await anon.rpc('profile_extras', { p_user: me, p_tz: 'UTC' });
+    const { data } = await mine.rpc('profile_extras', { p_user: me, p_tz: 'UTC' });
     expect(data.stats).toMatchObject({ games: 3, completion: 75, remaining: 3 });
     expect(data.stats.per_day).toBeGreaterThan(0);
   });
 
   test('hours and weekdays follow the time zone', async () => {
-    const utc = (await anon.rpc('profile_extras', { p_user: me, p_tz: 'UTC' })).data;
+    const utc = (await mine.rpc('profile_extras', { p_user: me, p_tz: 'UTC' })).data;
     expect(utc.hours).toHaveLength(24);
     expect(utc.weekdays).toHaveLength(7);
     expect(utc.hours[8]).toBe(13); // 8. saat + aynı anda açılan 12; 1970 sayılmaz
     expect(utc.weekdays[0]).toBe(11);
-    const ist = (await anon.rpc('profile_extras', { p_user: me, p_tz: 'Europe/Istanbul' })).data;
+    const ist = (await mine.rpc('profile_extras', { p_user: me, p_tz: 'Europe/Istanbul' })).data;
     expect(ist.hours[11]).toBe(13);
   });
 
   test('a new user gets empty extras, not an error', async () => {
-    const r = await anon.rpc('profile_extras', { p_user: empty, p_tz: 'UTC' });
+    const r = await fresh.rpc('profile_extras', { p_user: empty, p_tz: 'UTC' });
     expect(r.error).toBeNull();
     expect(r.data).toMatchObject({ stats: { games: 0, completion: 0, remaining: 0, per_day: 0 } });
-    expect((await anon.rpc('profile_next', { p_user: empty })).data).toEqual([]);
+    expect((await fresh.rpc('profile_next', { p_user: empty })).data).toEqual([]);
   });
 
   test('what is next is the easiest achievement left in a game that is not hidden', async () => {
-    const r = await anon.rpc('profile_next', { p_user: me });
+    const r = await mine.rpc('profile_next', { p_user: me });
     expect(r.error).toBeNull();
     expect(r.data).toMatchObject([{ game_id: half, api_name: 'A02', game_name: 'Yarım', percent: 60 }]);
   });

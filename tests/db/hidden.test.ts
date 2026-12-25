@@ -24,7 +24,7 @@ describe.skipIf(!ready)('hidden games', () => {
   const plat = `steam:hp${tag}`; // 2/2, platin: %100
   const must = <T extends { error: unknown }>(r: T): T => { if (r.error) throw r.error; return r; };
   const hide = (c: SupabaseClient, game: string, hidden: boolean) => c.rpc('set_game_hidden', { p_game: game, p_hidden: hidden });
-  const profile = async () => must(await anon.from('profiles').select('total_points,achievement_count,platinum_count,showcase').eq('id', ids[0]).single()).data!;
+  const profile = async () => must(await mine.from('profiles').select('total_points,achievement_count,platinum_count,showcase').eq('id', ids[0]).single()).data!;
 
   beforeAll(async () => {
     admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, opts);
@@ -73,24 +73,21 @@ describe.skipIf(!ready)('hidden games', () => {
     const r = must(await hide(mine, plat, true));
     expect(r.data).toEqual({ total_points: 20, achievement_count: 1, platinum_count: 0 });
     expect(await profile()).toEqual({ total_points: 20, achievement_count: 1, platinum_count: 0, showcase: [{ game_id: keep, api_name: 'A' }] });
-    // Hem sahibi hem başkası aynı sayıları görür.
-    for (const c of [mine, anon]) {
-      const x = must(await c.rpc('profile_extras', { p_user: ids[0], p_tz: 'UTC' })).data;
-      expect(x.stats).toMatchObject({ games: 1, completion: 25, remaining: 3 });
-      expect(x.hours.reduce((a: number, b: number) => a + b, 0)).toBe(1);
-      expect(must(await c.rpc('profile_tiers', { p_user: ids[0] })).data).toEqual([{ bronze: 1, silver: 0, gold: 0 }]);
-      expect(must(await c.rpc('profile_timeline', { p_user: ids[0], p_tz: 'UTC' })).data).toEqual([{ year: 2026, month: 6, unlocks: 1, platinums: 0 }]);
-      const shown = must(await c.from('shown_achievements').select('game_id,achievements!inner(name,games(name))').eq('user_id', ids[0])).data;
-      expect(shown).toEqual([{ game_id: keep, achievements: { name: 'A', games: { name: 'Kalan' } } }]);
-    }
+    // Sahibi gizli oyunu okuyabilse de sayılara katılmaz.
+    const x = must(await mine.rpc('profile_extras', { p_user: ids[0], p_tz: 'UTC' })).data;
+    expect(x.stats).toMatchObject({ games: 1, completion: 25, remaining: 3 });
+    expect(x.hours.reduce((a: number, b: number) => a + b, 0)).toBe(1);
+    expect(must(await mine.rpc('profile_tiers', { p_user: ids[0] })).data).toEqual([{ bronze: 1, silver: 0, gold: 0 }]);
+    expect(must(await mine.rpc('profile_timeline', { p_user: ids[0], p_tz: 'UTC' })).data).toEqual([{ year: 2026, month: 6, unlocks: 1, platinums: 0 }]);
+    const shown = must(await mine.from('shown_achievements').select('game_id,achievements!inner(name,games(name))').eq('user_id', ids[0])).data;
+    expect(shown).toEqual([{ game_id: keep, achievements: { name: 'A', games: { name: 'Kalan' } } }]);
   });
 
   test('only the owner can still see a hidden game', async () => {
-    for (const [c, n] of [[anon, 0], [other, 0], [mine, 1]] as const) {
+    for (const [c, n] of [[other, 0], [mine, 1]] as const) {
       expect(must(await c.from('user_games').select('game_id').eq('user_id', ids[0]).eq('game_id', plat)).data).toHaveLength(n);
       expect(must(await c.from('user_achievements').select('api_name').eq('user_id', ids[0]).eq('game_id', plat)).data).toHaveLength(n * 2);
     }
-    expect(must(await anon.from('user_achievements').select('api_name').eq('user_id', ids[0])).data).toEqual([{ api_name: 'A' }]);
   });
 
   test('a later sync does not bring a hidden game back', async () => {
@@ -106,7 +103,7 @@ describe.skipIf(!ready)('hidden games', () => {
   });
 
   test('playing a hidden game is not shown to anyone, and its session still counts', async () => {
-    const playing = async () => must(await anon.from('profiles').select('now_playing_game_id,now_playing_since').eq('id', ids[0]).single()).data!;
+    const playing = async () => must(await mine.from('profiles').select('now_playing_game_id,now_playing_since').eq('id', ids[0]).single()).data!;
     const start = (game: string) => mine.from('profiles').update({ now_playing_game_id: game, now_playing_since: new Date().toISOString(), now_playing_seen_at: new Date().toISOString() }).eq('id', ids[0]);
     must(await start(plat));
     expect(await playing()).toEqual({ now_playing_game_id: null, now_playing_since: null });
@@ -135,7 +132,7 @@ describe.skipIf(!ready)('hidden games', () => {
     const back = { total_points: 520, achievement_count: 3, platinum_count: 1 };
     expect(must(await hide(mine, plat, false)).data).toEqual(back);
     expect(must(await hide(mine, plat, false)).data).toEqual(back);
-    expect(must(await anon.rpc('profile_extras', { p_user: ids[0], p_tz: 'UTC' })).data.stats).toMatchObject({ games: 2, completion: 62.5, remaining: 3 });
+    expect(must(await mine.rpc('profile_extras', { p_user: ids[0], p_tz: 'UTC' })).data.stats).toMatchObject({ games: 2, completion: 62.5, remaining: 3 });
   });
 
   test('nobody can hide a game for someone else or without signing in', async () => {
