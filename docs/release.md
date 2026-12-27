@@ -14,12 +14,11 @@ uygulamadaki genel anahtarla doğrulanırsa ve o an oyun açık değilse kurar.
 
 1. Sürüm numarasını artır: `app/src-tauri/tauri.conf.json` ve `app/src-tauri/Cargo.toml` → `version` (ör. `0.1.1`).
 2. Testler: `cargo test --manifest-path app/src-tauri/Cargo.toml --lib` ve kökte `npm test`.
-3. Derle (PowerShell):
+3. Derle (her zaman bu betikle: `npm run tauri build` programın içine Windows kullanıcı adını yazar):
    ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$env:USERPROFILE\.kupalik\updater.key" -Raw
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
-   cd app; npm run tauri build
+   powershell -NoProfile -ExecutionPolicy Bypass -File app\scripts\build-release.ps1
    ```
+   Betik derler, programı tarar ve ancak "Temiz" çıkarsa paketleyip imzalar; bilgisayara ait bir ad bulursa durur.
    Çıktı: `app/src-tauri/target/release/bundle/nsis/Kupalık_<sürüm>_x64-setup.exe` ve yanında `.sig`.
 4. Dosya adını ASCII yap: `Kupalik_<sürüm>_x64-setup.exe` (URL'de Türkçe karakter sorun çıkarmasın; imza içeriğe bağlıdır, ada değil).
 5. `latest.json` hazırla:
