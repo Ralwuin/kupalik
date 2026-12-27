@@ -68,11 +68,6 @@ pub async fn get_extras(engine: State<'_, Arc<Engine>>, tz: String) -> Res<Extra
 }
 
 #[tauri::command]
-pub async fn get_next(engine: State<'_, Arc<Engine>>) -> Res<Vec<AchCard>> {
-    call!(engine, |a| a.next_up())
-}
-
-#[tauri::command]
 pub async fn get_games(engine: State<'_, Arc<Engine>>) -> Res<Vec<GameRow>> {
     call!(engine, |a| a.games_list())
 }

@@ -92,7 +92,6 @@ pub fn run() {
             commands::get_profile,
             commands::get_timeline,
             commands::get_extras,
-            commands::get_next,
             commands::get_games,
             commands::set_game_hidden,
             commands::get_game,

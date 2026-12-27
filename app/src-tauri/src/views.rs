@@ -130,17 +130,6 @@ pub struct Extras {
 
 // ---- Sunucu satırları (PostgREST, snake_case) ----
 
-/// `profile_next` satırı.
-#[derive(Debug, Clone, Deserialize)]
-pub struct NextDb {
-    pub game_id: String,
-    pub game_name: String,
-    pub api_name: String,
-    pub name: String,
-    pub icon_url: Option<String>,
-    pub percent: Option<f64>,
-}
-
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct GameEmbed {
     #[serde(default)]
@@ -303,22 +292,6 @@ pub fn card_from(row: &UnlockRowDb) -> AchCard {
         tier: row.tier,
         points: row.points,
         unlocked_at: Some(row.unlocked_at.clone()),
-    }
-}
-
-/// Sıradaki başarım; kupası "kazanırsan" hesabıyla.
-pub fn next_card_from(r: NextDb) -> AchCard {
-    AchCard {
-        app_id: app_id_of(&r.game_id),
-        icon_url: icon(r.icon_url.as_deref()),
-        tier: tier_for(r.percent),
-        points: points_for(r.percent),
-        game_id: r.game_id,
-        game_name: r.game_name,
-        api_name: r.api_name,
-        name: r.name,
-        percent: r.percent,
-        unlocked_at: None,
     }
 }
 

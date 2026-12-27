@@ -45,8 +45,6 @@ export const api = {
   profile: () => invoke<ProfileView>("get_profile"),
   timeline: (tz: string) => invoke<MonthCount[]>("get_timeline", { tz }),
   extras: (tz: string) => invoke<Extras>("get_extras", { tz }),
-  /** Son oynanan dört oyundan, açması en kolay birer başarım. */
-  next: () => invoke<AchCard[]>("get_next"),
   games: () => invoke<GameRow[]>("get_games"),
   game: (gameId: string) => invoke<GameDetail>("get_game", { gameId }),
   setGameHidden: (gameId: string, hidden: boolean) => invoke<void>("set_game_hidden", { gameId, hidden }),

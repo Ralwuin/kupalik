@@ -88,12 +88,5 @@ describe.skipIf(!ready)('profile extras', () => {
     const r = await fresh.rpc('profile_extras', { p_user: empty, p_tz: 'UTC' });
     expect(r.error).toBeNull();
     expect(r.data).toMatchObject({ stats: { games: 0, completion: 0, remaining: 0, per_day: 0 } });
-    expect((await fresh.rpc('profile_next', { p_user: empty })).data).toEqual([]);
-  });
-
-  test('what is next is the easiest achievement left in a game that is not hidden', async () => {
-    const r = await mine.rpc('profile_next', { p_user: me });
-    expect(r.error).toBeNull();
-    expect(r.data).toMatchObject([{ game_id: half, api_name: 'A02', game_name: 'Yarım', percent: 60 }]);
   });
 });

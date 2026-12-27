@@ -13,12 +13,11 @@ const full: Extras = {
   hours: Array.from({ length: 24 }, (_, i) => (i === 21 ? 9 : 1)), weekdays: [1, 1, 1, 1, 1, 8, 2],
 };
 const extras = vi.fn().mockResolvedValue(full);
-const next = vi.fn().mockResolvedValue([]);
 const gameRow = (n: number, p: Partial<GameRow>): GameRow => ({ gameId: `steam:${n}`, appId: n, name: `Oyun ${n}`, unlocked: 5, total: 10, isPlatinum: false, lastPlayed: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`, playtimeMinutes: 1, adult: false, headerUrl: null, ...p });
 const games = [...Array.from({ length: 12 }, (_, i) => gameRow(i + 10, {})), gameRow(30, { name: "Başlanmamış", unlocked: 0 }), gameRow(31, { name: "Gizlenmiş", hidden: true })];
 vi.mock("../store", () => ({ loadProfile: () => Promise.resolve(empty), loadGames: () => Promise.resolve(games) }));
 const card = (n: string) => ({ gameId: "steam:1", appId: 1, gameName: "Oyun", apiName: n, name: n, iconUrl: null, percent: 1, tier: "gold" as const, points: 0, unlockedAt: "2026-01-01T00:00:00Z" });
-vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { timeline: () => timeline(), extras: () => extras(), next: () => next() } }));
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { timeline: () => timeline(), extras: () => extras() } }));
 
 import { History } from "./History";
 import { ProfileScreen } from "./ProfileScreen";
@@ -130,12 +129,12 @@ describe("ProfileScreen", () => {
     }
   };
 
-  test("numbers, games, what is next and rarest are on every profile, nothing to add", () => played({ rarest: [card("Çok Nadir")] }, async () => {
+  test("numbers, games and rarest are on every profile, nothing to add", () => played({ rarest: [card("Çok Nadir")] }, async () => {
     await screen.findByText("312");
     expect(screen.getByText("%41,2")).toBeTruthy();
     expect(screen.getByText("9.874")).toBeTruthy();
     expect(screen.getByText("1,5")).toBeTruthy();
-    expect([...document.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Oyunların", "Sırada ne var", "En nadirlerin"]);
+    expect([...document.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Oyunların", "En nadirlerin"]);
     expect(document.body.textContent).not.toMatch(/puan/i);
     expect(screen.queryByText(/Profilin henüz boş/)).toBeNull();
   }));
@@ -152,21 +151,10 @@ describe("ProfileScreen", () => {
     expect(nav.go).toHaveBeenCalledWith({ name: "game", gameId: "steam:21" });
   }));
 
-  test("what is next opens the game it belongs to", () => {
-    next.mockResolvedValueOnce([{ ...card("Kolay Olan"), gameId: "steam:8", unlockedAt: null }]);
-    return played({}, async () => {
-      fireEvent.click(await screen.findByText("Kolay Olan"));
-      expect(nav.go).toHaveBeenCalledWith({ name: "game", gameId: "steam:8" });
-    });
-  });
-
-  test("nothing left to suggest says so", () => played({}, async () => {
-    await screen.findByText(/Şu an önerecek başarım yok/);
-  }));
-
   test("the rarest are not listed twice when they are also a showcase", () => played({ sections: ["rarest"], rarest: [card("Çok Nadir")] }, async () => {
     await screen.findByText("312");
     expect(screen.getAllByText("Çok Nadir")).toHaveLength(1);
+    expect(document.querySelector(".pcols, aside")).toBeNull(); // sağda gösterecek bir şey yoksa boş sütun kalmaz
   }));
 
   test("numbers that could not load say so once and can be tried again; the rest stays", () => {
