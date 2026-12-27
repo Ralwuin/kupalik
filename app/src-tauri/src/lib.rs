@@ -95,6 +95,7 @@ pub fn run() {
             commands::get_games,
             commands::set_game_hidden,
             commands::get_game,
+            commands::get_progress,
             commands::search_unlocked,
             commands::save_profile,
             commands::upload_media,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { MedalIcon } from "../../medal/Medal";
-import type { AchRow } from "../api";
-import { fmtDate, fmtPercent } from "../format";
+import type { AchRow, Progress } from "../api";
+import { fmtDate, fmtInt, fmtPercent } from "../format";
 import { hasRealDate } from "../profile/timeline";
 import { Img } from "./Img";
 import { steamAlternates } from "./steamImg";
@@ -9,7 +9,7 @@ import { tierName } from "./States";
 import "./achline.css";
 
 /** Oyun sayfasındaki başarım satırı. */
-export function AchLine({ a }: { a: AchRow }) {
+export function AchLine({ a, progress: p }: { a: AchRow; progress?: Progress }) {
   const [reveal, setReveal] = useState(false);
   const locked = !a.unlockedAt;
   const noText = !a.description.trim();
@@ -29,6 +29,9 @@ export function AchLine({ a }: { a: AchRow }) {
           <div className="adesc">Hikâyeyi ele verebilir.<button className="secret" aria-label="Gizli başarımı göster" onClick={() => setReveal(true)}>Göster</button></div>
         ) : (
           <div className="adesc">{noText ? (a.hidden ? "Steam bu gizli başarımın açıklamasını paylaşmıyor." : "") : a.description}</div>
+        )}
+        {locked && !secret && p && (
+          <div className="aprog"><span aria-hidden><i style={{ width: `${(100 * p.current) / p.max}%` }} /></span><b>{`${fmtInt(p.current)}/${fmtInt(p.max)}`}</b></div>
         )}
       </div>
       <span className="apct"><MedalIcon kind={a.tier} size={18} empty={locked} label={`${tierName[a.tier]}${locked ? ", açılmadı" : ""}`} />{fmtPercent(a.percent)}</span>

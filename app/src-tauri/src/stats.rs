@@ -1,7 +1,8 @@
 //! Steam'in istatistik dosyalarından başarım bilgisi: şemadaki başarım bitleri ve kullanıcının açık bitleri.
 
 use crate::kv::Kv;
-use std::collections::HashMap;
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SchemaAch {
@@ -9,11 +10,16 @@ pub struct SchemaAch {
     pub display_name: String,
 }
 
+/// Şemanın sayaçları ve başarım bitleri: kök `<appId>.stats`.
+fn stats_of(schema: &Kv, app_id: u32) -> Option<&BTreeMap<String, Kv>> {
+    let app = schema.get(&app_id.to_string()).or_else(|| schema.as_obj().and_then(|m| m.values().next()));
+    app.and_then(|a| a.get("stats")).and_then(Kv::as_obj)
+}
+
 /// `UserGameStatsSchema_<appId>.bin` → (statId, bit) → başarım. Kök `<appId>.stats.<statId>.bits.<bit>`.
 pub fn schema_bits(schema: &Kv, app_id: u32) -> HashMap<(String, u8), SchemaAch> {
     let mut out = HashMap::new();
-    let app = schema.get(&app_id.to_string()).or_else(|| schema.as_obj().and_then(|m| m.values().next()));
-    let Some(stats) = app.and_then(|a| a.get("stats")).and_then(Kv::as_obj) else { return out };
+    let Some(stats) = stats_of(schema, app_id) else { return out };
     for (stat_id, stat) in stats {
         let Some(bits) = stat.get("bits").and_then(Kv::as_obj) else { continue };
         for (bit, b) in bits {
@@ -55,6 +61,67 @@ pub fn unlocked(user: &Kv, schema: &HashMap<(String, u8), SchemaAch>) -> Vec<(St
     }
     out.sort();
     out
+}
+
+/// Steam'in saydığı başarımda gelinen yer: "57/100".
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Progress {
+    pub current: f64,
+    pub max: f64,
+}
+
+/// Sayı bazı şemalarda dize olarak yazılmış.
+fn num(v: &Kv) -> Option<f64> {
+    match v {
+        Kv::Float(f) => Some(*f as f64),
+        Kv::Str(s) => s.trim().parse().ok(),
+        v => v.as_i64().map(|n| n as f64),
+    }
+}
+
+/// Şemada bir sayaca bağlı (`progress`) başarımlar → gelinen yer. Kullanıcı dosyasında hiç yazılmamış sayaç
+/// varsayılan değerindedir (Steam de öyle gösterir).
+pub fn progress(user: &Kv, schema: &Kv, app_id: u32) -> HashMap<String, Progress> {
+    let mut out = HashMap::new();
+    let Some(stats) = stats_of(schema, app_id) else { return out };
+    let root = user.get("cache").unwrap_or(user);
+    let counters: HashMap<&str, (&String, &Kv)> =
+        stats.iter().filter(|(_, s)| s.get("bits").is_none()).filter_map(|(id, s)| Some((s.get("name")?.as_str()?, (id, s)))).collect();
+    for b in stats.values().filter_map(|s| s.get("bits")?.as_obj()).flat_map(|bits| bits.values()) {
+        let (Some(api), Some(p)) = (b.get("name").and_then(Kv::as_str), b.get("progress")) else { continue };
+        let Some(max) = p.get("max_val").and_then(num).filter(|m| *m > 0.0) else { continue };
+        let Some(value) = p.get("value").filter(|v| v.get("operation").and_then(Kv::as_str) == Some("statvalue")) else { continue };
+        let Some((id, def)) = value.get("operand1").and_then(Kv::as_str).and_then(|n| counters.get(n)) else { continue };
+        let raw = match root.get(id).and_then(|s| s.get("data")) {
+            // Ondalıklı sayaç, bitleri int32 alanına konarak saklanır.
+            Some(Kv::Int(n)) if is_float(def) => f32::from_bits(*n as u32) as f64,
+            Some(v) => num(v).unwrap_or(0.0),
+            None => def.get("default").and_then(num).unwrap_or(0.0),
+        };
+        out.insert(api.to_string(), Progress { current: shown(raw, max, is_float(def)), max });
+    }
+    out
+}
+
+/// Ekrandaki sayı: ondalıklılar tek haneye aşağı yuvarlanır. Sınıra gelmeyen sayaç dolu, gelen eksik görünmez.
+fn shown(raw: f64, max: f64, float: bool) -> f64 {
+    if raw.is_nan() || raw <= 0.0 {
+        return 0.0;
+    }
+    if raw >= max || !float {
+        return raw.min(max);
+    }
+    let tenths = (raw * 10.0 + 1e-3).floor();
+    (if tenths / 10.0 >= max { tenths - 1.0 } else { tenths }).max(0.0) / 10.0
+}
+
+/// Sayacın türü adla ("FLOAT") ya da numarayla (2: ondalıklı, 3: ortalama) yazılır.
+fn is_float(def: &Kv) -> bool {
+    match def.get("type") {
+        Some(Kv::Str(t)) => matches!(t.as_str(), "FLOAT" | "AVGRATE" | "2" | "3"),
+        Some(t) => matches!(t.as_i64(), Some(2 | 3)),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -100,6 +167,49 @@ mod tests {
             ("AchievementTimes", o(&[("0", Kv::Int(1_700_000_000))])),
         ]))]))]);
         assert_eq!(unlocked(&user, &s), vec![("ACH_A".to_string(), Some(1_700_000_000))]);
+    }
+
+    #[test]
+    fn progress_reads_the_counter_behind_each_achievement() {
+        let counted = |api: &str, stat: &str, max: Kv| {
+            let value = o(&[("operation", Kv::Str("statvalue".into())), ("operand1", Kv::Str(stat.into()))]);
+            o(&[("name", Kv::Str(api.into())), ("progress", o(&[("min_val", Kv::Int(0)), ("max_val", max), ("value", value)]))])
+        };
+        let counter = |name: &str, kind: Kv, default: i32| o(&[("name", Kv::Str(name.into())), ("type", kind), ("default", Kv::Int(default))]);
+        let int = || Kv::Str("INT".into());
+        let schema = o(&[("7", o(&[("stats", o(&[
+            ("1", o(&[("type", Kv::Str("ACHIEVEMENTS".into())), ("bits", o(&[
+                ("0", counted("KILLS", "kills", Kv::Int(100))),
+                ("1", counted("WALK", "km", Kv::Str("10".into()))),
+                ("2", counted("NEW", "never", Kv::Int(50))),
+                ("3", counted("OVER", "many", Kv::Int(5))),
+                ("4", counted("LOST", "silinmis_sayac", Kv::Int(5))),
+                ("5", counted("ZERO", "kills", Kv::Int(0))),
+                ("6", o(&[("name", Kv::Str("PLAIN".into()))])),
+            ]))])),
+            ("2", counter("kills", int(), 0)),
+            ("3", counter("km", Kv::Str("FLOAT".into()), 0)),
+            ("4", counter("never", int(), 3)),
+            ("5", counter("many", int(), 0)),
+        ]))]))]);
+        let data = |v: i32| o(&[("data", Kv::Int(v))]);
+        let user = o(&[("cache", o(&[("2", data(57)), ("3", data(9.97f32.to_bits() as i32)), ("5", data(12))]))]);
+        let got = progress(&user, &schema, 7);
+        let at = |current: f64, max: f64| Progress { current, max };
+        assert_eq!(got["KILLS"], at(57.0, 100.0));
+        assert_eq!(got["WALK"], at(9.9, 10.0));
+        assert_eq!(got["NEW"], at(3.0, 50.0), "dosyada olmayan sayaç varsayılan değerinde");
+        assert_eq!(got["OVER"], at(5.0, 5.0));
+        assert_eq!(got.len(), 4, "sayacı olmayan ya da sınırı sıfır olanlar sayılı değil");
+    }
+
+    #[test]
+    fn a_decimal_counter_is_full_only_when_it_reached_the_goal() {
+        assert_eq!(shown(99.99995f32 as f64, 100.0, true), 99.9);
+        assert_eq!(shown(0.25, 0.25, true), 0.25);
+        assert_eq!(shown(0.7f32 as f64, 10.0, true), 0.7);
+        assert_eq!(shown(-1.0, 10.0, false), 0.0);
+        assert_eq!(shown(f64::NAN, 10.0, true), 0.0);
     }
 
     #[test]

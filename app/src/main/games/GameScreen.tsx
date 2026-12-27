@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errorText, type AchRow } from "../api";
+import { api, errorText, type AchRow, type Progress } from "../api";
 import type { Nav } from "../nav";
 import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
@@ -12,6 +12,27 @@ import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
 import { completionPct, filterAchievements, unlockSpan, type AchFilter } from "./games";
 import "./games.css";
 
+/** Steam'in saydığı başarımlarda gelinen yer; oyundan pencereye dönünce yeniden okunur. */
+function useProgress(gameId: string): Record<string, Progress> {
+  const [got, setGot] = useState<{ gameId: string; list: Record<string, Progress> } | null>(null);
+  const rev = useRev();
+  useEffect(() => {
+    let last = 0;
+    // Dosya o an okunamadıysa eldeki sayılar kalır; geç gelen eski okuma sayılmaz.
+    const read = () => {
+      const mine = ++last;
+      api.progress(gameId).then((list) => { if (mine === last && list) setGot({ gameId, list }); }).catch(() => {});
+    };
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      last = -1;
+      window.removeEventListener("focus", read);
+    };
+  }, [gameId, rev]);
+  return got?.gameId === gameId ? got.list : {};
+}
+
 const FILTERS: { key: AchFilter; label: string }[] = [
   { key: "all", label: "Tümü" },
   { key: "unlocked", label: "Açtıklarım" },
@@ -21,6 +42,7 @@ const FILTERS: { key: AchFilter; label: string }[] = [
 
 export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
   const { data, error, stale, reload } = useLoad(() => api.game(gameId ?? ""), [gameId, useRev()]);
+  const progress = useProgress(gameId ?? "");
   const [filter, setFilter] = useState<AchFilter>("all");
   // Gizleme düğmesine basılınca sunucunun yanıtı; liste yeniden gelene kadar bunun dediği geçerli.
   const [chosen, setChosen] = useState<boolean | null>(null);
@@ -98,7 +120,7 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
             {list.length === 0 ? (
               <EmptyState>{filter === "unlocked" ? "Bu oyunda henüz başarım açmadın." : `Kalan başarım yok, ${g.name} tamam.`}</EmptyState>
             ) : (
-              <div className="alist">{list.map((a) => <AchLine key={a.apiName} a={a} />)}</div>
+              <div className="alist">{list.map((a) => <AchLine key={a.apiName} a={a} progress={progress[a.apiName]} />)}</div>
             )}
           </>
         )}

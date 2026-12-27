@@ -31,6 +31,8 @@ export interface AchRow {
   apiName: string; name: string; description: string; hidden: boolean; iconUrl: string | null; iconGrayUrl: string | null;
   percent: number | null; tier: Tier; points: number; unlockedAt: string | null;
 }
+/** Steam'in saydığı başarımda gelinen yer: "57/100". */
+export interface Progress { current: number; max: number }
 /** `hours` 0-23; `weekdays` pazartesiden başlar. */
 export interface Extras { stats: { games: number; completion: number; remaining: number; perDay: number }; hours: number[]; weekdays: number[] }
 export interface GameDetail { game: GameRow; tiers: Tiers; achievements: AchRow[] }
@@ -47,6 +49,8 @@ export const api = {
   extras: (tz: string) => invoke<Extras>("get_extras", { tz }),
   games: () => invoke<GameRow[]>("get_games"),
   game: (gameId: string) => invoke<GameDetail>("get_game", { gameId }),
+  /** Bu bilgisayardaki Steam dosyalarından, başarım adına göre; okunamazsa `null`. */
+  progress: (gameId: string) => invoke<Record<string, Progress> | null>("get_progress", { gameId }),
   setGameHidden: (gameId: string, hidden: boolean) => invoke<void>("set_game_hidden", { gameId, hidden }),
   searchUnlocked: (query: string) => invoke<AchCard[]>("search_unlocked", { query }),
   saveProfile: (edit: ProfileEdit) => invoke<void>("save_profile", { edit }),

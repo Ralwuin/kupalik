@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { GameDetail } from "../api";
 
 const detail: GameDetail = {
@@ -11,7 +11,8 @@ const detail: GameDetail = {
   ],
 };
 const setGameHidden = vi.fn();
-vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail), setGameHidden: (...a: unknown[]) => setGameHidden(...a) } }));
+const progress = vi.fn().mockResolvedValue({});
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail), setGameHidden: (...a: unknown[]) => setGameHidden(...a), progress: (...a: unknown[]) => progress(...a) } }));
 
 import { GameScreen } from "./GameScreen";
 
@@ -123,5 +124,54 @@ describe("GameScreen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Profilden gizle" }));
     expect((await screen.findByRole("alert")).textContent).toContain("İnternet bağlantısı yok.");
     expect(screen.queryByText(/Bu oyun profilinde gizli/)).toBeNull();
+  });
+
+  const locked = (apiName: string, name: string, hidden = false) => ({ ...detail.achievements[1], apiName, name, description: "", hidden });
+
+  test("a locked achievement that Steam counts shows how far you are, an open or covered one does not", async () => {
+    const saved = detail.achievements;
+    detail.achievements = [...saved, locked("K", "Avcı"), locked("Z", "Sayısız")];
+    progress.mockResolvedValueOnce({ K: { current: 1234.5, max: 50000 }, U: { current: 10, max: 10 }, H: { current: 3, max: 7 } });
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    const text = await screen.findByText("1.234,5/50.000");
+    expect(progress).toHaveBeenLastCalledWith("steam:5");
+    expect(text.closest(".aline")!.textContent).toContain("Avcı");
+    expect(document.querySelectorAll(".aprog")).toHaveLength(1);
+    expect(screen.queryByText("10/10")).toBeNull();
+    expect(screen.queryByText("3/7")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Gizli başarımı göster" }));
+    expect(screen.getByText("3/7")).toBeTruthy();
+    detail.achievements = saved;
+  });
+
+  test("coming back from the game reads the count again; an unreadable file keeps the last one", async () => {
+    const saved = detail.achievements;
+    detail.achievements = [locked("K", "Avcı")];
+    progress.mockResolvedValueOnce({ K: { current: 5, max: 9 } });
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("5/9");
+    progress.mockResolvedValueOnce({ K: { current: 6, max: 9 } });
+    fireEvent.focus(window);
+    await screen.findByText("6/9");
+    progress.mockResolvedValueOnce(null);
+    fireEvent.focus(window);
+    await Promise.resolve();
+    expect(screen.getByText("6/9")).toBeTruthy();
+    detail.achievements = saved;
+  });
+
+  test("a slow earlier reading does not replace a newer count", async () => {
+    const saved = detail.achievements;
+    detail.achievements = [locked("K", "Avcı")];
+    let late: (v: unknown) => void = () => {};
+    progress.mockImplementationOnce(() => new Promise((r) => { late = r; }));
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Avcı");
+    progress.mockResolvedValueOnce({ K: { current: 58, max: 100 } });
+    fireEvent.focus(window);
+    await screen.findByText("58/100");
+    await act(async () => late({ K: { current: 57, max: 100 } }));
+    expect(screen.getByText("58/100")).toBeTruthy();
+    detail.achievements = saved;
   });
 });

@@ -9,6 +9,7 @@ use crate::engine_logic::{account_switched, drain_sync, flush_pending, name_chun
 use crate::pending::{retry_delays, PendingStore, PendingUnlock};
 use crate::presence::{PresenceAction, PresenceTracker, POLL_SECS};
 use crate::scoring::points_for;
+use crate::stats::Progress;
 use crate::steam_locator::{active_user, running_app_id, running_for, stats_dir, steam_path};
 use crate::toast::ToastController;
 use crate::toast_queue::{ToastKind, ToastPayload, ToastTier};
@@ -229,6 +230,13 @@ impl Engine {
         }
         self.data_changed();
         Ok(())
+    }
+
+    /// Oyunun sayılı başarımlarında gelinen yer, bu bilgisayardaki Steam dosyalarından.
+    pub fn progress(&self, game_id: &str) -> Option<HashMap<String, Progress>> {
+        let dir = self.stats_dir.lock().expect("klasör").clone()?;
+        let account = self.local.lock().expect("yerel").steam_id.map(account_id)?;
+        watcher::read_progress(&dir, account, app_id_of(game_id))
     }
 
     /// Pencere açıksa gösterdiği verileri yenilesin.
