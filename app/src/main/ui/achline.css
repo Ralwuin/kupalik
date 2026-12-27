@@ -10,6 +10,10 @@
 .aname { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .aline.locked .aname, .aline.locked .apct { color: #b8b8b8; }
 .adesc { color: var(--t3); overflow-wrap: anywhere; }
+.aprog { display: flex; align-items: center; gap: 12px; margin-top: 7px; font-size: 13px; color: #b8b8b8; }
+.aprog > span { flex: 0 1 220px; min-width: 0; height: 2px; background: #3a3a3a; }
+.aprog i { display: block; height: 100%; background: var(--tx); }
+.aprog b { flex: none; font-weight: 500; white-space: nowrap; }
 .secret { all: unset; margin-left: 8px; color: var(--tx); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .apct { display: flex; align-items: center; gap: 10px; font-size: 17px; }
 .when { text-align: right; color: var(--t3); }

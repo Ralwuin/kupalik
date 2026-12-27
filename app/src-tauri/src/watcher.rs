@@ -3,7 +3,7 @@
 use crate::debounce::{Debouncer, WINDOW};
 use crate::detect::{Detector, Unlock};
 use crate::kv::parse;
-use crate::stats::{schema_bits, unlocked};
+use crate::stats::{progress, schema_bits, unlocked, Progress};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -66,6 +66,14 @@ pub fn read_current(stats_dir: &Path, path: &Path, app_id: u32) -> Option<Vec<(S
     let schema = parse(&std::fs::read(stats_dir.join(format!("UserGameStatsSchema_{app_id}.bin"))).ok()?).ok()?;
     let user = parse(&std::fs::read(path).ok()?).ok()?;
     Some(unlocked(&user, &schema_bits(&schema, app_id)))
+}
+
+/// Steam'in saydığı başarımlarda gelinen yer; bu hesabın dosyası yoksa ya da o an yazılıyorsa `None`.
+pub fn read_progress(stats_dir: &Path, account_id: u32, app_id: u32) -> Option<HashMap<String, Progress>> {
+    let read = |name: String| parse(&std::fs::read(stats_dir.join(name)).ok()?).ok();
+    let schema = read(format!("UserGameStatsSchema_{app_id}.bin"))?;
+    let user = read(format!("UserGameStats_{account_id}_{app_id}.bin"))?;
+    Some(progress(&user, &schema, app_id))
 }
 
 /// Yerel şemadaki başarım adları (api adı → görünen ad); sunucu bilgisi yokken bildirim için.

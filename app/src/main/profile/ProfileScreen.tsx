@@ -15,7 +15,7 @@ import { heroSources, steamAlternates } from "../ui/steamImg";
 import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/States";
 import { useKept, useKeptScroll } from "../ui/useKept";
 import { History } from "./History";
-import { NextUp, Numbers, PlayedGames, Rarest } from "./ProfileParts";
+import { Numbers, PlayedGames, Rarest } from "./ProfileParts";
 import "./profile.css";
 
 const SHELF = 5;
@@ -35,6 +35,8 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!p) return <Loading />;
   const shelf = p.sections.includes("platinums") ? p.platinums.slice(0, SHELF) : [];
+  // Vitrine eklenen en nadirler sağda bir daha yazılmaz.
+  const side = p.rarest.length > 0 && !p.sections.includes("rarest");
   // Sahnede senin kapağın durur; kapak yoksa rafın ilk oyunu. Raftan seçilen oyun ikisinin de önüne geçer.
   const onStage = shelf.find((g) => g.gameId === picked) ?? (p.coverUrl ? null : (shelf[0] ?? null));
   const toStage = (g: GameCard) => {
@@ -54,17 +56,12 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
             <button className="btn accent" onClick={() => nav.go({ name: "edit" })}>Vitrin ekle</button>
           </div>
         ) : (
-          <div className={p.achievementCount > 0 ? "pcols" : ""}>
+          <div className={side ? "pcols" : ""}>
             <div>
               {p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} onStage={onStage?.gameId ?? null} toStage={toStage} />)}
               {p.achievementCount > 0 && <PlayedGames nav={nav} />}
             </div>
-            {p.achievementCount > 0 && (
-              <aside>
-                <NextUp nav={nav} />
-                {p.rarest.length > 0 && !p.sections.includes("rarest") && <Rarest cards={p.rarest} nav={nav} />}
-              </aside>
-            )}
+            {side && <aside><Rarest cards={p.rarest} nav={nav} /></aside>}
           </div>
         )}
         <History rows={hist.data} error={hist.error} stale={hist.stale} total={p.achievementCount} onRetry={hist.reload} habits={extras.data} />

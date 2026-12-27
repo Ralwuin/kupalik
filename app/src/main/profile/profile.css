@@ -37,7 +37,7 @@
 .nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
 .nums .wide { display: block; margin-bottom: 8px; font-size: 34px; white-space: nowrap; }
 
-/* Solda vitrinler ve oyunlar, sağda sıradaki ve en nadirler */
+/* Solda vitrinler ve oyunlar, sağda en nadirler */
 .pcols { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 52px; align-items: start; }
 
 .pgames { display: grid; gap: 24px; }

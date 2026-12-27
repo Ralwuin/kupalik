@@ -64,7 +64,7 @@ describe.skipIf(!ready)('database access rules', () => {
   });
 
   const TABLES = ['profiles', 'games', 'achievements', 'user_games', 'user_achievements', 'shown_achievements', 'play_sessions'];
-  const RPCS = [['profile_tiers', {}], ['profile_timeline', { p_tz: 'UTC' }], ['profile_extras', { p_tz: 'UTC' }], ['profile_next', {}]] as const;
+  const RPCS = [['profile_tiers', {}], ['profile_timeline', { p_tz: 'UTC' }], ['profile_extras', { p_tz: 'UTC' }]] as const;
 
   test('without signing in nothing can be read', async () => {
     for (const t of TABLES) expect((await anon.from(t).select('*').limit(1)).error?.code, t).toBe('42501');

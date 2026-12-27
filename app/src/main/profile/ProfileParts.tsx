@@ -1,7 +1,7 @@
-// Her profilde duran bölümler: sayılar, oyunlar, sırada ne var, en nadirler.
+// Her profilde duran bölümler: sayılar, oyunlar, en nadirler.
 import type { ReactNode } from "react";
 import { MedalIcon } from "../../medal/Medal";
-import { api, type AchCard, type Extras, type GameRow } from "../api";
+import type { AchCard, Extras, GameRow } from "../api";
 import { fmtDecimal, fmtInt, fmtPercent, timeAgoTr } from "../format";
 import { completionPct, sortGames } from "../games/games";
 import type { Nav } from "../nav";
@@ -69,41 +69,23 @@ function PlayedGame({ g, onOpen }: { g: GameRow; onOpen: () => void }) {
   );
 }
 
-/** Sağ sütunun başarım listesi; açılmamış başarımın kupası boş çizilir. */
-function SideList({ cards, nav }: { cards: AchCard[]; nav: Nav }) {
-  return (
-    <div className="side-list">
-      {cards.map((a) => (
-        <button className="sline" key={`${a.gameId}/${a.apiName}`} onClick={() => nav.go({ name: "game", gameId: a.gameId })}>
-          <Img src={a.iconUrl} />
-          <span className="m">
-            <strong>{a.name}</strong>
-            <span>{a.gameName}</span>
-            <span className="t3 srare"><MedalIcon kind={a.tier} size={15} empty={!a.unlockedAt} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export function NextUp({ nav }: { nav: Nav }) {
-  const next = useLoad(() => api.next(), [useRev()]);
-  return (
-    <section className="sect">
-      <div className="hd"><h3>Sırada ne var</h3></div>
-      <Part l={next}>
-        {(cards) => cards.length === 0 ? <EmptyState>Şu an önerecek başarım yok. Yeni bir oyuna başlayınca burada görünür.</EmptyState> : <SideList cards={cards} nav={nav} />}
-      </Part>
-    </section>
-  );
-}
-
+/** Sağ sütun. */
 export function Rarest({ cards, nav }: { cards: AchCard[]; nav: Nav }) {
   return (
     <section className="sect">
       <div className="hd"><h3>En nadirlerin</h3></div>
-      <SideList cards={cards} nav={nav} />
+      <div className="side-list">
+        {cards.map((a) => (
+          <button className="sline" key={`${a.gameId}/${a.apiName}`} onClick={() => nav.go({ name: "game", gameId: a.gameId })}>
+            <Img src={a.iconUrl} />
+            <span className="m">
+              <strong>{a.name}</strong>
+              <span>{a.gameName}</span>
+              <span className="t3 srare"><MedalIcon kind={a.tier} size={15} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
+            </span>
+          </button>
+        ))}
+      </div>
     </section>
   );
 }

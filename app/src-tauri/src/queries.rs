@@ -139,13 +139,6 @@ impl Api {
         self.rpc("profile_extras", serde_json::json!({ "p_user": uid, "p_tz": tz })).await
     }
 
-    /// Son oynanan dört oyundan, açması en kolay birer başarım.
-    pub async fn next_up(&self) -> Result<Vec<AchCard>, ApiError> {
-        let uid = self.user_id().await;
-        let rows: Vec<NextDb> = self.rpc("profile_next", serde_json::json!({ "p_user": uid })).await?;
-        Ok(rows.into_iter().map(next_card_from).collect())
-    }
-
     pub async fn games_list(&self) -> Result<Vec<GameRow>, ApiError> {
         let u = Self::enc(&self.user_id().await);
         let rows: Vec<UserGameDb> = self.get_all(&format!("user_games?user_id=eq.{u}&select={USER_GAME_SELECT}&order=game_id")).await?;
@@ -280,7 +273,6 @@ impl Api {
 mod tests {
     use super::*;
     use crate::auth::Session;
-    use crate::scoring::Tier;
     use mockito::Matcher;
 
     fn session() -> Session {
@@ -443,19 +435,6 @@ mod tests {
             .await;
         let v = serde_json::to_value(Api::new(&srv.url(), session()).extras("UTC").await.unwrap()).unwrap();
         assert_eq!(v["stats"]["perDay"], 1.5);
-    }
-
-    #[tokio::test]
-    async fn what_is_next_carries_the_tier_it_would_give_and_a_reachable_icon() {
-        let mut srv = mockito::Server::new_async().await;
-        srv.mock("POST", "/rest/v1/rpc/profile_next")
-            .match_body(Matcher::Json(serde_json::json!({ "p_user": "u1" })))
-            .with_body(r#"[{"game_id":"steam:2","api_name":"B","name":"Ad","icon_url":"https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/2/x.jpg","percent":3.1,"game_name":"G"}]"#)
-            .create_async()
-            .await;
-        let rows = Api::new(&srv.url(), session()).next_up().await.unwrap();
-        assert_eq!((rows[0].tier, rows[0].app_id, rows[0].unlocked_at.is_none()), (Tier::Gold, 2, true));
-        assert_eq!(rows[0].icon_url.as_deref(), Some("https://shared.akamai.steamstatic.com/community_assets/images/apps/2/x.jpg"));
     }
 
     #[tokio::test]

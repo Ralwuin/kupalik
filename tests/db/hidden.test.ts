@@ -121,13 +121,6 @@ describe.skipIf(!ready)('hidden games', () => {
     must(await hide(mine, keep, false));
   });
 
-  test('the next suggestion skips a hidden game', async () => {
-    must(await hide(mine, keep, true));
-    expect(must(await mine.rpc('profile_next', { p_user: ids[0] })).data).toEqual([]);
-    must(await hide(mine, keep, false));
-    expect(must(await mine.rpc('profile_next', { p_user: ids[0] })).data).toHaveLength(1);
-  });
-
   test('showing the game again brings everything back, and repeating it changes nothing', async () => {
     const back = { total_points: 520, achievement_count: 3, platinum_count: 1 };
     expect(must(await hide(mine, plat, false)).data).toEqual(back);

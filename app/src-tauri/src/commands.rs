@@ -3,11 +3,13 @@
 use crate::api::{Api, ApiError};
 use crate::engine::Engine;
 use crate::settings::{Settings, SettingsStore};
+use crate::stats::Progress;
 use crate::toast::ToastController;
 use crate::toast_queue::ToastTier;
 use crate::updater::UpdateState;
 use crate::views::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt;
@@ -68,11 +70,6 @@ pub async fn get_extras(engine: State<'_, Arc<Engine>>, tz: String) -> Res<Extra
 }
 
 #[tauri::command]
-pub async fn get_next(engine: State<'_, Arc<Engine>>) -> Res<Vec<AchCard>> {
-    call!(engine, |a| a.next_up())
-}
-
-#[tauri::command]
 pub async fn get_games(engine: State<'_, Arc<Engine>>) -> Res<Vec<GameRow>> {
     call!(engine, |a| a.games_list())
 }
@@ -80,6 +77,11 @@ pub async fn get_games(engine: State<'_, Arc<Engine>>) -> Res<Vec<GameRow>> {
 #[tauri::command]
 pub async fn get_game(engine: State<'_, Arc<Engine>>, game_id: String) -> Res<GameDetail> {
     call!(engine, |a| a.game_detail(&game_id))
+}
+
+#[tauri::command]
+pub async fn get_progress(engine: State<'_, Arc<Engine>>, game_id: String) -> Res<Option<HashMap<String, Progress>>> {
+    Ok(engine.progress(&game_id))
 }
 
 #[tauri::command]
