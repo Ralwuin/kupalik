@@ -55,9 +55,9 @@ mod tests {
     fn every_tier_has_a_decodable_short_wav() {
         for t in [ToastTier::Bronze, ToastTier::Silver, ToastTier::Gold, ToastTier::Platinum] {
             let b = bytes_for(t);
-            assert!(b.len() < 150 * 1024, "{t:?} çok büyük");
+            assert!(b.len() < 200 * 1024, "{t:?} çok büyük");
             assert!(rodio::Decoder::new(std::io::Cursor::new(b)).is_ok(), "{t:?} çözülemedi");
-            assert!(length(t).as_millis() > 300 && length(t).as_millis() < 1700, "{t:?}");
+            assert!(length(t).as_millis() > 300 && length(t).as_millis() < 2400, "{t:?}");
         }
     }
 }

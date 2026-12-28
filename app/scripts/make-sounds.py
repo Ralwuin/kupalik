@@ -1,6 +1,6 @@
 """Kupa seviyesi seslerini üretir (metal ailesi): 44,1 kHz, 16 bit, mono WAV.
 Çalıştır: python app/scripts/make-sounds.py  (numpy gerekir)
-Platinin ilk üç notası bildirimdeki üç vuruşla aynı aralıkta (0,18 sn) gelir."""
+Bunlar yedektir; çalan sesler ve platinin korosu için sounds/README.md."""
 import wave
 from pathlib import Path
 
@@ -9,7 +9,7 @@ import numpy as np
 SR = 44100
 OUT = Path(__file__).resolve().parent.parent / "src-tauri" / "sounds"
 rng = np.random.default_rng(7)
-D5, FS5, A5, D6, FS6, A6 = 587.33, 739.99, 880.0, 1174.66, 1479.98, 1760.0
+D5, A5, D6 = 587.33, 880.0, 1174.66
 # (temel frekansa oran, sönüm sn, güç): vurulan metalin uyumsuz üst sesleri
 PARTIALS = [(1, .16, 1), (1.506, .11, .32), (2.0, .12, .38), (2.74, .07, .22), (3.76, .045, .13), (5.2, .03, .06)]
 
@@ -53,10 +53,6 @@ sounds = {
     "bronze": (-25, room(mix(.38, [(0, 1, note(D5, .38, .7))]), .125)),
     "silver": (-23.5, room(mix(.55, [(0, .55, note(D5, .5, .7)), (.075, 1, note(A5, .47, .9))]), .175)),
     "gold": (-22, room(mix(.85, [(0, .55, note(D5, .6, .8)), (.085, .7, note(A5, .6, .9)), (.17, 1, note(D6, .68, 1.15))]), .25)),
-    "platinum": (-21, room(mix(1.65, [
-        (0, .5, note(D5, .8, 1)), (.18, .55, note(FS5, .8, 1)), (.36, .65, note(A5, .9, 1.1)),
-        (.56, .95, note(D6, 1.1, 1.6)), (.57, .38, note(FS6, 1.0, 1.4)), (.575, .28, note(A5, 1.05, 1.8)), (.6, .10, note(A6 * 1.3348, .9, 1.2)),
-    ]), .3)),
 }
 for name, (target, y) in sounds.items():
     n = int(.06 * SR)

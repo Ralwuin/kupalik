@@ -93,7 +93,7 @@ const CHOIR = fs("platin", "Kısa koro", "", 444491, 9159316, "Breviceps");
 /** Kullanıcının seçimi: üç seviyede aynı ses, platinde koro. lead: asıl vuruştan önceki süre. */
 const CHOSEN: typeof SETS = SHARED ? [{ code: "S", name: "Son seçim", note: "Bronz, gümüş ve altında senin sesin, platinde kısa koro", list: [
   ...["bronz", "gümüş", "altın"].map((t) => ({ code: `S-${t}`, name: "Achievement Unlocked", note: "", url: SHARED, lead: 90 })),
-  { ...CHOIR, code: "S-platin" },
+  { code: "S-platin", name: "Kısa koro", note: "", url: "/src-tauri/sounds/platinum.wav" },
 ] }] : [];
 const NEW: typeof SETS = [
   { code: "K1", name: "Çanlar", note: "Hepsi metal: metal kâse, kilise çanı, uzun çınlayan çan", list: [
