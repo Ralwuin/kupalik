@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Toast, type ToastPayload, type ToastTier } from "../toast/Toast";
 
 // Seçim için ses adayları. Hepsi Freesound'da CC0 (telifsiz); dosyalar depoda değil, önizlemeleri kaynağından çalar.
-type Sound = { code: string; name: string; note: string; url: string; page?: string };
-const fs = (code: string, name: string, note: string, id: number, user: number, by: string): Sound => ({
-  code, name, note, url: `https://cdn.freesound.org/previews/${Math.floor(id / 1000)}/${id}_${user}-hq.mp3`, page: `https://freesound.org/people/${by}/sounds/${id}/`,
+type Sound = { code: string; name: string; note: string; url: string; page?: string; semis?: number };
+// semis: kaç yarım ses kaydırılacağı (koronun si notasına uysun diye)
+const fs = (code: string, name: string, note: string, id: number, user: number, by: string, semis = 0): Sound => ({
+  code, name, note, semis, url: `https://cdn.freesound.org/previews/${Math.floor(id / 1000)}/${id}_${user}-hq.mp3`, page: `https://freesound.org/people/${by}/sounds/${id}/`,
 });
 const now = (code: string, tier: ToastTier): Sound => ({ code, name: "Şu anki sesimiz", note: "Karşılaştırmak için", url: `/src-tauri/sounds/${tier}.wav` });
 
@@ -86,6 +87,47 @@ const SETS: { code: string; name: string; note: string; list: Sound[] }[] = [
   ] },
 ];
 
+/** Platin seçildi: kısa koro. Yeni takımların hepsi bununla biter. */
+const CHOIR = fs("platin", "Kısa koro", "", 444491, 9159316, "Breviceps");
+const NEW: typeof SETS = [
+  { code: "K1", name: "Çanlar", note: "Hepsi metal: metal kâse, kilise çanı, uzun çınlayan çan", list: [
+    fs("K1-bronz", "Çanlar", "", 405665, 5923045, "Anthousai"),
+    fs("K1-gümüş", "Çanlar", "", 748269, 352704, "tomoan74"),
+    fs("K1-altın", "Çanlar", "", 879796, 19512113, "Qvantor", 2),
+    { ...CHOIR, code: "K1-platin" },
+  ] },
+  { code: "K2", name: "Şövalye", note: "Kılıç çarpması, çekilen kılıç, büyük zil ve davul", list: [
+    fs("K2-bronz", "Şövalye", "", 326868, 4077311, "JohnBuhr"),
+    fs("K2-gümüş", "Şövalye", "", 417035, 6456158, "FunWithSound"),
+    fs("K2-altın", "Şövalye", "", 385011, 270868, "Selector"),
+    { ...CHOIR, code: "K2-platin" },
+  ] },
+  { code: "K3", name: "Koro ailesi", note: "Yumuşak tel, kısa koro, biraz daha uzun koro", list: [
+    fs("K3-bronz", "Koro ailesi", "", 578807, 10522382, "nomiqbomi", 1),
+    fs("K3-gümüş", "Koro ailesi", "", 444455, 3269005, "punisherdan", 1),
+    fs("K3-altın", "Koro ailesi", "", 363478, 6037706, "be_to1220", -1),
+    { ...CHOIR, code: "K3-platin" },
+  ] },
+  { code: "K4", name: "Arp", note: "Glockenspiel, kısa arp, çanlarla yükselen arp", list: [
+    fs("K4-bronz", "Arp", "", 348924, 5450487, "cabled_mess", 2),
+    fs("K4-gümüş", "Arp", "", 490831, 10350281, "PhonosUPF", 2),
+    fs("K4-altın", "Arp", "", 878598, 19512113, "Qvantor", -1),
+    { ...CHOIR, code: "K4-platin" },
+  ] },
+  { code: "K5", name: "Yaylılar", note: "Gerçek orkestra: viyola, keman, rüya gibi arp", list: [
+    fs("K5-bronz", "Yaylılar", "", 374390, 2475994, "sgossner", -1),
+    fs("K5-gümüş", "Yaylılar", "", 791932, 16831012, "noel.liv", 2),
+    fs("K5-altın", "Yaylılar", "", 486952, 6657415, "nathanmanaker"),
+    { ...CHOIR, code: "K5-platin" },
+  ] },
+  { code: "K6", name: "Müzik kutusu", note: "Çelesta, müzik kutusu, inen çelesta", list: [
+    fs("K6-bronz", "Müzik kutusu", "", 573617, 2076119, "acollier123", -1),
+    fs("K6-gümüş", "Müzik kutusu", "", 218459, 3344538, "thomasjaunism"),
+    fs("K6-altın", "Müzik kutusu", "", 879801, 19512113, "Qvantor", -1),
+    { ...CHOIR, code: "K6-platin" },
+  ] },
+];
+
 let ctx: AudioContext | null = null;
 const ready = new Map<string, Promise<{ buf: AudioBuffer; gain: number; skip: number }>>();
 /** Baştaki sessizlik atlanır, en güçlü 0,2 saniyeleri eşitlenir: adaylar aynı yükseklikte ve ışıkla aynı anda duyulsun. */
@@ -145,6 +187,7 @@ export function Sounds() {
         at(t + GROUPS[g].strike, () => {
           const n = ctx!.createBufferSource(), v = ctx!.createGain();
           n.buffer = buf; v.gain.value = gain;
+          n.playbackRate.value = 2 ** ((s.semis ?? 0) / 12);
           n.connect(v).connect(ctx!.destination);
           n.start(0, skip);
           node.current = n;
@@ -158,25 +201,29 @@ export function Sounds() {
   };
 
   const chosen = GROUPS.map((g, i) => [i, g.list.find((s) => s.code === picked[g.tier])] as const).filter((c): c is [number, Sound] => !!c[1]);
+  const setList = (sets: typeof SETS) => (
+    <ul className="sp-sets">
+      {sets.map((t) => (
+        <li key={t.code} className={playing.startsWith(t.code) ? "on" : ""}>
+          <b>{t.code}</b>
+          <div><strong>{t.name}</strong><span>{t.note}</span></div>
+          <button className="sp-play" aria-label={`${t.code} takımı dinle`} onClick={() => void play(t.list.map((s, i) => [i, s]))}>Takımı dinle</button>
+          <div className="sp-tiers">
+            {t.list.map((s, i) => <button key={s.code} aria-label={`${s.code} dinle`} aria-current={playing === s.code} onClick={() => void play([[i, s]])}>{GROUPS[i].label}</button>)}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <div className="sp">
       <style>{CSS}</style>
       <h1>Başarım sesleri</h1>
-      <p>Yedi ayrı tarz. "Takımı dinle" dört seviyeyi art arda çalar.</p>
-      <ul className="sp-sets">
-        {SETS.map((t) => (
-          <li key={t.code} className={playing.startsWith(t.code) ? "on" : ""}>
-            <b>{t.code}</b>
-            <div><strong>{t.name}</strong><span>{t.note}</span></div>
-            <button className="sp-play" aria-label={`${t.code} takımı dinle`} onClick={() => void play(t.list.map((s, i) => [i, s]))}>Takımı dinle</button>
-            <div className="sp-tiers">
-              {t.list.map((s, i) => <button key={s.code} aria-label={`${s.code} dinle`} aria-current={playing === s.code} onClick={() => void play([[i, s]])}>{GROUPS[i].label}</button>)}
-            </div>
-          </li>
-        ))}
-      </ul>
+      <p>Platin seçildi: kısa koro. Bronz, gümüş ve altın için altı yeni takım.</p>
+      {setList(NEW)}
       <details>
       <summary>Önceki adaylar ve şu anki seslerimiz</summary>
+      {setList(SETS)}
       {GROUPS.map((g, gi) => (
         <section key={g.tier}>
           <h2>{g.label}</h2>
