@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { SHARED } from "./Toasts";
 import { Toast, type ToastPayload, type ToastTier } from "../toast/Toast";
 
 // Seçim için ses adayları. Hepsi Freesound'da CC0 (telifsiz); dosyalar depoda değil, önizlemeleri kaynağından çalar.
-type Sound = { code: string; name: string; note: string; url: string; page?: string; semis?: number };
+type Sound = { code: string; name: string; note: string; url: string; page?: string; semis?: number; lead?: number };
 // semis: kaç yarım ses kaydırılacağı (koronun si notasına uysun diye)
 const fs = (code: string, name: string, note: string, id: number, user: number, by: string, semis = 0): Sound => ({
   code, name, note, semis, url: `https://cdn.freesound.org/previews/${Math.floor(id / 1000)}/${id}_${user}-hq.mp3`, page: `https://freesound.org/people/${by}/sounds/${id}/`,
@@ -89,6 +90,11 @@ const SETS: { code: string; name: string; note: string; list: Sound[] }[] = [
 
 /** Platin seçildi: kısa koro. Yeni takımların hepsi bununla biter. */
 const CHOIR = fs("platin", "Kısa koro", "", 444491, 9159316, "Breviceps");
+/** Kullanıcının seçimi: üç seviyede aynı ses, platinde koro. lead: asıl vuruştan önceki süre. */
+const CHOSEN: typeof SETS = SHARED ? [{ code: "S", name: "Son seçim", note: "Bronz, gümüş ve altında senin sesin, platinde kısa koro", list: [
+  ...["bronz", "gümüş", "altın"].map((t) => ({ code: `S-${t}`, name: "Achievement Unlocked", note: "", url: SHARED, lead: 90 })),
+  { ...CHOIR, code: "S-platin" },
+] }] : [];
 const NEW: typeof SETS = [
   { code: "K1", name: "Çanlar", note: "Hepsi metal: metal kâse, kilise çanı, uzun çınlayan çan", list: [
     fs("K1-bronz", "Çanlar", "", 405665, 5923045, "Anthousai"),
@@ -184,7 +190,7 @@ export function Sounds() {
         const t = i * 3600;
         const { buf, gain, skip } = sounds[i];
         at(t, () => { setPlaying(s.code); setShown((o) => ({ g, run: (o?.run ?? 0) + 1, leaving: false })); });
-        at(t + GROUPS[g].strike, () => {
+        at(t + GROUPS[g].strike - (s.lead ?? 0), () => {
           const n = ctx!.createBufferSource(), v = ctx!.createGain();
           n.buffer = buf; v.gain.value = gain;
           n.playbackRate.value = 2 ** ((s.semis ?? 0) / 12);
@@ -219,10 +225,11 @@ export function Sounds() {
     <div className="sp">
       <style>{CSS}</style>
       <h1>Başarım sesleri</h1>
-      <p>Platin seçildi: kısa koro. Bronz, gümüş ve altın için altı yeni takım.</p>
-      {setList(NEW)}
+      <p>Seçtiğin sesler. "Takımı dinle" dört seviyeyi art arda çalar.</p>
+      {setList(CHOSEN)}
       <details>
       <summary>Önceki adaylar ve şu anki seslerimiz</summary>
+      {setList(NEW)}
       {setList(SETS)}
       {GROUPS.map((g, gi) => (
         <section key={g.tier}>

@@ -5,6 +5,7 @@ param([switch]$NoBundle)
 $ErrorActionPreference = 'Stop'
 $app = Split-Path $PSScriptRoot -Parent
 $repo = Split-Path $app -Parent
+if (-not (Test-Path (Join-Path $app 'src-tauri\sounds\private\unlock.wav'))) { throw 'Başarım sesi (sounds\private\unlock.wav) yok: bkz. sounds\README.md.' }
 
 # Sonra yazılan eşleşme önceliklidir: proje klasörü kullanıcı klasörünün içinde olabilir.
 $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~", "--remap-path-prefix=$repo=kupalik" -join [char]0x1f

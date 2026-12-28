@@ -26,11 +26,12 @@ fn show_for(tier: Option<ToastTier>) -> Duration {
 }
 
 /// Kutucuğun belirmesiyle sesin başlaması arasındaki süre: ışık o anda kupaya varır, platinde son vuruşla (toast.css'teki hareketle eşli; ses aygıtının açılış payı düşülmüş).
+/// Bronz, gümüş ve altının sesinde asıl vuruş başlangıçtan 90 ms sonra gelir: ses o kadar erken başlar.
 fn strike_after(tier: ToastTier) -> Duration {
     Duration::from_millis(match tier {
-        ToastTier::Bronze => 370,
-        ToastTier::Silver => 480,
-        ToastTier::Gold => 620,
+        ToastTier::Bronze => 280,
+        ToastTier::Silver => 390,
+        ToastTier::Gold => 530,
         ToastTier::Platinum => 280,
     })
 }

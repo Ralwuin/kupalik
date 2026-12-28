@@ -17,11 +17,13 @@ const ALL: [string, ToastPayload][] = [
 ];
 
 // toast.rs'teki süreler (ms): ses gecikmesi, ekranda kalma, çıkış. Ses düzeyi varsayılan ayar.
-const STRIKE: Record<ToastTier, number> = { bronze: 370, silver: 480, gold: 620, platinum: 280 };
+const STRIKE: Record<ToastTier, number> = { bronze: 280, silver: 390, gold: 530, platinum: 280 };
 const SHOW: Record<ToastTier, number> = { bronze: 4350, silver: 4550, gold: 4750, platinum: 5350 };
 const EXIT = 600;
 const VOLUME = 0.7;
-const sounds = Object.fromEntries((Object.keys(STRIKE) as ToastTier[]).map((t) => [t, new Audio(`/src-tauri/sounds/${t}.wav`)])) as Record<ToastTier, HTMLAudioElement>;
+/** Depoda olmayan ortak ses (sounds/README.md); yoksa kendi seslerimiz çalar, build.rs gibi. */
+export const SHARED = Object.values(import.meta.glob<string>("/src-tauri/sounds/private/unlock.wav", { eager: true, query: "?url", import: "default" }))[0];
+const sounds = Object.fromEntries((Object.keys(STRIKE) as ToastTier[]).map((t) => [t, new Audio(t !== "platinum" && SHARED ? SHARED : `/src-tauri/sounds/${t}.wav`)])) as Record<ToastTier, HTMLAudioElement>;
 
 /** Nadirliği bilinmeyen bronz gibi çalar, özetler sessizdir (toast_queue.rs `sound`). */
 const soundOf = (p: ToastPayload) => p.tier ?? (p.kind === "unlock" ? "bronze" : null);
