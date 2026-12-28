@@ -40,6 +40,52 @@ const GROUPS: { tier: ToastTier; label: string; strike: number; toast: Partial<T
   ] },
 ];
 
+/** Dört seviyesi birbirine uyan takımlar; sıra bronz, gümüş, altın, platin. */
+const SETS: { code: string; name: string; note: string; list: Sound[] }[] = [
+  { code: "T1", name: "Sıcak ahşap", note: "Marimba ve kalimba: yumuşak, tok, kulak yormaz", list: [
+    fs("T1-bronz", "Sıcak ahşap", "", 185833, 2567799, "LloydEvans09"),
+    fs("T1-gümüş", "Sıcak ahşap", "", 387217, 5549581, "SpiceProgram"),
+    fs("T1-altın", "Sıcak ahşap", "", 542009, 6856600, "Rob_Marion"),
+    fs("T1-platin", "Sıcak ahşap", "", 787872, 15956618, "modusmogulus"),
+  ] },
+  { code: "T2", name: "Demirci", note: "Gerçek metal: çekiç, örs, çekilen kılıç, gong", list: [
+    fs("T2-bronz", "Demirci", "", 521972, 311243, "Kastenfrosch"),
+    fs("T2-gümüş", "Demirci", "", 270588, 3094998, "michorvath"),
+    fs("T2-altın", "Demirci", "", 581594, 5487341, "SamsterBirdies"),
+    fs("T2-platin", "Demirci", "", 56240, 91374, "Q.K."),
+  ] },
+  { code: "T3", name: "Sinema", note: "Yankılı vuruşlar, dördü de aynı kişinin elinden", list: [
+    fs("T3-bronz", "Sinema", "", 736850, 13504080, "xkeril"),
+    fs("T3-gümüş", "Sinema", "", 736849, 13504080, "xkeril"),
+    fs("T3-altın", "Sinema", "", 736851, 13504080, "xkeril"),
+    fs("T3-platin", "Sinema", "", 736852, 13504080, "xkeril"),
+  ] },
+  { code: "T4", name: "Modern", note: "Telefon ve konsol bildirimi gibi, temiz", list: [
+    fs("T4-bronz", "Modern", "", 220176, 4100837, "GameAudio"),
+    fs("T4-gümüş", "Modern", "", 419493, 4284968, "plasterbrain"),
+    fs("T4-altın", "Modern", "", 242855, 4284968, "plasterbrain"),
+    fs("T4-platin", "Modern", "", 220184, 4100837, "GameAudio"),
+  ] },
+  { code: "T5", name: "Kristal", note: "Cam ve büyü: ince, parlak, havalı biten", list: [
+    fs("T5-bronz", "Kristal", "", 878247, 19512113, "Qvantor"),
+    fs("T5-gümüş", "Kristal", "", 562196, 12618935, "gristi"),
+    fs("T5-altın", "Kristal", "", 506939, 717697, "Nakhas"),
+    fs("T5-platin", "Kristal", "", 648212, 11135759, "Philip_Berger"),
+  ] },
+  { code: "T6", name: "Orkestra", note: "Timpani, üçgen, zafer fanfarı, koro", list: [
+    fs("T6-bronz", "Orkestra", "", 573282, 12517458, "Sorinious_Genious"),
+    fs("T6-gümüş", "Orkestra", "", 659913, 8499836, "PanPiper5"),
+    fs("T6-altın", "Orkestra", "", 580310, 11785387, "colorsCrimsonTears"),
+    fs("T6-platin", "Orkestra", "", 444491, 9159316, "Breviceps"),
+  ] },
+  { code: "T7", name: "Eski konsol", note: "Atari salonu: para, para, güçlenme, bölüm sonu", list: [
+    fs("T7-bronz", "Eski konsol", "", 402067, 6142149, "LilMati"),
+    fs("T7-gümüş", "Eski konsol", "", 443258, 6142149, "LilMati"),
+    fs("T7-altın", "Eski konsol", "", 242501, 4414128, "GabrielAraujo"),
+    fs("T7-platin", "Eski konsol", "", 258142, 4631294, "Tuudurt"),
+  ] },
+];
+
 let ctx: AudioContext | null = null;
 const ready = new Map<string, Promise<{ buf: AudioBuffer; gain: number; skip: number }>>();
 /** Baştaki sessizlik atlanır, en güçlü 0,2 saniyeleri eşitlenir: adaylar aynı yükseklikte ve ışıkla aynı anda duyulsun. */
@@ -116,7 +162,21 @@ export function Sounds() {
     <div className="sp">
       <style>{CSS}</style>
       <h1>Başarım sesleri</h1>
-      <p>Her seviyeden bir ses seç, sonra hepsini art arda dinle.</p>
+      <p>Yedi ayrı tarz. "Takımı dinle" dört seviyeyi art arda çalar.</p>
+      <ul className="sp-sets">
+        {SETS.map((t) => (
+          <li key={t.code} className={playing.startsWith(t.code) ? "on" : ""}>
+            <b>{t.code}</b>
+            <div><strong>{t.name}</strong><span>{t.note}</span></div>
+            <button className="sp-play" aria-label={`${t.code} takımı dinle`} onClick={() => void play(t.list.map((s, i) => [i, s]))}>Takımı dinle</button>
+            <div className="sp-tiers">
+              {t.list.map((s, i) => <button key={s.code} aria-label={`${s.code} dinle`} aria-current={playing === s.code} onClick={() => void play([[i, s]])}>{GROUPS[i].label}</button>)}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <details>
+      <summary>Önceki adaylar ve şu anki seslerimiz</summary>
       {GROUPS.map((g, gi) => (
         <section key={g.tier}>
           <h2>{g.label}</h2>
@@ -135,10 +195,11 @@ export function Sounds() {
           </ul>
         </section>
       ))}
-      <footer>
-        <span role="status">{failed || (chosen.length ? `Seçtiklerin: ${chosen.map(([, s]) => s.code).join(", ")}` : "Henüz ses seçmedin.")}</span>
+      </details>
+      {(failed || chosen.length > 0) && <footer>
+        <span role="status">{failed || (chosen.length ? `Seçtiklerin: ${chosen.map(([, s]) => s.code).join(", ")}` : "")}</span>
         <button className="sp-play" disabled={!chosen.length} onClick={() => void play(chosen)}>Seçtiklerimi dinle</button>
-      </footer>
+      </footer>}
       {shown && (
         <div className="sp-toast">
           <Toast key={shown.run} leaving={shown.leaving} p={{ kind: "unlock", appId: 1, tier: GROUPS[shown.g].tier, title: "", description: "", iconUrl: null, gameName: "", percent: null, points: null, levelUp: null, extraCount: null, ...GROUPS[shown.g].toast }} />
@@ -163,6 +224,11 @@ body { background: #1b1f1d; }
 .sp strong { display: block; font-size: 15px; font-weight: 600; }
 .sp span { font-size: 13px; color: #b8b8b8; }
 .sp a { color: inherit; }
+.sp ul.sp-sets { margin: 16px 0 32px; }
+.sp-sets li { padding: 14px 12px; }
+.sp li > .sp-tiers { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; padding-left: 40px; box-sizing: border-box; }
+.sp-tiers button[aria-current="true"] { background: #f4f2ee; color: #000; }
+.sp summary { cursor: pointer; font-size: 15px; font-weight: 600; }
 .sp button { font: inherit; font-size: 14px; font-weight: 600; min-width: 76px; padding: 8px 12px; border: 0; border-radius: 4px; background: #38403b; color: #f4f2ee; cursor: pointer; }
 .sp button:hover { background: #47514b; }
 .sp .sp-play { background: #f4f2ee; color: #000; }
