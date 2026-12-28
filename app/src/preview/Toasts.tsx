@@ -19,9 +19,12 @@ const ALL: [string, ToastPayload][] = [
 // toast.rs'teki süreler (ms): ses gecikmesi, ekranda kalma, çıkış. Ses düzeyi varsayılan ayar.
 const STRIKE: Record<ToastTier, number> = { bronze: 370, silver: 480, gold: 620, platinum: 280 };
 const SHOW: Record<ToastTier, number> = { bronze: 4350, silver: 4550, gold: 4750, platinum: 5350 };
-const EXIT = 450;
+const EXIT = 600;
 const VOLUME = 0.7;
 const sounds = Object.fromEntries((Object.keys(STRIKE) as ToastTier[]).map((t) => [t, new Audio(`/src-tauri/sounds/${t}.wav`)])) as Record<ToastTier, HTMLAudioElement>;
+
+/** Nadirliği bilinmeyen bronz gibi çalar, özetler sessizdir (toast_queue.rs `sound`). */
+const soundOf = (p: ToastPayload) => p.tier ?? (p.kind === "unlock" ? "bronze" : null);
 
 type Phase = "still" | "in" | "out" | "gone";
 
@@ -41,8 +44,9 @@ export function Toasts() {
     const at = (ms: number, f: () => void) => timers.current.push(window.setTimeout(f, ms));
     let t = 0;
     for (const i of list) {
-      const { tier } = ALL[i][1];
-      const show = tier ? SHOW[tier] : 4550;
+      const tier = soundOf(ALL[i][1]);
+      const own = ALL[i][1].tier;
+      const show = own ? SHOW[own] : 4550;
       at(t, () => setNow((n) => ({ i, phase: "in", run: n.run + 1 })));
       if (tier) at(t + STRIKE[tier], () => { sounds[tier].volume = VOLUME; void sounds[tier].play(); });
       at(t + show, () => setNow((n) => ({ ...n, phase: "out" })));
@@ -66,7 +70,7 @@ export function Toasts() {
             <li key={name}>
               <div className="tp-head">
                 <h2>{i + 1}. {name}</h2>
-                <span>{p.tier ? "Sesli" : "Sessiz"}</span>
+                <span>{soundOf(p) ? "Sesli" : "Sessiz"}</span>
                 <button aria-label={`${name}: oynat`} onClick={() => play([i])}>Oynat</button>
               </div>
               <div className={`tp-stage${phase === "still" ? " tp-still" : ""}`}>
@@ -91,6 +95,6 @@ html, body, #root { height: auto; overflow: auto; }
 .tp button { font: inherit; font-size: 14px; font-weight: 600; padding: 7px 14px; border: 0; border-radius: 4px; background: #f4f2ee; color: #000; cursor: pointer; }
 .tp button:hover { background: #fff; }
 .tp button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.tp-stage { position: relative; height: 156px; overflow: hidden; border-radius: 4px; display: grid; place-items: center; background: linear-gradient(160deg, #6d7f78, #3f4a43 60%, #2c332f); }
-.tp-still .toast * { animation: none !important; }
+.tp-stage { position: relative; height: 156px; overflow: hidden; border-radius: 4px; display: grid; place-items: start end; padding: 28px 28px 0 0; box-sizing: border-box; background: linear-gradient(160deg, #6d7f78, #3f4a43 60%, #2c332f); }
+.tp-still .toast, .tp-still .toast * { animation: none !important; }
 `;

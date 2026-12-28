@@ -9,6 +9,7 @@ pub mod detect;
 pub mod engine;
 pub mod engine_logic;
 pub mod fullscreen;
+pub mod game_window;
 pub mod kv;
 pub mod pending;
 pub mod presence;

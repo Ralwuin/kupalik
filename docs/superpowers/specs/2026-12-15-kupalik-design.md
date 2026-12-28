@@ -136,7 +136,7 @@ Kullanıcı kararı: değer Steam global açılma yüzdesinden gelir, %100'de pl
 Kullanıcının tarifi: başarım açıldığı an ses + ekranın altında, rahatsız etmeyen küçük bir kutucuk; içinde başarımın resmi,
 adı ve açıklaması; kupa seviyesine göre hafif, ayırt edilebilir efekt ve ses.
 
-- Konum: ekranın alt ortası. **Boyut küçük: ~300 px genişlik** (taslaktaki 380 px kullanıcıya büyük geldi), simge ~44 px.
+- Konum: oyunun ekranının sağ üstü (2026-12-28; önceden alt orta). **Boyut küçük: ~300 px genişlik** (taslaktaki 380 px kullanıcıya büyük geldi), simge ~44 px.
 - İçerik: başarımın Steam simgesi, seviye etiketi, ad, açıklama (tek satır, taşarsa kesilir), sağda nadirlik yüzdesi ve kazanılan puan.
 - Seviye efektleri (taslak: `.superpowers/brainstorm/300-1797342486/content/toast.html`):
   - Bronz: ince bronz çerçeve, tek kısa nota.

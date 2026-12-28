@@ -86,6 +86,13 @@ impl ToastPayload {
     }
 }
 
+impl ToastPayload {
+    /// Kutucukla çalan ses: nadirliği henüz bilinmeyen başarım bronz gibi çalar, özetler sessizdir.
+    pub fn sound(&self) -> Option<ToastTier> {
+        self.tier.or((self.kind == ToastKind::Unlock).then_some(ToastTier::Bronze))
+    }
+}
+
 /// "+N başarım daha" kutucuğu mu ("Sen yokken" özetinde sayı yoktur)?
 fn is_overflow(t: &ToastPayload) -> bool {
     t.kind == ToastKind::Summary && t.extra_count.is_some()
@@ -120,7 +127,7 @@ impl ToastQueue {
                     self.q.push_back(p);
                     return;
                 }
-                self.folded_sound = self.folded_sound.max(p.tier);
+                self.folded_sound = self.folded_sound.max(p.sound());
                 let old = self.q.iter().position(is_overflow);
                 let (n, level_up, mut tiers) = match old {
                     Some(i) => (self.q[i].extra_count.unwrap_or(0) + 1, self.q[i].level_up, std::mem::take(&mut self.q[i].tiers)),
@@ -157,10 +164,10 @@ impl ToastQueue {
 
     /// Tam ekranda çalınacak sıradaki ses; kutucuk beklemeye devam eder ama sesi bir daha çalmaz.
     pub fn take_sound(&mut self) -> Option<ToastTier> {
-        match self.q.iter_mut().find(|t| !t.rung && t.tier.is_some()) {
+        match self.q.iter_mut().find(|t| !t.rung && t.sound().is_some()) {
             Some(t) => {
                 t.rung = true;
-                t.tier
+                t.sound()
             }
             None => self.folded_sound.take(),
         }
@@ -263,6 +270,16 @@ mod tests {
         assert_eq!(q.take_sound(), Some(ToastTier::Platinum));
         assert_eq!(q.take_sound(), None);
         assert!(q.next(false).unwrap().rung && q.next(false).unwrap().rung);
+    }
+
+    #[test]
+    fn an_unlock_of_unknown_rarity_sounds_like_bronze_but_a_summary_is_silent() {
+        let mut q = ToastQueue::new();
+        q.push(ToastPayload { tier: None, ..unlock(1, "A") });
+        q.push(ToastPayload::away(5));
+        assert_eq!(q.take_sound(), Some(ToastTier::Bronze));
+        assert_eq!(q.take_sound(), None);
+        assert_eq!(ToastPayload::away(5).sound(), None);
     }
 
     #[test]

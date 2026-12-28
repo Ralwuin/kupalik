@@ -88,7 +88,7 @@ göstermek için puanı yerelde aynı formülle önceden hesaplar (`scoring.ts` 
 
 Onaylanan taslak: `docs/superpowers/mockups/faz2-bildirim.html` (küçültülmüş sürüm).
 
-- Ekranın alt ortası, **300 px** genişlik, simge 44 px; içinde başarım simgesi, seviye etiketi, ad, tek satır açıklama
+- Oyunun ekranının sağ üstü (2026-12-28; önceden alt orta), **300 px** genişlik, simge 44 px; içinde başarım simgesi, seviye etiketi, ad, tek satır açıklama
   (taşarsa kesilir), sağda nadirlik yüzdesi ve puan.
 - Seviye efektleri: bronz ince çerçeve; gümüş üstünden bir kez ışık geçer; altın sıcak parıltı + simgede ışık; platin kenarda
   yavaşça dönen buz mavisi ışık. Efektler ve sesler ayırt edilebilir ama rahatsız etmeyecek düzeyde (kullanıcı isteği).

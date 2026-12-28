@@ -1,14 +1,14 @@
-/* Oyun sahnede: siyah kutu ortadan açılır, içindekiler sönüktür; ışık soldan sağa geçer ve kupayı, adı, simgeyi yakar.
+/* Oyun sahnede: siyah kutu ekranın sağından kayarak gelir (sağ üst köşe), içindekiler sönüktür; ışık soldan sağa geçer ve kupayı, adı, simgeyi yakar.
    Işığın kupaya vardığı an toast.rs'teki ses gecikmesiyle eşlidir. --in: açılış, --light: ışığın geçişi. */
-.stage { position: fixed; inset: 0; display: grid; place-items: end center; padding: 0 20px 30px; }
+.stage { position: fixed; inset: 0; display: grid; place-items: start end; padding: 28px 28px 0 0; overflow: hidden; }
 
 .toast {
   --w: 320px; --h: 72px; --in: .36s; --light: .54s; --beam: .34; --tone: #d6dbe1;
   --ease: cubic-bezier(.16, .84, .28, 1); --edge: cubic-bezier(.6, .05, .2, 1);
-  position: relative; width: var(--w); height: var(--h); color: #f4f2ee;
+  position: relative; width: var(--w); height: var(--h); color: #f4f2ee; animation: tk-in var(--in) var(--ease) both;
   font-family: "Mona Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
-.tk-box { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; background: #000; animation: tk-open var(--in) var(--ease) both; }
+.tk-box { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; background: #000; }
 .tk-face { position: absolute; inset: 0; display: flex; align-items: center; gap: 14px; padding: 0 14px 0 18px; }
 .tk-dim { filter: grayscale(1) brightness(.34); }
 .tk-lit { position: absolute; inset: 0; background: #000; animation: tk-light var(--light) var(--edge) var(--in) both; }
@@ -50,13 +50,14 @@
 .tk-art img { position: absolute; left: -28px; top: -10px; width: 620px; height: 200px; animation: tk-drift 5.2s ease-out both; }
 .tk-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0, 0, 0, .86), rgba(0, 0, 0, .7) 55%, rgba(0, 0, 0, 0) 78%); }
 
-/* Çıkış: ışık soldan söner, kutu ortaya kapanır (toast.rs ANIM = 0,45 sn). */
+/* Çıkış: ışık soldan söner, kutu geldiği yere kayar (0,45 sn; toast.rs ANIM bundan uzun olmalı). */
 .leaving .tk-lit, .leaving .tk-spill { animation: tk-off .4s ease-in both; }
-.leaving .tk-box { animation: tk-close .3s ease-in .15s both; }
+.toast.leaving { animation: tk-out .3s ease-in .15s both; }
 .leaving .tk-edge { animation: none; }
 
-@keyframes tk-open { from { clip-path: inset(0 50% round 6px); } to { clip-path: inset(0 round 6px); } }
-@keyframes tk-close { from { clip-path: inset(0 round 6px); } to { clip-path: inset(0 50% round 6px); } }
+/* 56 px: kenar boşluğu + dışa taşan ışık. */
+@keyframes tk-in { from { transform: translateX(calc(100% + 56px)); } }
+@keyframes tk-out { to { transform: translateX(calc(100% + 56px)); } }
 @keyframes tk-light { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes tk-off { from { clip-path: inset(0); } to { clip-path: inset(0 0 0 100%); } }
 @keyframes tk-travel { 0% { transform: none; opacity: 0; } 8%, 86% { opacity: .9; } 100% { transform: translateX(var(--w)); opacity: 0; } }
@@ -68,5 +69,5 @@
 @media (prefers-reduced-motion: reduce) {
   .toast *, .toast.leaving * { animation: none !important; }
   .toast { animation: tk-appear .2s both; }
-  .toast.leaving { opacity: 0; transition: opacity .3s; }
+  .toast.leaving { animation: none; opacity: 0; transition: opacity .3s; }
 }
