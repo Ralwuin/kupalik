@@ -18,7 +18,7 @@ import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/Stat
 import { useKept, useKeptScroll } from "../ui/useKept";
 import { History } from "./History";
 import { shelfOf } from "./shelf";
-import { CardWall, Numbers, PlayedGames, Rarest } from "./ProfileParts";
+import { Anniversaries, CardWall, Numbers, PlayedGames, Rarest } from "./ProfileParts";
 import "./profile.css";
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -53,6 +53,7 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
       <Header p={p} game={onStage} nav={nav} />
       <div className="under">
         <StaleNote show={stale || extras.stale} onRetry={() => { reload(); extras.reload(); }} />
+        {p.platinumCount > 0 && <Anniversaries nav={nav} />}
         {p.achievementCount > 0 && <Numbers extras={extras} />}
         {p.achievementCount === 0 && p.sections.length === 0 ? (
           <div className="profile-empty">
@@ -89,6 +90,7 @@ function Section({ type, p, nav, onStage, toStage, onCard }: { type: SectionType
               <Img src={a.iconUrl} className="vic" />
               <span className="vpct wide"><MedalIcon kind={a.tier} size={20} label={tierName(a.tier)} />{fmtPercent(a.percent)}</span>
               <strong>{a.name}</strong>
+              {a.note && <span className="vnote">{a.note}</span>}
             </button>
           ))}
           {cards.length === 0 && (type === "featured" ? <button className="vit-empty" onClick={edit}>{t("Bu vitrine başarım seç")}</button> : <EmptyState>{t("Henüz başarım yok")}</EmptyState>)}
@@ -172,6 +174,7 @@ function Header({ p, game, nav }: { p: ProfileView; game: GameCard | null; nav: 
       <Counts done={{ platinum: p.platinumCount, ...p.tiers }} />
       <div className="corner">
         {game && <button aria-label={t("{game}, oyuna git", { game: game.name })} onClick={() => nav.go({ name: "game", gameId: game.gameId })}>{game.name}<svg viewBox="0 0 8 14" aria-hidden><path d="m1 1 6 6-6 6" /></svg></button>}
+        {p.platinumCount > 0 && <button onClick={() => nav.go({ name: "room" })}>{t("Kupa odası")}</button>}
         <button onClick={() => nav.go({ name: "edit" })}>{t("Profili düzenle")}</button>
       </div>
     </header>
@@ -185,6 +188,7 @@ function RecentRow({ a, onOpen }: { a: AchCard; onOpen: () => void }) {
       <span className="m">
         <strong>{a.name}</strong>
         <span>{a.gameName}{a.unlockedAt ? `, ${timeAgo(a.unlockedAt)}` : ""}</span>
+        {a.note && <span className="rnote">{a.note}</span>}
       </span>
       <span className="pct"><MedalIcon kind={a.tier} size={18} label={tierName(a.tier)} />{fmtPercent(a.percent)}</span>
     </button>

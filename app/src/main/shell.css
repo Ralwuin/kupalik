@@ -7,7 +7,8 @@
 /* Üst şerit */
 .tb { position: absolute; inset: 0 0 auto; z-index: 5; height: 40px; display: flex; align-items: center; padding-left: 28px; font-size: 13px; user-select: none; }
 .tb::before { content: ""; position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .2s; pointer-events: none; }
-.scrolled .tb::before { opacity: 1; }
+/* Kararma beklemez: geçiş sürerken alttan kayan yazılar şeridin yazısına biniyordu. */
+.scrolled .tb::before { opacity: 1; transition: none; }
 .tb > * { position: relative; }
 .tb .mk { flex: none; width: calc(var(--x) - 28px); display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; }
 .tb .st { color: #d2d2d2; display: flex; align-items: center; gap: 8px; }

@@ -17,6 +17,8 @@ pub enum ToastKind {
     Unlock,
     Platinum,
     Summary,
+    /// Oyun kapanınca oturumun özeti (sessiz).
+    Session,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
@@ -96,6 +98,38 @@ impl ToastPayload {
     }
 }
 
+/// "2 saat 40 dk", "45 dk".
+fn play_time(minutes: u32) -> String {
+    let (h, m) = (minutes / 60, minutes % 60);
+    let hours = if h > 0 { format!("{h} {}", pick("saat", "h", "h")) } else { String::new() };
+    let mins = if m > 0 || h == 0 { format!("{m} {}", pick("dk", "min", "min")) } else { String::new() };
+    format!("{hours} {mins}").trim().to_string()
+}
+
+impl ToastPayload {
+    /// Oturum özeti. `minutes`: oynama süresi (baştan izlenmediyse `None`), `won`: bu oturumda açılanlar, `left`: platine kalan.
+    /// Anlatacak bir şey yoksa `None`.
+    pub fn session(app_id: u32, game_name: &str, minutes: Option<u32>, won: u32, left: Option<u32>) -> Option<Self> {
+        let played = minutes.map(|m| {
+            let t = play_time(m);
+            pick(format!("{t} oynadın"), format!("You played {t}"), format!("Has jugado {t}"))
+        });
+        let won = (won > 0).then(|| {
+            pick(
+                format!("{won} başarım açtın"),
+                if won == 1 { "1 achievement".into() } else { format!("{won} achievements") },
+                if won == 1 { "1 logro".into() } else { format!("{won} logros") },
+            )
+        });
+        let left = left.filter(|n| *n > 0).map(|n| pick(format!("platine {n} kaldı"), format!("{n} to platinum"), format!("{n} para el platino")));
+        let mut lines = played.into_iter().chain(won);
+        let title = lines.next()?;
+        let rest: Vec<String> = lines.chain(left).collect();
+        let description = if rest.is_empty() { game_name.to_string() } else { rest.join(" · ") };
+        Some(ToastPayload { kind: ToastKind::Session, app_id, title, description, game_name: game_name.into(), extra_count: None, ..ToastPayload::summary(0) })
+    }
+}
+
 impl ToastPayload {
     /// Kutucukla çalan ses: nadirliği henüz bilinmeyen başarım bronz gibi çalar, özetler sessizdir.
     pub fn sound(&self) -> Option<ToastTier> {
@@ -157,7 +191,7 @@ impl ToastQueue {
                     None => self.q.push_back(p),
                 }
             }
-            ToastKind::Summary => self.q.push_back(p),
+            ToastKind::Summary | ToastKind::Session => self.q.push_back(p),
         }
     }
 
@@ -227,6 +261,18 @@ mod tests {
         q.push(unlock(1, "A"));
         q.push(unlock(1, "B"));
         assert_eq!(titles(&mut q), vec!["A", "B"]);
+    }
+
+    #[test]
+    fn a_session_summary_says_how_long_how_many_and_how_far() {
+        let say = |m, won, left| ToastPayload::session(1, "Oyun", m, won, left).map(|p| (p.title, p.description));
+        let two = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+        assert_eq!(say(Some(160), 3, Some(5)), two("2 saat 40 dk oynadın", "3 başarım açtın · platine 5 kaldı"));
+        assert_eq!(say(Some(120), 0, None), two("2 saat oynadın", "Oyun"));
+        assert_eq!(say(Some(45), 2, Some(0)), two("45 dk oynadın", "2 başarım açtın"));
+        assert_eq!(say(None, 1, Some(4)), two("1 başarım açtın", "platine 4 kaldı"));
+        assert_eq!(say(None, 0, Some(4)), None);
+        assert_eq!(ToastPayload::session(1, "Oyun", Some(9), 1, None).unwrap().sound(), None);
     }
 
     #[test]

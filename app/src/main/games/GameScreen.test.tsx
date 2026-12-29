@@ -11,9 +11,11 @@ const detail: GameDetail = {
   ],
 };
 const setGameHidden = vi.fn();
+const setAchievementNote = vi.fn();
+const setGameReview = vi.fn();
 const progress = vi.fn().mockResolvedValue({});
 const openGuide = vi.fn().mockResolvedValue(undefined);
-vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail), setGameHidden: (...a: unknown[]) => setGameHidden(...a), progress: (...a: unknown[]) => progress(...a), openGuide: (...a: unknown[]) => openGuide(...a) } }));
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail), setGameHidden: (...a: unknown[]) => setGameHidden(...a), setAchievementNote: (...a: unknown[]) => setAchievementNote(...a), setGameReview: (...a: unknown[]) => setGameReview(...a), progress: (...a: unknown[]) => progress(...a), openGuide: (...a: unknown[]) => openGuide(...a) } }));
 
 import { GameScreen } from "./GameScreen";
 
@@ -227,5 +229,38 @@ describe("GameScreen", () => {
     await act(async () => late({ K: { current: 57, max: 100 } }));
     expect(screen.getByText("58/100")).toBeTruthy();
     detail.achievements = saved;
+  });
+
+  test("a note is written on an unlocked achievement, and a refusal keeps what was typed", async () => {
+    setAchievementNote.mockRejectedValueOnce("Olmadı").mockResolvedValue(undefined);
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("İlk Adım");
+    expect(screen.getAllByText("Not ekle")).toHaveLength(1); // kilitli başarıma not yazılmaz
+    fireEvent.click(screen.getByText("Not ekle"));
+    const input = screen.getByLabelText("Notun: İlk Adım") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "  Zordu  " } });
+    await act(async () => { fireEvent.submit(input); });
+    expect(screen.getByRole("alert").textContent).toBe("Olmadı");
+    expect(input.value).toBe("  Zordu  ");
+    await act(async () => { fireEvent.submit(input); });
+    expect(setAchievementNote).toHaveBeenLastCalledWith("steam:5", "U", "Zordu");
+    expect(screen.getByText("Zordu")).toBeTruthy();
+  });
+
+  test("stars and a review are saved together and can be deleted", async () => {
+    setGameReview.mockResolvedValue(undefined);
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("İlk Adım");
+    fireEvent.click(screen.getByLabelText("4,5 yıldız"));
+    expect(setGameReview).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Yorumun"), { target: { value: "Güzel " } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Kaydet" })); });
+    expect(setGameReview).toHaveBeenLastCalledWith("steam:5", 9, "Güzel");
+    expect(screen.getByText("Güzel")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Düzenle" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Puanı ve yorumu sil" })); });
+    expect(setGameReview).toHaveBeenLastCalledWith("steam:5", null, "");
+    expect(screen.queryByText("Güzel")).toBeNull();
+    expect(screen.getByRole("button", { name: "Yorum yaz" })).toBeTruthy();
   });
 });

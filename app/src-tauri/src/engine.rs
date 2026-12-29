@@ -7,7 +7,7 @@ use crate::config::SUPABASE_URL;
 use crate::detect::{Detector, Unlock};
 use crate::engine_logic::{account_switched, drain_sync, flush_pending, name_chunks, offline_summary, retry_backoff, steam_id_required, unlock_toast, LocalState};
 use crate::pending::{retry_delays, PendingStore, PendingUnlock};
-use crate::presence::{PresenceAction, PresenceTracker, POLL_SECS};
+use crate::presence::{Played, PlayClock, PresenceAction, PresenceTracker, POLL_SECS};
 use crate::scoring::points_for;
 use crate::stats::Progress;
 use crate::steam_locator::{active_user, running_app_id, running_for, stats_dir, steam_path};
@@ -27,6 +27,10 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const FULL_SYNC_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// Bekleyen (kaydedilemeyen) açılışlar varken bu aralıkla yeniden gönderilir.
 const PENDING_FLUSH_EVERY: Duration = Duration::from_secs(180);
+/// Oyun kapandıktan sonra özet için beklenen süre.
+const SESSION_DELAY: Duration = Duration::from_secs(6);
+/// Başarım açılmadan bundan kısa süren oturumun özeti çıkmaz.
+const SESSION_MIN_MINUTES: u32 = 5;
 /// Bildirim için başarım bilgisi en fazla bu kadar beklenir; gelmezse nötr bildirim gösterilir.
 const GAME_INFO_TIMEOUT: Duration = Duration::from_millis(1500);
 const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(60);
@@ -422,6 +426,7 @@ impl Engine {
         };
 
         if setup_done {
+            self.spawn_play_clock(api.clone(), generation);
             self.spawn_presence(api.clone(), generation);
             self.spawn_periodic(api.clone(), generation);
             self.startup_sync(&api, generation, before).await;
@@ -446,6 +451,7 @@ impl Engine {
                 }
             }
         }
+        self.spawn_play_clock(api.clone(), generation);
         self.spawn_presence(api.clone(), generation);
         self.spawn_periodic(api.clone(), generation);
         self.flush(&api).await;
@@ -847,9 +853,51 @@ impl Engine {
         });
     }
 
+    /// Oyun kapandı: ne kadar oynandı, kaç başarım açıldı, platine kaç kaldı.
+    async fn session_toast(&self, api: &Api, generation: u64, played: Played) {
+        // Steam son açılışları oyun kapanırken yazar; onların bildirimleri de önce gelsin.
+        tokio::time::sleep(SESSION_DELAY).await;
+        let app = played.app_id;
+        let info = tokio::time::timeout(SESSION_DELAY, self.game_info(api, app)).await.ok().flatten();
+        if !self.alive(generation) {
+            return;
+        }
+        let dir = self.stats_dir.lock().expect("klasör").clone();
+        let account = self.local.lock().expect("yerel").steam_id.map(account_id);
+        let open = dir.zip(account).and_then(|(d, acc)| watcher::read_current(&d, &d.join(format!("UserGameStats_{acc}_{app}.bin")), app));
+        let won = open.iter().flatten().filter(|(_, at)| at.is_some_and(|t| t >= played.since && t <= played.until)).count() as u32;
+        let total = info.as_ref().map_or(0, |g| g.achs.len());
+        let left = open.as_ref().filter(|_| total > 0).map(|o| total.saturating_sub(o.len()) as u32);
+        // Açılıp hemen kapanan oyun için kutucuk çıkmaz.
+        if won == 0 && played.minutes.is_none_or(|m| m < SESSION_MIN_MINUTES) {
+            return;
+        }
+        let name = info.as_ref().map_or("", |g| g.name.as_str());
+        if let Some(t) = ToastPayload::session(app, name, played.minutes.filter(|m| *m > 0), won, left) {
+            self.toasts().push(t);
+        }
+    }
+
     async fn send_now_playing(&self, api: &Api, app: Option<u32>) -> bool {
         let gid = app.map(|a| format!("steam:{a}"));
         api.set_now_playing(gid.as_deref()).await.is_ok()
+    }
+
+    /// Oynama süresini sayar. `spawn_presence`'tan ayrıdır: orası ağı bekler, yavaş bağlantıda kapanışı kaçırırdı.
+    fn spawn_play_clock(self: &Arc<Self>, api: Arc<Api>, generation: u64) {
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut clock = PlayClock::default();
+            while me.alive(generation) {
+                let account = me.local.lock().expect("yerel").steam_id.map(account_id);
+                let running = running_for(running_app_id(), active_user(), account);
+                if let Some(played) = clock.on_tick(running, std::time::Instant::now(), watcher::unix_now()) {
+                    let (me, api) = (me.clone(), api.clone());
+                    tauri::async_runtime::spawn(async move { me.session_toast(&api, generation, played).await });
+                }
+                tokio::time::sleep(Duration::from_secs(POLL_SECS)).await;
+            }
+        });
     }
 
     fn spawn_presence(self: &Arc<Self>, api: Arc<Api>, generation: u64) {

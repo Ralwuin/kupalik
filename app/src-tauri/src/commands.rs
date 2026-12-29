@@ -108,6 +108,16 @@ pub async fn set_platinum_card(engine: State<'_, Arc<Engine>>, game_id: String, 
 }
 
 #[tauri::command]
+pub async fn set_achievement_note(engine: State<'_, Arc<Engine>>, game_id: String, api_name: String, note: String) -> Res<()> {
+    call!(engine, |a| a.set_achievement_note(&game_id, &api_name, &note))
+}
+
+#[tauri::command]
+pub async fn set_game_review(engine: State<'_, Arc<Engine>>, game_id: String, rating: Option<u8>, review: String) -> Res<()> {
+    call!(engine, |a| a.set_game_review(&game_id, rating, &review))
+}
+
+#[tauri::command]
 pub async fn upload_media(engine: State<'_, Arc<Engine>>, kind: MediaKind, bytes: Vec<u8>) -> Res<String> {
     call!(engine, |a| a.upload_media(kind, bytes))
 }

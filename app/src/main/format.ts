@@ -72,6 +72,9 @@ export function fmtSpan(minutes: number): string {
 /** Tek ondalıklı sayı; sıfırdan büyük ama çok küçükse "0,1". */
 export const fmtDecimal = (n: number): string => oneDecimal().format(n > 0 ? Math.max(0.1, n) : 0);
 
+/** Yarım yıldızlı puan (1-10) yıldız sayısı olarak: "4", "4,5". */
+export const fmtStars = (half: number): string => (half % 2 ? oneDecimal() : ints()).format(half / 2);
+
 export const fmtDate = (iso: string): string => longDate().format(new Date(iso));
 
 export function timeAgo(iso: string, now: number = Date.now()): string {

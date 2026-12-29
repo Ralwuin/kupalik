@@ -24,6 +24,8 @@ pub struct AchCard {
     pub tier: Tier,
     pub points: u32,
     pub unlocked_at: Option<String>,
+    /// Kullanıcının kendi notu.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -114,6 +116,9 @@ pub struct GameRow {
     pub header_url: Option<String>,
     /// Kullanıcı profilinden gizledi: sayılara katılmaz.
     pub hidden: bool,
+    /// Kullanıcının verdiği yıldız, yarım yıldızlarla: 1-10.
+    pub rating: Option<u8>,
+    pub review: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -129,6 +134,8 @@ pub struct AchRow {
     pub tier: Tier,
     pub points: u32,
     pub unlocked_at: Option<String>,
+    /// Kullanıcının kendi notu.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -192,6 +199,8 @@ pub struct UnlockRowDb {
     pub tier: Tier,
     pub points: u32,
     pub rarity_at_unlock: Option<f64>,
+    #[serde(default)]
+    pub note: Option<String>,
     pub achievements: Option<AchEmbed>,
 }
 
@@ -213,6 +222,10 @@ pub struct UserGameDb {
     /// Platin rafındaki yeri.
     #[serde(default)]
     pub shelf_pos: Option<u8>,
+    #[serde(default)]
+    pub rating: Option<u8>,
+    #[serde(default)]
+    pub review: Option<String>,
     pub games: Option<GameEmbed>,
 }
 
@@ -239,6 +252,8 @@ pub struct OwnUnlockDb {
     pub unlocked_at: String,
     pub tier: Tier,
     pub points: u32,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -345,6 +360,7 @@ pub fn card_from(row: &UnlockRowDb) -> AchCard {
         tier: row.tier,
         points: row.points,
         unlocked_at: Some(row.unlocked_at.clone()),
+        note: row.note.clone(),
     }
 }
 
@@ -372,6 +388,8 @@ pub fn game_row_from(row: &UserGameDb) -> GameRow {
         adult: g.adult.unwrap_or(false),
         header_url: g.header_url.filter(|u| !u.is_empty()),
         hidden: row.hidden,
+        rating: row.rating,
+        review: row.review.clone(),
     }
 }
 
@@ -407,6 +425,7 @@ pub fn build_detail(game: GameRow, achs: Vec<AchievementDb>, own: Vec<OwnUnlockD
                 tier,
                 points,
                 unlocked_at: mine.map(|u| u.unlocked_at.clone()),
+                note: mine.and_then(|u| u.note.clone()),
             }
         })
         .collect();
@@ -464,6 +483,7 @@ mod tests {
             tier: Tier::Gold,
             points: 150,
             rarity_at_unlock: Some(2.0),
+            note: Some("Üç gece uğraştım".into()),
             achievements: Some(AchEmbed { local_name: None,
                 name: "Ad".into(),
                 icon_url: icon.map(Into::into),
@@ -532,7 +552,7 @@ mod tests {
 
     #[test]
     fn game_row_treats_unknown_adult_as_false() {
-        let row = UserGameDb { shelf_pos: None,
+        let row = UserGameDb { shelf_pos: None, rating: Some(9), review: Some("Harika".into()),
             game_id: "steam:5".into(),
             unlocked_count: 3,
             is_platinum: false,
@@ -548,7 +568,7 @@ mod tests {
 
     #[test]
     fn game_row_carries_the_store_header_image_and_ignores_empty_ones() {
-        let mk = |h: Option<&str>| UserGameDb { shelf_pos: None,
+        let mk = |h: Option<&str>| UserGameDb { shelf_pos: None, rating: Some(9), review: Some("Harika".into()),
             game_id: "steam:7".into(), unlocked_count: 0, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, hidden: false,
             games: Some(GameEmbed { name: "G".into(), header_url: h.map(Into::into), ..Default::default() }),
         };
@@ -559,9 +579,10 @@ mod tests {
 
     #[test]
     fn game_detail_computes_tier_for_locked() {
-        let game = game_row_from(&UserGameDb { shelf_pos: None, game_id: "steam:5".into(), unlocked_count: 1, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, hidden: false, games: None });
+        let game = game_row_from(&UserGameDb { shelf_pos: None, rating: Some(9), review: Some("Harika".into()), game_id: "steam:5".into(), unlocked_count: 1, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, hidden: false, games: None });
         let ach = |n: &str, p: Option<f64>| AchievementDb { api_name: n.into(), name: n.into(), description: String::new(), hidden: false, icon_url: None, icon_gray_url: None, global_percent: p, local_name: None, local_description: None };
-        let d = build_detail(game, vec![ach("L1", Some(3.0)), ach("L2", Some(40.0)), ach("U", Some(12.0))], vec![OwnUnlockDb { api_name: "U".into(), unlocked_at: "2026-01-01T00:00:00+00:00".into(), tier: Tier::Silver, points: 44 }]);
+        assert_eq!((game.rating, game.review.as_deref()), (Some(9), Some("Harika")));
+        let d = build_detail(game, vec![ach("L1", Some(3.0)), ach("L2", Some(40.0)), ach("U", Some(12.0))], vec![OwnUnlockDb { api_name: "U".into(), unlocked_at: "2026-01-01T00:00:00+00:00".into(), tier: Tier::Silver, points: 44, note: Some("Sonunda".into()) }]);
         let names: Vec<&str> = d.achievements.iter().map(|a| a.api_name.as_str()).collect();
         assert_eq!(names, vec!["U", "L2", "L1"]);
         let l1 = &d.achievements[2];

@@ -11,6 +11,8 @@ import { LitArt } from "../ui/LitArt";
 import { heroSources } from "../ui/steamImg";
 import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
 import { useKept, useKeptScroll } from "../ui/useKept";
+import { Dice } from "./Dice";
+import { neverPlayed } from "./reel";
 import { completionPct, searchGames, sortGames, type SortMode } from "./games";
 import "./games.css";
 
@@ -32,6 +34,7 @@ export function GamesScreen({ nav }: { nav: Nav }) {
   const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set()); // yanıtı beklenen oyunlar: yanıtlar karışmasın
   const [err, setErr] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const [dice, setDice] = useState<GameRow[] | null>(null);
   useKeptScroll(here, root, !!data);
 
   // Yeni gelen liste, yanıtı beklenenler dışında burada basılanların yerine geçer.
@@ -91,7 +94,19 @@ export function GamesScreen({ nav }: { nav: Nav }) {
   return (
     <div className="games" ref={root}>
       <div className="games-head">
-        <h1 className="wide">{t("Oyunlar")}</h1>
+        <div className="games-title">
+          <h1 className="wide">{t("Oyunlar")}</h1>
+          {data.length > 0 && (
+            <button className="dicebtn" title={t("Hiç oynamadığın bir oyun seçer")} onClick={() => {
+              const pool = neverPlayed(data.map((g) => ({ ...g, hidden: isHidden(g) })));
+              setErr(pool.length ? null : t("Kütüphanende hiç oynamadığın oyun kalmadı."));
+              if (pool.length) setDice(pool);
+            }}>
+              <svg viewBox="0 0 20 20" aria-hidden><rect x="1.500" y="1.500" width="17" height="17" rx="3.500" /><circle cx="6.300" cy="6.300" r="1.500" /><circle cx="13.700" cy="6.300" r="1.500" /><circle cx="10" cy="10" r="1.500" /><circle cx="6.300" cy="13.700" r="1.500" /><circle cx="13.700" cy="13.700" r="1.500" /></svg>
+              {t("Zar at")}
+            </button>
+          )}
+        </div>
         <StaleNote show={stale} onRetry={reload} />
         <div className="games-tools">
           <input className="search" type="search" placeholder={t("{n} oyunda ara", { n: onlyHidden ? hiddenCount : data.length - hiddenCount })} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("Oyun ara")} />
@@ -114,6 +129,7 @@ export function GamesScreen({ nav }: { nav: Nav }) {
           {list.map((g, i) => <GameLine key={g.gameId} g={g} i={i} hidden={onlyHidden} waiting={waiting.has(g.gameId)} onOpen={() => nav.go({ name: "game", gameId: g.gameId })} onHide={() => setHidden(g, !onlyHidden)} />)}
         </div>
       )}
+      {dice && <Dice pool={dice} onClose={() => setDice(null)} onOpen={(gameId) => nav.go({ name: "game", gameId })} />}
     </div>
   );
 }

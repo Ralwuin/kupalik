@@ -74,6 +74,7 @@ pub fn demo_toasts(app: &AppHandle) {
     plat.kind = ToastKind::Platinum;
     plat.app_id = 1245620;
     ctl.push(plat);
+    ctl.push(ToastPayload::session(1245620, "ELDEN RING", Some(160), 3, Some(5)).expect("özet"));
     for t in [ToastTier::Gold, ToastTier::Silver, ToastTier::Bronze, ToastTier::Bronze] {
         ctl.push(mk(Some(t), "Özete katılan", "", "", None, None, None));
     }
@@ -107,6 +108,8 @@ pub fn run() {
             commands::open_guide,
             commands::save_card,
             commands::set_platinum_card,
+            commands::set_achievement_note,
+            commands::set_game_review,
             commands::get_settings,
             commands::set_settings,
             commands::get_app_info,

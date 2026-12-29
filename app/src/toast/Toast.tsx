@@ -9,7 +9,7 @@ import { MedalDefs, MedalIcon } from "../medal/Medal";
 export type ToastTier = "bronze" | "silver" | "gold" | "platinum";
 
 export interface ToastPayload {
-  kind: "unlock" | "platinum" | "summary";
+  kind: "unlock" | "platinum" | "summary" | "session";
   appId: number;
   tier: ToastTier | null;
   title: string;
@@ -32,6 +32,7 @@ const BEAMS: Partial<Record<ToastTier, string[]>> = { silver: ["tk-mid"], gold: 
 
 /** İkinci satır: seviye ve oran; platinde oyunun başarım sayısı, özette seviye başına sayı. */
 function Alt({ p }: { p: ToastPayload }) {
+  if (p.kind === "session") return <span className="tk-line">{p.description}</span>;
   if (p.kind === "summary") {
     const counts = TIERS.map((x) => [x, p.tiers?.filter((y) => y === x).length ?? 0] as const).filter(([, n]) => n > 0);
     if (!counts.length && p.levelUp == null) return <span>{t("Hepsi profiline eklendi.")}</span>;
@@ -47,7 +48,7 @@ function Alt({ p }: { p: ToastPayload }) {
 }
 
 export function Toast({ p, leaving }: { p: ToastPayload; leaving: boolean }) {
-  const summary = p.kind === "summary";
+  const summary = p.kind === "summary" || p.kind === "session";
   const tier = summary ? null : p.tier;
   const art = p.kind === "platinum" ? heroSources(p.appId) : null;
   const face = (

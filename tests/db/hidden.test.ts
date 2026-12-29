@@ -96,6 +96,40 @@ describe.skipIf(!ready)('hidden games', () => {
     expect(await cards()).toEqual([]);
   });
 
+  test('a note goes on your own unlocked achievement only, and an empty one clears it', async () => {
+    const put = (c: SupabaseClient, api: string, note: string) => c.rpc('set_achievement_note', { p_game: keep, p_api: api, p_note: note });
+    const note = async () => must(await mine.from('shown_achievements').select('note').eq('user_id', ids[0]).eq('game_id', keep).eq('api_name', 'A').single()).data!.note;
+    must(await put(mine, 'A', ' Üç kez denedim \n'));
+    expect(await note()).toBe('Üç kez denedim');
+    expect((await put(mine, 'B', 'x')).error?.message).toContain('NOTE_INVALID'); // henüz açılmadı
+    expect((await put(other, 'A', 'x')).error?.message).toContain('NOTE_INVALID');
+    expect((await put(mine, 'A', 'ğ'.repeat(141))).error?.message).toContain('NOTE_INVALID');
+    expect((await put(anon, 'A', 'x')).error).not.toBeNull();
+    expect((await mine.from('user_achievements').update({ note: 'x' }).eq('user_id', ids[0]).eq('game_id', keep)).error).not.toBeNull();
+    expect(must(await other.from('user_achievements').select('note').eq('user_id', ids[0])).data).toEqual([]);
+    expect(await note()).toBe('Üç kez denedim');
+    must(await put(mine, 'A', '  '));
+    expect(await note()).toBeNull();
+  });
+
+  test('a game gets stars, a comment or both, and clearing both removes the review', async () => {
+    const put = (c: SupabaseClient, rating: number | null, review: string) => c.rpc('set_game_review', { p_game: keep, p_rating: rating, p_review: review });
+    const get = async () => must(await mine.from('user_games').select('rating,review,reviewed_at').eq('user_id', ids[0]).eq('game_id', keep).single()).data!;
+    must(await put(mine, 9, ' Güzel '));
+    const first = await get();
+    expect(first).toMatchObject({ rating: 9, review: 'Güzel' });
+    must(await put(mine, null, 'Yalnızca yorum'));
+    expect(await get()).toEqual({ rating: null, review: 'Yalnızca yorum', reviewed_at: first.reviewed_at });
+    for (const [n, text] of [[0, ''], [11, ''], [5, 'ğ'.repeat(501)]] as [number, string][]) {
+      expect((await put(mine, n, text)).error?.message).toContain('REVIEW_INVALID');
+    }
+    expect((await put(other, 5, '')).error?.message).toContain('REVIEW_INVALID');
+    expect((await put(anon, 5, '')).error).not.toBeNull();
+    expect((await mine.from('user_games').update({ rating: 1 }).eq('user_id', ids[0]).eq('game_id', keep)).error).not.toBeNull();
+    must(await put(mine, null, ''));
+    expect(await get()).toEqual({ rating: null, review: null, reviewed_at: null });
+  });
+
   test('the platinum shelf holds the games you chose, in your order', async () => {
     const extra = `steam:hs${tag}`;
     must(await admin.from('games').insert({ id: extra, external_id: extra.slice(6), name: 'İkinci platin', achievement_count: 1 }));

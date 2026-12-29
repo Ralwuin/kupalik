@@ -18,6 +18,7 @@
 .tk-name { font-size: 16px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tk-alt { display: flex; align-items: center; gap: 12px; margin-top: 2px; font-size: 13px; line-height: 1.45; color: #c4c4c4; white-space: nowrap; }
 .tk-count { display: flex; align-items: center; gap: 5px; }
+.tk-line { overflow: hidden; text-overflow: ellipsis; }
 .tk-level { color: #f4f2ee; font-weight: 600; }
 .tk-icon { display: block; flex: none; width: 48px; height: 48px; border-radius: 3px; object-fit: cover; }
 .tk-icon.ph { display: none; }
