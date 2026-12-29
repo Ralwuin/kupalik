@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type AchRow, type GameRow } from "../api";
-import { loadProfile } from "../store";
+import { loadGames, loadProfile } from "../store";
 import { Modal } from "../ui/Modal";
 import { cardFacts, drawCard } from "./card";
 
 /** Biten oyunun paylaşılacak görseli: önizleme, panoya kopyalama ve dosyaya kaydetme. */
 export function PlatinumCard({ game, achievements, onClose }: { game: GameRow; achievements: AchRow[]; onClose: () => void }) {
-  const [card, setCard] = useState<{ blob: Blob; url: string } | null>(null);
+  const [card, setCard] = useState<{ blob: Blob; url: string; alt: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -15,12 +15,13 @@ export function PlatinumCard({ game, achievements, onClose }: { game: GameRow; a
   useEffect(() => {
     let alive = true;
     let url = "";
-    loadProfile().then((p) => p.personaName, () => "")
-      .then((name) => drawCard(game, achievements, name))
-      .then((blob) => {
+    Promise.all([loadProfile().then((p) => p.personaName, () => ""), loadGames().catch((): GameRow[] => [])])
+      .then(async ([name, games]) => {
+        const facts = cardFacts(game, achievements, games);
+        const blob = await drawCard(game, facts, name);
         if (!alive) return;
         url = URL.createObjectURL(blob);
-        setCard({ blob, url });
+        setCard({ blob, url, alt: [`${game.name} platin kartı`, ...facts.map((f) => f.join(": "))].join(", ") });
       })
       .catch((e) => alive && setErr(typeof e === "string" ? e : "Kart hazırlanamadı. Yeniden dene."));
     return () => {
@@ -28,9 +29,6 @@ export function PlatinumCard({ game, achievements, onClose }: { game: GameRow; a
       if (url) URL.revokeObjectURL(url);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const f = cardFacts(game, achievements);
-  const alt = [`${game.name} platin kartı`, f.date, f.took && `ilk başarımdan platine ${f.took}`, f.rarest && `en nadir başarım ${f.rarest.name}`].filter(Boolean).join(", ");
 
   const copy = async () => {
     setErr(null);
@@ -56,7 +54,7 @@ export function PlatinumCard({ game, achievements, onClose }: { game: GameRow; a
 
   return (
     <Modal label="Platin kartı" className="pcard" onClose={onClose}>
-      <div className="shot">{card ? <img src={card.url} alt={alt} /> : !err && "Hazırlanıyor…"}</div>
+      <div className="shot">{card ? <img src={card.url} alt={card.alt} /> : !err && "Hazırlanıyor…"}</div>
       {err && <p className="err" role="alert">{err}</p>}
       <div className="actions">
         <button className="btn" onClick={onClose}>Kapat</button>

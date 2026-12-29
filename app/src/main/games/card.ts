@@ -1,9 +1,9 @@
 // Platin kartı: 1080×1080 PNG. Tamamen bu bilgisayarda çizilir, hiçbir yere gönderilmez.
 import type { AchRow, GameRow } from "../api";
-import { fmtDate, fmtPercent, fmtSpan } from "../format";
+import { fmtDate, fmtInt, fmtPlaytime, fmtSpan } from "../format";
 import { hasRealDate } from "../profile/timeline";
 import { boost, lightOf } from "../ui/LitArt";
-import { heroSources, steamAlternates } from "../ui/steamImg";
+import { heroSources } from "../ui/steamImg";
 import { METAL, SHAPE } from "../../medal/Medal";
 import { unlockSpan } from "./games";
 
@@ -11,14 +11,26 @@ export const CARD = 1080;
 const PAD = 72;
 const ART = 640;
 
-export interface CardFacts { date: string | null; took: string | null; rarest: AchRow | null }
+/** Bu oyun kullanıcının kaçıncı platini. Gizlenen oyunlar sayılmaz; tarihi bilinmeyen platin varsa sıra da bilinmez. */
+export function platinumNo(g: GameRow, games: GameRow[]): number | null {
+  const at = games.filter((x) => x.isPlatinum && !x.hidden).map((x) => ({ id: x.gameId, at: x.platinumAt }));
+  const mine = at.find((x) => x.id === g.gameId)?.at;
+  if (!mine || at.some((x) => !x.at || !hasRealDate(x.at))) return null;
+  return at.filter((x) => new Date(x.at!) < new Date(mine)).length + 1;
+}
 
-/** Karttaki bilgiler; bilinmeyen (tarihi bozuk, süresi anlamsız) olan yazılmaz. */
-export function cardFacts(g: GameRow, list: AchRow[]): CardFacts {
+/** Karttaki bilgiler, [başlık, değer]; bilinmeyen (tarihi bozuk, süresi anlamsız) olan yazılmaz. */
+export function cardFacts(g: GameRow, list: AchRow[], games: GameRow[]): [string, string][] {
   const at = g.platinumAt && hasRealDate(g.platinumAt) ? g.platinumAt : null;
   const mins = unlockSpan(list, at)?.toPlatinum;
-  const rare = list.filter((a) => a.unlockedAt && a.percent != null).sort((a, b) => a.percent! - b.percent!);
-  return { date: at && fmtDate(at), took: mins != null && mins >= 60 ? fmtSpan(mins) : null, rarest: rare[0] ?? null };
+  const no = platinumNo(g, games);
+  const out: [string, string | false | null][] = [
+    ["Platin tarihi", at && fmtDate(at)],
+    ["İlk başarımdan platine", mins != null && mins >= 60 && fmtSpan(mins)],
+    ["Oynama süresi", g.playtimeMinutes > 0 && fmtPlaytime(g.playtimeMinutes)],
+    ["Kaçıncı platinim", no != null && `${fmtInt(no)}. platin`],
+  ];
+  return out.filter((f): f is [string, string] => !!f[1]);
 }
 
 /** Metni en çok `max` satıra böler; sığmazsa son satır "…" ile biter. */
@@ -77,14 +89,12 @@ function cup(c: CanvasRenderingContext2D, kind: "platinum" | "mark", x: number, 
   c.restore();
 }
 
-export async function drawCard(g: GameRow, list: AchRow[], player: string): Promise<Blob> {
-  const f = cardFacts(g, list);
+export async function drawCard(g: GameRow, facts: [string, string][], player: string): Promise<Blob> {
   const face = '"Mona Sans Variable", "Segoe UI", sans-serif';
-  const [art, icon] = await Promise.all([
+  const [art] = await Promise.all([
     loadFirst(heroSources(g.appId, g.headerUrl)),
-    f.rarest?.iconUrl ? loadFirst(steamAlternates(f.rarest.iconUrl)) : null,
     ...["300", "500", "600"].map((w) => document.fonts.load(`${w} 40px ${face}`, "ağışİ").catch(() => [])),
-  ]) as [HTMLImageElement | null, HTMLImageElement | null];
+  ]) as [HTMLImageElement | null];
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = CARD;
   const c = canvas.getContext("2d")!;
@@ -118,21 +128,15 @@ export async function drawCard(g: GameRow, list: AchRow[], player: string): Prom
   cup(c, "mark", CARD - PAD - w - 38, CARD - PAD - 23, 27);
 
   let y = CARD - PAD - 84;
-  if (f.rarest) {
-    const x = icon ? PAD + 100 : PAD;
-    if (icon) cover(c, icon, PAD, y - 76, 80, 80);
-    text(`En nadir başarım (${fmtPercent(f.rarest.percent)})`, x, y - 48, 24, 400, "#a6a6a6");
-    c.font = `500 32px ${face}`;
-    text(wrap(f.rarest.name, CARD - PAD - x, 1, (s) => c.measureText(s).width)[0], x, y - 6, 32, 500, "#f4f2ee");
-    y -= 132;
-  }
-  const cols = [["Platin", f.date], ["İlk başarımdan platine", f.took]].filter((k): k is [string, string] => !!k[1]);
-  cols.forEach(([label, value], i) => {
-    const x = PAD + (i * inner) / 2;
-    text(label, x, y - 44, 24, 400, "#a6a6a6");
-    text(value, x, y, 36, 500, "#f4f2ee", "semi-expanded");
+  // İki sütun; son satır en altta.
+  const rows = Math.ceil(facts.length / 2);
+  facts.forEach(([label, value], i) => {
+    const x = PAD + ((i % 2) * inner) / 2;
+    const at = y - (rows - 1 - Math.floor(i / 2)) * 116;
+    text(label, x, at - 44, 24, 400, "#a6a6a6");
+    text(value, x, at, 36, 500, "#f4f2ee", "semi-expanded");
   });
-  if (cols.length) y -= 118;
+  if (rows) y -= (rows - 1) * 116 + 118;
 
   const size = g.name.length > 34 ? 60 : g.name.length > 17 ? 78 : 104;
   c.font = `300 ${size}px ${face}`;
