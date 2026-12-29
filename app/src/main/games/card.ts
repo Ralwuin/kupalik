@@ -78,13 +78,13 @@ async function loadFirst(sources: string[]): Promise<HTMLImageElement | null> {
   return null;
 }
 
-function cover(c: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+export function cover(c: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
   const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const [sw, sh] = [w / k, h / k];
   c.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
 }
 
-function cup(c: CanvasRenderingContext2D, kind: "platinum" | "mark", x: number, y: number, size: number) {
+export function cup(c: CanvasRenderingContext2D, kind: "platinum" | "mark", x: number, y: number, size: number) {
   c.save();
   c.translate(x, y);
   c.scale(size / 24, size / 24);
@@ -96,7 +96,7 @@ function cup(c: CanvasRenderingContext2D, kind: "platinum" | "mark", x: number, 
   c.restore();
 }
 
-const face = '"Mona Sans Variable", "Segoe UI", sans-serif';
+export const face = '"Mona Sans Variable", "Segoe UI", sans-serif';
 
 type Game = Pick<PlatinumCardView, "appId" | "name" | "headerUrl">;
 

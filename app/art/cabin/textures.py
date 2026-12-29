@@ -127,60 +127,8 @@ def rug():
     save("rug", img * (knit * wool * fade)[..., None], 86)
 
 
-def outside():
-    """Pencerenin ardı: ay ışığında karlı orman."""
-    w, h = 2048, 1024
-    r = np.random.default_rng(8)
-    y, x = np.mgrid[0:h, 0:w]
-    img = ramp(y / h, (0, "#060d1c"), (.45, "#142a47"), (.62, "#2c4a6c"), (1, "#3c5a7a"))
-    for _ in range(420):
-        sx, sy, b = r.integers(2, w - 2), int(r.random() ** 1.4 * h * .5), r.random() ** 3
-        img[sy:sy + 2, sx:sx + 2] += 170 * b + 20
-    moon = np.sqrt((x - 1330) ** 2 + (y - 210) ** 2)
-    img += (np.exp(-(moon / 210) ** 1.1) * 70)[..., None] * np.array([.75, .9, 1.1])
-    img = np.where((moon < 38)[..., None], np.array([238, 240, 232.]) - 14 * (np.sin(x / 9) * np.cos(y / 11) > .4)[..., None], img)
-
-    def ridge(base, amp, seed, col, snow):
-        nonlocal img
-        n = sum(np.sin(np.arange(w) * 2 * np.pi * f / w + p) * a for f, a, p in zip([1, 2, 5, 9, 17, 31], [1, .8, .4, .25, .13, .07], np.random.default_rng(seed).random(6) * 6.28))
-        top = base - amp * n
-        m = np.clip(y - top[None, :], 0, 1)[..., None]
-        s = np.clip(1 - (y - top[None, :]) / (90 + 60 * np.sin(x / 23 + y / 31)), 0, 1)[..., None]
-        img = img * (1 - m) + m * (np.array(col) * (1 - s * snow) + np.array([150, 176, 204]) * s * snow)
-
-    ridge(560, 60, 1, [34, 54, 80], .55)
-    ridge(640, 34, 2, [26, 43, 64], .35)
-
-    NEEDLE = noise(31, 60, 90)
-
-    def pine(cx, foot, ht, tone):
-        nonlocal img
-        x0, x1 = max(0, int(cx - ht * .3)), min(w, int(cx + ht * .3))
-        y0, y1 = max(0, int(foot - ht)), min(h, int(foot))
-        yy, xx = np.mgrid[y0:y1, x0:x1]
-        t = np.clip((yy - (foot - ht)) / ht, 0, 1)
-        layers = 11 + int(cx) % 4
-        rough = NEEDLE[yy % N, (xx + int(cx) * 7) % N]
-        saw = (t * layers) % 1
-        half = ht * .225 * (t ** .8) * (.70 + .30 * saw + .22 * rough)
-        dx = np.abs(xx - cx)
-        m = np.clip(half - dx, 0, 1)[..., None]
-        snow = np.clip((.38 - saw + .30 * rough) * 1.8, 0, 1) * (.45 + .45 * (xx > cx)) * np.clip(1.4 - dx / (half + 1), 0, 1)
-        col = np.array(tone)[None, None] * (1 + .25 * np.clip((xx - cx) / (ht * .1), -1, 1) + .25 * rough)[..., None] + snow[..., None] * np.array([118, 148, 180]) * (tone[2] / 40)
-        img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - m) + col * m
-
-    for cx in np.linspace(-20, w + 20, 74):
-        pine(cx + r.normal(0, 10), 720 + r.normal(0, 10), r.uniform(100, 190), [17, 30, 44])
-    ground = np.clip((y - (715 + 16 * np.sin(x / 170) + 7 * np.sin(x / 47))) / 14, 0, 1)[..., None]
-    gcol = ramp((y - 700) / 324, (0, "#5f7f9f"), (.5, "#7f9dbb"), (1, "#a3bbd2")) * (1 + .05 * np.sin(x / 90 + y / 40))[..., None]
-    img = img * (1 - ground) + gcol * ground
-    for cx, foot, ht in sorted([(110, 905, 560), (330, 850, 390), (520, 800, 300), (1010, 790, 270), (1560, 830, 370), (1770, 930, 640), (1960, 850, 420), (760, 775, 220), (1220, 778, 230)], key=lambda p: p[1]):
-        pine(cx, foot, ht, [13, 24, 36])
-    save("outside", img + r.normal(0, 1.2, (h, w, 1)), 84)
-
-
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for f in (wood, stone, fabric, rug, outside):
+    for f in (wood, stone, fabric, rug):
         f()
     print({p.name: p.stat().st_size // 1024 for p in OUT.glob("*.webp")})

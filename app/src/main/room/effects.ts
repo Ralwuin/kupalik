@@ -1,16 +1,16 @@
-// Odada kıpırdayan her şey: ateş, közler, mum alevleri, dışarıda kar.
+// Odada kıpırdayan şeyler: ateş, közler, mum alevleri, saat.
 import * as T from "three";
 
 export interface Effect { object: T.Object3D; tick: (seconds: number) => void; dispose: () => void }
 
-const NOISE = `
+export const NOISE = `
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
   float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }`;
 
 /** Ocaktaki ateş: arka arkaya üç alev perdesi, kameraya kendi ekseninde döner. */
-export function fire(at: T.Vector3): Effect {
+export function fire(at: T.Vector3, flare: { value: number }): Effect {
   const geo = new T.PlaneGeometry(0.86, 0.68).translate(0, 0.34, 0);
   const time = { value: 0 };
   const group = new T.Group();
@@ -42,11 +42,11 @@ export function fire(at: T.Vector3): Effect {
     q.renderOrder = 2;
     group.add(q);
   });
-  return { object: group, tick: (s) => { time.value = s; }, dispose: () => { geo.dispose(); mats.forEach((m) => m.dispose()); } };
+  return { object: group, tick: (s) => { time.value = s; mats.forEach((_, i) => { const k = [1, 0.72, 0.8][i]; group.children[i].scale.set(k * (1 + flare.value * 0.12), k * (1 + flare.value * 0.42), k); }); }, dispose: () => { geo.dispose(); mats.forEach((m) => m.dispose()); } };
 }
 
 /** Konumu köşe programında hesaplanan nokta bulutu. */
-function points(n: number, seedOf: (i: number, k: number) => number, uniforms: Record<string, { value: unknown }>, vertex: string, fragment: string, additive = true): Effect {
+export function points(n: number, seedOf: (i: number, k: number) => number, uniforms: Record<string, { value: unknown }>, vertex: string, fragment: string, additive = true): Effect {
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => seedOf(Math.floor(i / 3), i % 3)), 3));
   const time = { value: 0 };
@@ -63,14 +63,15 @@ function points(n: number, seedOf: (i: number, k: number) => number, uniforms: R
   return { object, tick: (s) => { time.value = s; }, dispose: () => { geo.dispose(); mat.dispose(); } };
 }
 /** Dünyadaki boyu ekrandaki noktaya çevirir. */
-const SIZED = "gl_PointSize = size * uHeight * projectionMatrix[1][1] * 0.5 / max(gl_Position.w, 0.01);";
+export const SIZED = "gl_PointSize = size * uHeight * projectionMatrix[1][1] * 0.5 / max(gl_Position.w, 0.01);";
 const DOT = "float d = length(gl_PointCoord - 0.5) * 2.0;";
-const rand = (i: number, k: number) => { const x = Math.sin(i * 91.7 + k * 47.3 + 3.1) * 43758.5; return x - Math.floor(x); };
+export const rand = (i: number, k: number) => { const x = Math.sin(i * 91.7 + k * 47.3 + 3.1) * 43758.5; return x - Math.floor(x); };
 
-export const embers = (at: T.Vector3) => points(26, rand, { uAt: { value: at } }, `uniform vec3 uAt;
-  void main() { float life = fract(uTime * (0.16 + position.x * 0.2) + position.y); float a = position.z * 6.28;
-    vec3 p = uAt + vec3((position.x - 0.5) * 0.5 + sin(uTime * 2.0 + a) * 0.05 * life, 0.16 + life * 0.62, (position.z - 0.5) * 0.2);
-    vA = (1.0 - life) * smoothstep(0.0, 0.1, life); vSeed = position.y; size = 0.007;
+/** Sıradan közler; ateş karıştırılınca (`flare`) kıvılcım olup bacaya savrulur. */
+export const embers = (at: T.Vector3, flare: { value: number }) => points(150, rand, { uAt: { value: at }, uFlare: flare }, `uniform vec3 uAt; uniform float uFlare;
+  void main() { bool extra = fract(position.x * 13.0) > 0.17; float life = fract(uTime * (0.16 + position.x * 0.2 + (extra ? 0.35 : 0.0)) + position.y); float a = position.z * 6.28;
+    vec3 p = uAt + vec3((position.x - 0.5) * (0.5 + (extra ? life * 0.5 : 0.0)) + sin(uTime * 2.0 + a) * 0.05 * life, 0.16 + life * 0.62, (position.z - 0.5) * 0.2 + (extra ? life * 0.22 : 0.0));
+    vA = (1.0 - life) * smoothstep(0.0, 0.1, life) * (extra ? uFlare : 1.0); vSeed = position.y; size = 0.007;
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); ${SIZED} }`,
   `void main() { ${DOT} gl_FragColor = vec4(vec3(1.0, 0.42, 0.10) * vA * (1.0 - smoothstep(0.2, 1.0, d)) * 3.0, 1.0); }`);
 
@@ -84,10 +85,38 @@ export const flames = (at: [number, number, number][]) => points(at.length, (i, 
     vec3 c = mix(vec3(1.0, 0.45, 0.10), vec3(1.0, 0.85, 0.52), core) * core * 2.6 + vec3(1.0, 0.45, 0.14) * 0.13 * pow(max(0.0, 1.0 - length(p)), 2.0);
     gl_FragColor = vec4(c, 1.0); }`);
 
-/** Pencerenin ardında yağan kar. */
-export const snow = (wall: number) => points(420, rand, { uX: { value: wall + 0.45 } }, `uniform float uX;
-  void main() { float y = 4.2 - mod(position.y * 4.4 + uTime * (0.32 + position.x * 0.25), 4.4); float a = position.z * 40.0;
-    vec3 p = vec3(uX + position.x * 5.0 + sin(uTime * 0.6 + a) * 0.12, y, (position.z - 0.5) * 9.0 + sin(uTime * 0.45 + a * 1.7) * 0.2);
-    vA = 0.75; vSeed = position.y; size = 0.018 + 0.02 * position.y;
-    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); ${SIZED} }`,
-  `void main() { ${DOT} gl_FragColor = vec4(vec3(0.62, 0.74, 0.90), vA * (1.0 - smoothstep(0.3, 1.0, d))); }`, false);
+/** Ayaklı saatin kolları ve sarkacı; saat bu bilgisayarın saatidir. */
+export function clock(face: T.Vector3, swing: T.Vector3): Effect {
+  const dark = new T.MeshBasicMaterial({ color: 0x1a0f08 }), brass = new T.MeshBasicMaterial({ color: 0x6b4312 });
+  const geos: T.BufferGeometry[] = [];
+  const group = new T.Group();
+  const bar = (w: number, len: number, m: T.Material, down = false) => {
+    const g = new T.BoxGeometry(w, len, 0.003).translate(0, (down ? -len : len) / 2 - (down ? 0 : 0.015), 0);
+    geos.push(g);
+    return new T.Mesh(g, m);
+  };
+  // Kadran odaya, -z yönüne bakar.
+  const dial = new T.Group();
+  dial.position.copy(face);
+  dial.rotation.y = Math.PI;
+  const hour = bar(0.011, 0.105, dark), minute = bar(0.007, 0.15, dark);
+  minute.position.z = 0.005;
+  dial.add(hour, minute);
+  const bob = bar(0.008, 0.62, brass, true);
+  const disc = new T.CylinderGeometry(0.06, 0.06, 0.012, 32).rotateX(Math.PI / 2).translate(0, -0.62, 0);
+  geos.push(disc);
+  bob.add(new T.Mesh(disc, brass));
+  bob.position.copy(swing);
+  group.add(dial, bob);
+  return {
+    object: group,
+    tick: (s) => {
+      const now = new Date();
+      const m = now.getMinutes() + now.getSeconds() / 60;
+      minute.rotation.z = -(m / 60) * 2 * Math.PI;
+      hour.rotation.z = -(((now.getHours() % 12) + m / 60) / 12) * 2 * Math.PI;
+      bob.rotation.z = Math.sin(s * Math.PI) * 0.09;
+    },
+    dispose: () => { for (const g of geos) g.dispose(); dark.dispose(); brass.dispose(); },
+  };
+}

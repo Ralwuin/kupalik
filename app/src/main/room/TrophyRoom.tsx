@@ -1,26 +1,46 @@
 import { t } from "../../i18n";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { api, errorText } from "../api";
+import { cardFacts, cardOf, loadArt } from "../games/card";
 import type { Nav } from "../nav";
 import { fmtDate, fmtPlaytime } from "../format";
 import { hasRealDate } from "../profile/timeline";
 import { useRev } from "../rev";
-import { loadGames } from "../store";
+import { loadGames, loadProfile } from "../store";
 import { useLoad } from "../useLoad";
 import { EmptyState, ErrorState, Loading } from "../ui/States";
 import { useKept } from "../ui/useKept";
 import plan from "./assets/cabin.json";
 import type { RoomView } from "./engine";
-import { exhibits, type Exhibit, type Pose } from "./layout";
+import { HeroPicker } from "./HeroPicker";
+import { exhibits, indexOf, onPage, pageCount, placeOf, type Exhibit, type Pose, type RoomData } from "./layout";
+import { cardPage, notePage } from "./pages";
 import "./room.css";
 
 const PLACES = plan.slots.length;
+const NOTE_MAX = 240;
+const MUTED = "kupalik.oda.sessiz";
+const muted = () => { try { return localStorage.getItem(MUTED) === "1"; } catch { return false; } };
+
+/** Üstüne gelinen eşyayla ne yapılır. */
+const doing = (id: string, playing: boolean): string => ({
+  window: t("Pencerenin önüne otur"), sofa: t("Kanepeye otur"), armchair: t("Koltuğa otur"), alcove: t("Yuvarlak pencerenin önüne otur"), reading: t("Kütüphanedeki koltuğa otur"),
+  music: playing ? t("Müziği durdur") : t("Müziği aç"), fire: t("Ateşi karıştır"), scope: t("Dürbünle bak"), cat: t("Kediyi sev"),
+})[id] ?? "";
+
 const still = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** Platinlerin raflarda durduğu, birinci şahıstan gezilen dağ evi. */
 export function TrophyRoom({ nav }: { nav: Nav }) {
-  const { data, error, reload } = useLoad(() => loadGames(), [useRev()]);
-  const list = useMemo(() => exhibits(data ?? []), [data]);
-  if (data && list.length > 0) return <Room list={list} nav={nav} />;
+  // Notlar ve baş köşe okunamazsa oda yine açılır.
+  const writes = useRef(0);
+  const { data, error, reload } = useLoad(() => Promise.all([loadGames(), api.room().catch(() => null), writes.current]), [useRev()]);
+  const [mine, setMine] = useState<RoomData | null>(null);
+  // Okuma sürerken bir şey kaydedildiyse gelen bilgi eskidir, elimizdeki durur.
+  useEffect(() => { if (data && data[2] === writes.current) setMine(data[1]); }, [data]);
+  const hero = (mine ?? data?.[1])?.hero ?? null;
+  const list = useMemo(() => exhibits(data?.[0] ?? [], hero), [data, hero]);
+  if (data && list.length > 0) return <Room list={list} mine={mine} setMine={setMine} writes={writes} nav={nav} />;
   return (
     <Outside nav={nav}>
       {error ? <ErrorState message={error} onRetry={() => reload()} /> : !data ? <Loading /> : <EmptyState>{t("Henüz platin yok. Bir oyunun bütün başarımlarını açınca burada görünür.")}</EmptyState>}
@@ -49,38 +69,47 @@ function useKeys(f: (e: KeyboardEvent) => void) {
   }, []);
 }
 
-function Room({ list, nav }: { list: Exhibit[]; nav: Nav }) {
+function Room({ list, mine, setMine, writes, nav }: { writes: RefObject<number>; list: Exhibit[]; mine: RoomData | null; setMine: (f: (m: RoomData | null) => RoomData | null) => void; nav: Nav }) {
   const [picked, setPicked] = useKept<string | null>(nav.screen, "picked", null);
   const [pose, setPose] = useKept<Pose | undefined>(nav.screen, "pose", undefined);
   const at = list.findIndex((e) => e.game.gameId === picked);
   const near = at >= 0 ? list[at] : null;
-  const pages = Math.ceil(list.length / PLACES);
+  const pages = pageCount(list.length, PLACES);
   const [turned, setPage] = useKept(nav.screen, "page", 0);
-  const page = near ? Math.floor(at / PLACES) : Math.min(turned, pages - 1);
-  const here = useMemo(() => list.slice(page * PLACES, (page + 1) * PLACES), [list, page]);
+  const spot = near ? placeOf(at, Math.min(turned, pages - 1), PLACES) : null;
+  const page = spot?.page ?? Math.min(turned, pages - 1);
+  const here = useMemo(() => onPage(list, page, PLACES), [list, page]);
 
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<RoomView | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [hover, setHover] = useState<number | null>(null);
+  const [thing, setThing] = useState<number | null>(null);
+  const [seat, setSeat] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(true);
+  const [quiet, setQuiet] = useState(muted);
+  const [choosing, setChoosing] = useState(false);
   const [locked, setLocked] = useState(false);
   const [moved, setMoved] = useState(!!pose || !!near);
 
   const go = (i: number) => {
-    setPage(Math.floor(i / PLACES));
+    if (i > 0) setPage(placeOf(i, page, PLACES).page);
     setPicked(list[i].game.gameId);
     setMoved(true);
   };
   const leave = useCallback(() => setPicked(null), [setPicked]);
   const pick = useRef(go);
-  pick.current = (slot) => go(page * PLACES + slot);
+  pick.current = (slot) => go(indexOf(slot, page, PLACES));
   const start = useRef(pose);
+  const noteField = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     let live = true;
     // three.js yalnızca odaya girilince yüklenir.
     import("./engine")
-      .then((m) => live && host.current ? m.openRoom(host.current, { onHover: setHover, onPick: (s) => pick.current(s), onLeave: leave, onLock: setLocked, onMove: () => setMoved(true) }, { still: still(), from: start.current }) : null)
+      .then((m) => live && host.current ? m.openRoom(host.current, {
+        onHover: setHover, onSpot: setThing, onPick: (s) => pick.current(s), onNote: () => noteField.current?.focus(), onLeave: leave, onLock: setLocked, onSeat: setSeat, onMusic: setPlaying, onMove: () => setMoved(true),
+      }, { still: still(), muted: muted(), from: start.current }) : null)
       .then((v) => {
         if (!v) return;
         if (!live) return v.dispose();
@@ -103,38 +132,99 @@ function Room({ list, nav }: { list: Exhibit[]; nav: Nav }) {
     if (state === "ready") view.current?.show(here.map((e) => e.game));
   }, [state, here]);
   const first = useRef(true);
-  const slot = near ? at % PLACES : null;
+  const slot = spot?.slot ?? null;
   useEffect(() => {
     if (state !== "ready") return;
     // Oyundan geri dönünce yeniden yürünmez, bırakılan yerde durulur.
     view.current?.face(slot, first.current);
     first.current = false;
-  }, [state, slot, page]);
+  }, [state, slot, page, picked]);
+
+  const g = near?.game;
+  // Yazılıp kaydedilmeyen notlar odada gezerken kaybolmaz.
+  const [drafts, setDrafts] = useKept<Record<string, string>>(nav.screen, "drafts", {});
+  const saved = (g && mine?.notes[g.gameId]) ?? "";
+  const note = (g && drafts[g.gameId]) ?? saved;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [inside, setInside] = useState<{ id: string; card: HTMLCanvasElement; player: string } | null>(null);
+  useEffect(() => {
+    setErr(null);
+    if (state !== "ready" || !near) return;
+    let live = true;
+    const { game, no } = near;
+    const facts = Promise.all([api.game(game.gameId).catch(() => null), loadProfile().catch(() => null)]);
+    const art = loadArt(game).catch(() => null);
+    // Görsel geç gelebilir; o gelene kadar kart yazılarıyla durur.
+    const put = async (img: HTMLImageElement | null) => {
+      const [detail, p] = await facts;
+      if (live) setInside({ id: game.gameId, player: p?.personaName ?? "", card: cardPage(game.name, img, cardFacts({ ...cardOf(game, detail?.achievements ?? []), no })) });
+    };
+    void put(null).then(() => art).then((img) => { if (img && live) return put(img); }).catch((e: unknown) => console.error("room card", e));
+    return () => { live = false; };
+  }, [state, g?.gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (slot === null || !g || inside?.id !== g.gameId) return;
+    view.current?.write(slot, { left: notePage(note, t("Bu sayfa senin. Buraya bir not bırak."), inside.player), right: inside.card });
+  }, [inside, note, slot, page, g]);
+
+  const working = useRef(false);
+  const run = async (work: () => Promise<void>) => {
+    // Aynı anda tek kayıt: yanıtlar ters sırada gelirse eskisi kazanmasın.
+    if (working.current) return;
+    working.current = true;
+    writes.current++;
+    setBusy(true);
+    setErr(null);
+    try { await work(); } catch (e) { setErr(errorText(e)); } finally { working.current = false; writes.current++; setBusy(false); }
+  };
+  const keep = (id: string, text: string) => run(async () => {
+    const clean = text.trim();
+    await api.setRoomNote(id, clean);
+    setMine((m) => m && { ...m, notes: { ...m.notes, [id]: clean } });
+    // Kaydederken yazmaya devam edildiyse yeni hali durur.
+    setDrafts((d) => { const { [id]: now, ...rest } = d; return now === undefined || now === text ? rest : d; });
+  });
+  const crown = (id: string | null) => run(async () => {
+    await api.setRoomHero(id);
+    setMine((m) => m && { ...m, hero: id });
+    setChoosing(false);
+    // Bu arada başka oyuna geçildiyse orada kalınır.
+    setPicked((now) => (now === picked ? id : now));
+  });
+  const hush = () => {
+    const on = !quiet;
+    setQuiet(on);
+    view.current?.mute(on);
+    try { localStorage.setItem(MUTED, on ? "1" : "0"); } catch { /* bir dahaki açılışta sesli başlar */ }
+  };
 
   useKeys((e) => {
+    const field = (e.target as Element | null)?.closest?.("input, textarea") as HTMLElement | null;
     if (e.key === "Escape") {
       e.preventDefault();
+      if (field) return field.blur();
       // Basılı tutulunca önce künye kapanıp ardından odadan çıkılmasın.
       if (e.repeat) return;
       if (near) leave();
+      else if (seat) view.current?.stand();
       else nav.back();
-    } else if (near && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    } else if (near && !field && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       e.preventDefault();
       const next = at + (e.key === "ArrowRight" ? 1 : -1);
       if (list[next]) go(next);
     }
   });
 
-  const g = near?.game;
   const facts = near && g && [
     near.no != null && t("{n}. platin", { n: near.no }),
     g.platinumAt && hasRealDate(g.platinumAt) && fmtDate(g.platinumAt),
     g.playtimeMinutes > 0 && t("{time} oynandı", { time: fmtPlaytime(g.playtimeMinutes) }),
   ].filter((x): x is string => !!x);
-  const pointed = !near && hover !== null ? here[hover]?.game : undefined;
+  const pointed = near ? "" : hover !== null ? here[hover]?.game.name ?? "" : thing !== null ? doing(plan.spots[thing].id, playing) : "";
 
   return (
-    <div className={`room ${near ? "near" : ""} ${moved ? "moved" : ""} ${state}`}>
+    <div className={`room ${near ? "near" : ""} ${seat === "scope" ? "scope" : ""} ${moved ? "moved" : ""} ${state}`}>
       <div className="view" ref={host} aria-hidden />
       <div className="shade" aria-hidden />
       {state === "loading" && <Loading />}
@@ -144,14 +234,24 @@ function Room({ list, nav }: { list: Exhibit[]; nav: Nav }) {
         <h1 className="wide">{t("Kupa odası")}</h1>
         <p>{t("{n} platin", { n: list.length })}</p>
       </header>
+      {state === "ready" && (
+        <button className="hush pstep" aria-label={quiet ? t("Sesi aç") : t("Sesi kapat")} title={quiet ? t("Sesi aç") : t("Sesi kapat")} onClick={hush}>
+          <svg viewBox="0 0 24 24" aria-hidden><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />{quiet ? <path d="m16 9.5 5 5m0-5-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}</svg>
+        </button>
+      )}
       {/* Fareyle gösterilen kutuların klavye ve ekran okuyucu karşılığı. */}
       <ul className="room-list" aria-label={t("Raftaki oyunlar")}>
-        {here.map((e, i) => <li key={e.game.gameId}><button aria-pressed={e === near} onClick={() => go(page * PLACES + i)}>{e.game.name}</button></li>)}
+        {here.map((e, i) => <li key={e.game.gameId}><button aria-pressed={e === near} onClick={() => go(indexOf(i, page, PLACES))}>{e.game.name}</button></li>)}
       </ul>
+      {state === "ready" && !near && (
+        <ul className="room-list things" aria-label={t("Odadaki eşyalar")}>
+          {plan.spots.map((s, i) => <li key={s.id}><button onClick={() => view.current?.use(i)}>{doing(s.id, playing)}</button></li>)}
+        </ul>
+      )}
       {locked && <i className={`cross ${pointed ? "on" : ""}`} aria-hidden />}
-      {pointed && <p className="pointed" aria-hidden>{pointed.name}</p>}
-      {state === "ready" && !near && !pointed && (!moved || locked) && (
-        <p className="room-hint">{locked ? t("İmleci geri almak için Esc'e bas.") : t("W A S D ya da ok tuşlarıyla yürü. Fareyle bakmak için odaya, yaklaşmak için bir oyuna bas.")}</p>
+      {pointed && <p className="pointed" aria-hidden>{pointed}</p>}
+      {state === "ready" && !near && !pointed && (!moved || locked || seat) && (
+        <p className="room-hint">{seat ? t("Kalkmak için yürü ya da Esc'e bas.") : locked ? t("İmleci geri almak için Esc'e bas.") : t("W A S D ya da ok tuşlarıyla yürü. Fareyle bakmak için odaya, açmak için bir oyuna bas.")}</p>
       )}
       {pages > 1 && !near && (
         <div className="shelf-turn">
@@ -163,14 +263,27 @@ function Room({ list, nav }: { list: Exhibit[]; nav: Nav }) {
       {near && g && (
         <div className="plaque">
           <button className="pstep" aria-label={t("Önceki platin")} disabled={at === 0} onClick={() => go(at - 1)}><svg viewBox="0 0 8 14" aria-hidden><path d="M7 1 1 7l6 6" /></svg></button>
-          <div role="status">
+          <div className="who" role="status">
             <h2 className="wide">{g.name}</h2>
             <p>{facts!.map((f) => <span key={f}>{f}</span>)}</p>
           </div>
-          <button className="btn" onClick={() => nav.go({ name: "game", gameId: g.gameId })}>{t("Oyuna git")}</button>
+          {mine ? (
+            <form className="jot" onSubmit={(e) => { e.preventDefault(); void keep(g.gameId, note); }}>
+              <textarea ref={noteField} rows={2} value={note} maxLength={NOTE_MAX} placeholder={t("Bu platinin hikâyesini yaz")} aria-label={t("Kitaptaki notun")}
+                onChange={(e) => { setErr(null); setDrafts((d) => ({ ...d, [g.gameId]: e.target.value })); }}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+              <button className="btn accent" disabled={busy || note.trim() === saved}>{t("Kaydet")}</button>
+            </form>
+          ) : <p className="jot">{t("Notların ve baş köşe seçimin alınamadı.")}</p>}
+          {err && <p className="err" role="alert">{err}</p>}
+          <div className="do">
+            {mine && <button className="btn" disabled={busy} onClick={() => (at === 0 ? setChoosing(true) : void crown(g.gameId))}>{at === 0 ? t("Baş köşeyi değiştir") : t("Baş köşeye koy")}</button>}
+            <button className="btn" onClick={() => nav.go({ name: "game", gameId: g.gameId })}>{t("Oyuna git")}</button>
+          </div>
           <button className="pstep" aria-label={t("Sonraki platin")} disabled={at === list.length - 1} onClick={() => go(at + 1)}><svg viewBox="0 0 8 14" aria-hidden><path d="m1 1 6 6-6 6" /></svg></button>
         </div>
       )}
+      {choosing && <HeroPicker list={list} hero={mine?.hero ?? null} busy={busy} onPick={(id) => void crown(id)} onClose={() => { if (!busy) setChoosing(false); }} />}
     </div>
   );
 }

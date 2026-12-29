@@ -29,10 +29,31 @@
 .near .room-list { bottom: 130px; }
 
 .shelf-turn { position: absolute; right: 28px; bottom: 22px; display: flex; align-items: center; gap: 6px; font-size: 15px; text-shadow: 0 0 8px #000; }
-.plaque { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 28px 26px; display: flex; align-items: center; justify-content: center; gap: 26px; background: linear-gradient(transparent, rgba(0, 0, 0, .88) 45%); animation: room-in .5s .25s both; }
-.plaque h2 { margin: 0; font-size: 30px; overflow-wrap: anywhere; }
-.plaque p { display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 6px 0 0; color: var(--t2); font-size: 15px; }
-.plaque .btn { flex: none; }
+.pstep.hush { position: absolute; right: 18px; top: 58px; filter: drop-shadow(0 0 6px #000); }
+.pstep.hush svg { width: 24px; height: 24px; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Dürbün: yuvarlak görüş, çevresi karanlık. */
+.scope::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle closest-side at 50% 50%, transparent 86%, rgba(0, 0, 0, .7) 90%, #000 93%); }
+.scope .room-hint, .scope .room-head, .scope .hush { z-index: 1; }
+
+.plaque { position: absolute; left: 0; right: 0; bottom: 0; padding: 56px 28px 20px; display: grid; grid-template-columns: 40px minmax(180px, 1fr) minmax(260px, 420px) auto 40px; align-items: center; gap: 4px 22px; background: linear-gradient(transparent, rgba(0, 0, 0, .9) 42%); animation: room-in .5s .5s both; }
+.plaque .who { min-width: 0; }
+.plaque h2 { margin: 0; font-size: 24px; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.plaque .who p { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 5px 0 0; color: var(--t2); font-size: 14px; }
+.plaque .jot { display: flex; align-items: center; gap: 10px; margin: 0; }
+.plaque textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: none; padding: 9px 12px; border: 0; border-radius: 3px; background: rgba(255, 246, 230, .13); color: var(--tx); font: inherit; font-size: 15px; line-height: 1.35; user-select: text; }
+.plaque textarea::placeholder { color: var(--t2); }
+.plaque textarea:focus-visible { outline: 2px solid var(--tx); }
+.plaque .do { display: flex; gap: 8px; }
+.plaque .btn { flex: none; white-space: nowrap; }
+.plaque .err { grid-row: 2; grid-column: 2 / 5; margin: 0; }
+@media (max-width: 1180px) {
+  .plaque { grid-template-columns: 40px minmax(0, 1fr) auto 40px; }
+  .plaque > .pstep { grid-row: 1; }
+  .plaque > .pstep:last-child { grid-column: 4; }
+  .plaque .jot { grid-row: 2; grid-column: 2 / 4; }
+  .plaque .err { grid-row: 3; grid-column: 2 / 4; }
+}
 .pstep { all: unset; flex: none; display: grid; place-items: center; width: 40px; height: 40px; cursor: pointer; }
 .pstep svg { width: 9px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
 .pstep:disabled { opacity: .3; cursor: default; }

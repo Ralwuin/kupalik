@@ -10,25 +10,43 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import kit  # noqa: E402
+import outside  # noqa: E402
+import upstairs  # noqa: E402
 from kit import add, at, board, cube, cushion, lathe, lin, pillow, plain_plane, rnd, rock, tube, uv_layer, vary  # noqa: E402
 
 OUT = HERE.parents[1] / "src/main/room/assets"
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["bak"]
 
-W, D, EAVE, RIDGE = 4.2, 3.6, 2.7, 4.7
+W, D, EAVE, RIDGE = 5.2, 4.7, 4.5, 6.7
+LOFT, EDGE = 2.75, -1.1  # kütüphane katının zemini ve salona bakan kenarı
+STAIR = dict(x0=.95, x1=4.27, y0=-D + .08, y1=-3.62)  # +x yönünde çıkar
+HOLE = 1.55  # merdiven boşluğunun başladığı yer
+WIN = (-.55, 2.95, .72, 3.45)  # sağ duvardaki büyük pencere: y0, y1, z0, z1
+ROUND = (4.3, .92)  # üst kattaki yuvarlak pencere: orta yükseklik, yarıçap
 SLOPE = (RIDGE - EAVE) / W
 LOG, FLOOR, BEAM, OAK, DARK = "#cba57c", "#a98260", "#856045", "#b58a60", "#634632"
 
-solids, slots, flames, lamps = [], [], [], []
+TRUSS = (.35, 2.75)
+CLOCK = {}
+solids, slots, flames, lamps, spots, panes = [], [], [], [], [], []
 
 
-def solid(x0, x1, y0, y1):
-    solids.append([round(v, 3) for v in (x0, x1, y0, y1)])
+def solid(x0, x1, y0, y1, z0=0, z1=2.4):
+    solids.append([round(v, 3) for v in (x0, x1, y0, y1, z0, z1)])
+
+
+def up(x0, x1, y0, y1):
+    solid(x0, x1, y0, y1, LOFT, LOFT + 1.6)
+
+
+def spot(id_, x, y, z, w, d, h, **view):
+    """Basılabilen yer: kutunun ortası ve boyu; `eye`/`to` varsa oraya oturulur."""
+    spots.append(dict(id=id_, at=(x, y, z), size=(w, d, h), **view))
 
 
 # ---------------------------------------------------------------- kabuk
@@ -51,6 +69,8 @@ def shell():
         pts = [Vector(p).lerp(Vector(q), i / n) for i in range(n + 1)]
         add("oda", "wood", vary(LOG, .16), tube(pts, [r * rnd.uniform(.965, 1.03) for _ in pts], 14), uv=False)
 
+    wy0, wy1, wz0, wz1 = WIN
+    rz, rr = ROUND
     z = .09
     while z < RIDGE:
         half = W if z < EAVE else (RIDGE - z) / SLOPE + .1
@@ -58,25 +78,46 @@ def shell():
             spans = [(-half, half)]
             if s < 0 and z < 2.16:
                 spans = [(-half, -.56), (.56, half)]
+            near = max(0, abs(z - rz) - .12)
+            if s < 0 and near < rr:
+                c = math.sqrt(rr * rr - near * near) + .06
+                spans = [(-half, -c), (c, half)]
             for a, b in spans:
                 if b - a > .1:
                     log((a, s * (D + .045), z), (b, s * (D + .045), z), .127)
         if z < EAVE + .05:
             log((-W - .045, -D, z), (-W - .045, D, z), .127)
-            for a, b in ([(-D, -1.44), (.94, D)] if .72 < z < 2.42 else [(-D, D)]):
+            for a, b in ([(-D, wy0), (wy1, D)] if wz0 < z < wz1 else [(-D, D)]):
                 log((W + .045, a, z), (W + .045, b, z), .127)
         z += .232
     # Derz dolgusu: tomrukların ardında ışık sızdırmayan duvar
-    for s in (-1, 1):
-        for a, b, z0, z1 in ([(-W - .2, W + .2, 0, 4.8)] if s > 0 else [(-W - .2, -.56, 0, 4.8), (.56, W + .2, 0, 4.8), (-.56, .56, 2.16, 4.8)]):
-            board("oda", (b - a, .05, z1 - z0), at((a + b) / 2, s * (D + .06), (z0 + z1) / 2), "#5b4a3a", mat="plain", bevel=0)
-    board("oda", (.05, 2 * D + .3, 2.9), at(-W - .06, 0, 1.45), "#5b4a3a", mat="plain", bevel=0)
-    for y0, y1, z0, z1 in ((-D, -1.44, 0, 2.9), (.94, D, 0, 2.9), (-1.44, .94, 0, .72), (-1.44, .94, 2.42, 2.9)):
-        board("oda", (.05, y1 - y0, z1 - z0), at(W + .06, (y0 + y1) / 2, (z0 + z1) / 2), "#5b4a3a", mat="plain", bevel=0)
+    fill = lambda size, m: board("oda", size, m, "#5b4a3a", mat="plain", bevel=0)  # noqa: E731
+    top = RIDGE + .1
+    fill((2 * W + .4, .05, top), at(0, D + .06, top / 2))
+    q = rr + .06
+    for a, b, z0, z1 in ((-W - .2, -q, 0, top), (q, W + .2, 0, top), (-q, -.56, 0, rz - q), (.56, q, 0, rz - q), (-.56, .56, 2.16, rz - q), (-q, q, rz + q, top)):
+        fill((b - a, .05, z1 - z0), at((a + b) / 2, -D - .06, (z0 + z1) / 2))
+    bm = bmesh.new()
+    n = 64
+    ring = []
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        c, d = math.cos(a), math.sin(a)
+        far = q / max(abs(c), abs(d))
+        ring.append((bm.verts.new((c * (rr + .01), 0, d * (rr + .01))), bm.verts.new((c * far, 0, d * far))))
+    for k in range(n):
+        a, b = ring[k], ring[(k + 1) % n]
+        bm.faces.new((a[0], b[0], b[1], a[1]))
+    bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=.04)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    add("oda", "plain", "#5b4a3a", bm, at(0, -D - .05, rz))
+    fill((.05, 2 * D + .3, EAVE + .2), at(-W - .06, 0, EAVE / 2 + .1))
+    for y0, y1, z0, z1 in ((-D, wy0, 0, EAVE + .2), (wy1, D, 0, EAVE + .2), (wy0, wy1, 0, wz0), (wy0, wy1, wz1, EAVE + .2)):
+        fill((.05, y1 - y0, z1 - z0), at(W + .06, (y0 + y1) / 2, (z0 + z1) / 2))
     # Köşe direkleri ve süpürgelik
     for sx in (-1, 1):
         for sy in (-1, 1):
-            board("oda", (.2, .2, 2.75), at(sx * (W - .06), sy * (D - .06), 1.37), BEAM, bevel=.02)
+            board("oda", (.2, .2, EAVE + .05), at(sx * (W - .06), sy * (D - .06), EAVE / 2), BEAM, bevel=.02)
 
     # Çatı tahtaları
     ang = math.degrees(math.atan(SLOPE))
@@ -93,13 +134,13 @@ def shell():
     # Mahya, aşıklar, makaslar
     board("oda", (.2, 2 * D, .24), at(0, 0, RIDGE - .17), BEAM, bevel=.015)
     for s in (-1, 1):
-        board("oda", (.15, 2 * D, .18), at(s * 2.1, 0, EAVE + 2.1 * SLOPE - .11, ry=s * ang), BEAM, bevel=.012)
+        board("oda", (.15, 2 * D, .18), at(s * W / 2, 0, EAVE + W / 2 * SLOPE - .11, ry=s * ang), BEAM, bevel=.012)
         board("oda", (.18, 2 * D, .2), at(s * (W - .05), 0, EAVE - .02), BEAM, bevel=.015)
-    for y in (-1.75, 1.05):
+    for y in TRUSS:
         board("oda", (2 * W, .2, .24), at(0, y, EAVE + .02), BEAM, bevel=.018)
         board("oda", (.17, .17, RIDGE - EAVE - .25), at(0, y, (EAVE + RIDGE) / 2 - .02), BEAM, bevel=.014)
         for s in (-1, 1):
-            a, b = Vector((s * .1, y, EAVE + .25)), Vector((s * 1.45, y, EAVE + (W - 1.45) * SLOPE - .1))
+            a, b = Vector((s * .1, y, EAVE + .25)), Vector((s * 1.8, y, EAVE + (W - 1.8) * SLOPE - .1))
             mid, d = (a + b) / 2, b - a
             board("oda", (d.length, .13, .14), at(mid.x, mid.y, mid.z, ry=-math.degrees(math.atan2(d.z, d.x))), BEAM, bevel=.012)
             for k in (-1, 1):
@@ -107,6 +148,7 @@ def shell():
 
 
 def door():
+    board("giris", (1.2, .02, 2.3), at(0, -D - .06, 1.12), "#120a06", bevel=0)  # tahta aralarından dışarısı görünmesin
     for s in (-1, 1):
         board("oda", (.12, .2, 2.2), at(s * .55, -D + .02, 1.1), BEAM, bevel=.012)
     board("oda", (1.36, .22, .16), at(0, -D + .02, 2.2), BEAM, bevel=.014)
@@ -122,18 +164,23 @@ def door():
 
 
 def window():
-    y0, y1, z0, z1 = -1.44, .94, .72, 2.42
+    y0, y1, z0, z1 = WIN
+    ym = (y0 + y1) / 2
     g = "pencere"
     for y in (y0 + .05, y1 - .05):
         board(g, (.24, .11, z1 - z0), at(W + .03, y, (z0 + z1) / 2), BEAM, bevel=.01)
     for z in (z0 + .045, z1 - .045):
         board(g, (.26, y1 - y0 + .1, .1), at(W + .03, (y0 + y1) / 2, z), BEAM, bevel=.01)
     for i in (1, 2):
-        board(g, (.07, .06, z1 - z0 - .15), at(W + .06, y0 + (y1 - y0) * i / 3, (z0 + z1) / 2), BEAM, bevel=.008)
-    board(g, (.06, y1 - y0 - .15, .05), at(W + .06, (y0 + y1) / 2, z0 + (z1 - z0) * .62), BEAM, bevel=.008)
-    # Dışarıda pervaza birikmiş kar
+        board(g, (.07, .07, z1 - z0 - .15), at(W + .06, y0 + (y1 - y0) * i / 3, (z0 + z1) / 2), BEAM, bevel=.008)
+    zb = z0 + (z1 - z0) * .68
+    board(g, (.06, y1 - y0 - .15, .055), at(W + .06, ym, zb), BEAM, bevel=.008)
     for i in range(3):
-        cushion(g, (.16, .72, .12), at(W + .19, y0 + .42 + i * .78, z0 + .11), "#b9cfe6", mat="snow", wrinkle=.02, n=5)
+        for a, b in ((z0 + .09, zb), (zb, z1 - .09)):
+            panes.append(dict(at=(W + .07, y0 + (y1 - y0) * (i + .5) / 3, (a + b) / 2), w=(y1 - y0) / 3 - .06, h=b - a - .05, turn=0))
+    # Dışarıda pervaza birikmiş kar
+    for i in range(4):
+        cushion(g, (.16, .84, .12), at(W + .19, y0 + .46 + i * .86, z0 + .11), "#b9cfe6", mat="snow", wrinkle=.02, n=5)
     # Kadife perdeler, yanda toplanmış
     for y, s in ((y0 - .1, 1), (y1 + .1, -1)):
         bm = bmesh.new()
@@ -146,7 +193,7 @@ def window():
             for i in range(nu + 1):
                 u = i / nu
                 fold = math.sin(u * math.pi * 11 + .6 * math.sin(v * 5)) * (.034 + .014 * v) * (1 - .45 * tie)
-                vs.append(bm.verts.new((W - .19 + fold, y + s * ((u - .5) * wide + .05 + .02 * (1 - tie)), 2.5 - v * 1.98)))
+                vs.append(bm.verts.new((W - .19 + fold, y + s * ((u - .5) * wide + .05 + .02 * (1 - tie)), z1 + .08 - v * (z1 - .44))))
         for j in range(nv):
             for i in range(nu):
                 a = j * (nu + 1) + i
@@ -154,22 +201,27 @@ def window():
         bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=.007)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
         add(g, "fabric", "#7a3020", bm, grain=2)
-        add(g, "brass", "#c99a4a", tube([(W - .19 + .075 * math.cos(a), y + s * .055 + .135 * math.sin(a), 1.39) for a in [k * math.pi / 8 for k in range(17)]], .011, 6, False), uv=False)
-    add(g, "metal", "#2b2826", tube([(W - .19, y0 - .42, 2.53), (W - .19, y1 + .42, 2.53)], .016, 10), uv=False)
+        add(g, "brass", "#c99a4a", tube([(W - .19 + .075 * math.cos(a), y + s * .055 + .135 * math.sin(a), z1 + .08 - .56 * (z1 - .44)) for a in [k * math.pi / 8 for k in range(17)]], .011, 6, False), uv=False)
+    add(g, "metal", "#2b2826", tube([(W - .19, y0 - .42, z1 + .11), (W - .19, y1 + .42, z1 + .11)], .016, 10), uv=False)
     for y in (y0 - .44, y1 + .44):
-        add(g, "metal", "#2b2826", lathe([(0, -.035), (.026, -.022), (.034, 0), (.026, .022), (0, .035)], 12), at(W - .19, y, 2.53, rx=90))
+        add(g, "metal", "#2b2826", lathe([(0, -.035), (.026, -.022), (.034, 0), (.026, .022), (0, .035)], 12), at(W - .19, y, z1 + .11, rx=90))
     # Pencere önü sediri
-    board("sedir", (.52, 2.5, .05), at(W - .27, -.25, .455), OAK, bevel=.01)
-    board("sedir", (.03, 2.44, .36), at(W - .5, -.25, .25), OAK, bevel=.006)
-    board("sedir", (.46, 2.4, .08), at(W - .25, -.25, .04), DARK, bevel=.004)
-    for i in range(3):
-        board("sedir", (.012, .68, .24), at(W - .52, -1.05 + i * .8, .26), "#a87042", bevel=.006)
-        add("sedir", "brass", "#b98a44", lathe([(0, 0), (.013, 0), (.016, .012), (0, .02)], 10), at(W - .526, -1.05 + i * .8, .3, ry=-90))
-    cushion("sedir", (.5, 2.44, .11), at(W - .27, -.25, .535), "#b9a283", round_=9, puff=.12, n=11)
-    pillow("sedir", .48, .48, .17, at(W - .2, .72, .80, rx=68, rz=-22), "#8c3a26")
-    pillow("sedir", .42, .42, .15, at(W - .22, -1.2, .77, rx=-66, rz=20), "#d8c7a6")
-    pillow("sedir", .5, .32, .13, at(W - .3, -.92, .72, rx=-60, rz=12), "#4d5a3c")
-    solid(W - .56, W + .2, -1.52, 1.02)
+    L = y1 - y0 + .1
+    board("sedir", (.56, L, .05), at(W - .29, ym, .455), OAK, bevel=.01)
+    board("sedir", (.03, L - .06, .36), at(W - .54, ym, .25), OAK, bevel=.006)
+    board("sedir", (.5, L - .1, .08), at(W - .27, ym, .04), DARK, bevel=.004)
+    for i in range(4):
+        y = ym + (i - 1.5) * L / 4.1
+        board("sedir", (.012, .74, .24), at(W - .56, y, .26), "#a87042", bevel=.006)
+        add("sedir", "brass", "#b98a44", lathe([(0, 0), (.013, 0), (.016, .012), (0, .02)], 10), at(W - .566, y, .3, ry=-90))
+    for s in (-1, 1):
+        cushion("sedir", (.54, L / 2 - .01, .11), at(W - .29, ym + s * L / 4, .535), "#b9a283", round_=9, puff=.12, n=11)
+    pillow("sedir", .5, .5, .18, at(W - .2, y1 - .25, .81, rx=68, rz=-22), "#8c3a26")
+    pillow("sedir", .42, .42, .15, at(W - .3, y1 - .55, .76, rx=66, rz=-10), "#d8c7a6")
+    pillow("sedir", .46, .46, .16, at(W - .2, y0 + .24, .79, rx=-66, rz=20), "#4d5a3c")
+    pillow("sedir", .5, .32, .13, at(W - .3, y0 + .55, .72, rx=-60, rz=12), "#c08a42")
+    solid(W - .6, W + .2, y0 - .08, y1 + .08)
+    spot("window", W - .3, ym, .6, .56, L * .55, .3, eye=(W - .42, ym - .25, 1.3), to=(W + 12, ym - 1.2, .6))
 
 
 def fireplace():
@@ -240,6 +292,7 @@ def fireplace():
         course(z, h, half, D - .5, .5)
         z += h
     solid(-1.32, 1.32, face - .5, D)
+    spot("fire", 0, face + .2, .65, 1.1, .5, .75)
 
     # Baş köşe çerçevesi: ortası ilk platinin kapağı
     fy, fz, fw, fh = D - .575, top + .56, .56, .84
@@ -349,19 +402,16 @@ def shelf_unit(m, bays, bay_w, rank0):
 
 
 def shelves():
-    # Sol duvar boyunca, şömineye doğru iyi yerler
-    m = at(-W + .1, -.15, 0, rz=90)
-    shelf_unit(m, 4, 1.32, lambda b: abs(b - 2.2) * .9)
-    solid(-W, -W + .5, -2.88, 2.58)
-    m = at(-2.18, -D + .1, 0, rz=180)
-    shelf_unit(m, 2, 1.32, lambda b: 6 + b)
-    solid(-3.6, -.78, -D, -D + .5)
+    # Sol duvar boyunca tek uzun raf; en iyi yerler salonun ortasında
+    m = at(-W + .1, -.5, 0, rz=90)
+    shelf_unit(m, 6, 1.32, lambda b: abs(b - 3.4) * .9)
+    solid(-W, -W + .5, -4.5, 3.5)
 
 
 # ---------------------------------------------------------------- mobilya
 def sofa():
     g, c = "koltuk", "#5b6846"
-    M = at(-.1, -.55, 0)  # +y'ye (ateşe) bakar
+    M = at(-.1, .55, 0)  # +y'ye (ateşe) bakar
     w, d = 2.35, .98
     for x in (-1.02, 1.02):
         for y in (-.38, .38):
@@ -418,7 +468,8 @@ def sofa():
         for k in (-1, 1):
             q = p + Vector((.003, k * .007, 0))
             add(g, "plain", "#c9b188", tube([q, q + Vector((.004, k * .003, -.03)), q + Vector((0, k * .004, -.06))], .0028, 4, False), M, uv=False)
-    solid(-1.3, 1.1, -1.05, -.03)
+    solid(-1.3, 1.1, .05, 1.07)
+    spot("sofa", -.1, .62, .5, 1.7, .7, .35, eye=(-.1, .62, 1.17), to=(0, D, 1.0))
 
 
 def rug():
@@ -426,18 +477,18 @@ def rug():
     bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=24, use_grid_fill=True)
     for v in bm.verts:
         v.co.z = .014 + .0035 * math.sin(v.co.x * 5) * math.sin(v.co.y * 4)
-    add("hali", "rug", (1, 1, 1, 1), bm, at(-.1, .78, 0), uv=False)
-    board("hali", (3.2, 2.2, .010), at(-.1, .78, .006), "#5c1f17", mat="fabric", bevel=.003)
+    add("hali", "rug", (1, 1, 1, 1), bm, at(-.1, 1.9, 0), uv=False)
+    board("hali", (3.2, 2.2, .010), at(-.1, 1.9, .006), "#5c1f17", mat="fabric", bevel=.003)
     for s in (-1, 1):
         for i in range(74):
-            y = .78 - 1.085 + i * 2.17 / 73
+            y = 1.9 - 1.085 + i * 2.17 / 73
             x = -.1 + s * 1.6
             add("hali", "plain", vary("#d5c3a0", .15), tube([(x, y, .010), (x + s * .035, y + rnd.uniform(-.006, .006), .007), (x + s * .075, y + rnd.uniform(-.012, .012), .004)], .0035, 4, False), uv=False)
 
 
 def coffee_table():
     g = "sehpa"
-    M = at(-.1, .85, 0)
+    M = at(-.1, 1.95, 0)
     # Kalın kütük dilimi: kenarı doğal
     bm = bmesh.new()
     n, h = 48, .075
@@ -474,7 +525,7 @@ def coffee_table():
         add(g, "wax", "#f0dfbf", lathe([(0, 0), (.034, 0), (.034, h - .006), (.029, h), (.02, h - .008), (0, h - .01)], 18), M @ at(x, y, t + .008))
         p = M @ Vector((x, y, t + h + .012))
         flames.append([round(v, 3) for v in p])
-    solid(-.72, .52, .5, 1.2)
+    solid(-.72, .52, 1.6, 2.3)
 
 
 def book(g, m, w, h, t, tint):
@@ -489,20 +540,18 @@ def mug(g, m, tint):
     add(g, "glaze", tint, tube([(.039, 0, .072), (.062, 0, .070), (.070, 0, .048), (.060, 0, .026), (.039, 0, .022)], .0058, 8), m, uv=False)
 
 
-def armchair():
-    g, c = "berjer", "#8a5232"
-    M = at(2.42, 1.42, 0, rz=48)
+def armchair(g, M, c, seat, fleece=True):
     for x in (-.3, .3):
         for y in (-.3, .32):
             add(g, "wood", vary("#4d2e1b"), tube([(x, y, .2), (x * 1.1, y * 1.12, 0)], [.024, .014], 10), M, uv=False)
     cushion(g, (.80, .80, .16), M @ at(0, 0, .26), c, mat="leather", round_=9, puff=.03)
-    cushion(g, (.56, .64, .17), M @ at(0, .07, .40), "#96603c", mat="leather", round_=6, puff=.24)
+    cushion(g, (.56, .64, .17), M @ at(0, .07, .40), seat, mat="leather", round_=6, puff=.24)
     cushion(g, (.72, .19, .84), M @ at(0, -.36, .70, rx=10), c, mat="leather", round_=4.5, puff=.2, n=9)
     for s in (-1, 1):
         cushion(g, (.15, .74, .44), M @ at(s * .36, .02, .46), c, mat="leather", round_=5, puff=.12)
         cushion(g, (.12, .30, .52), M @ at(s * .33, -.24, .86, rx=10, rz=-s * 14), c, mat="leather", round_=4, puff=.1)
     # Sırtından sarkan koyun postu: uzun tüyler
-    for i in range(1500):
+    for i in range(1500 if fleece else 0):
         u, v = rnd.uniform(-1, 1), rnd.random()
         wide = .25 * (1 - .25 * abs(v - .5)) * (1 + .1 * math.sin(v * 21))
         if v < .62:
@@ -520,13 +569,20 @@ def armchair():
         d = (nrm * .7 + Vector((rnd.gauss(0, .45), rnd.gauss(0, .3), rnd.uniform(-1, -.2)))).normalized()
         l = rnd.uniform(.03, .055)
         add(g, "plain", vary("#e6dac2", .12), tube([p - nrm * .012, p + d * l * .5, p + d * l + Vector((0, 0, -.012))], [.009, .007, .001], 3, False), M, uv=False)
-    solid(1.98, 2.86, .98, 1.86)
+
+
+def fireside():
+    M = at(2.65, 2.5, 0, rz=48)
+    armchair("berjer", M, "#8a5232", "#96603c")
+    solid(2.21, 3.09, 2.06, 2.94)
+    e = M @ Vector((0, .02, 1.16))
+    spot("armchair", 2.65, 2.5, .5, .75, .75, .5, eye=tuple(e), to=(0, D - .3, .75))
     # Kütük sehpa
-    M = at(1.72, .92, 0)
+    M = at(1.95, 1.95, 0)
     add("kutuk", "wood", vary("#7a4b2a"), tube([(0, 0, 0), (0, 0, .15), (0, 0, .3), (0, 0, .46)], [.17, .158, .155, .163], 26), M, uv=False)
     mug("kutuk", M @ at(-.05, .06, .46), "#8a3a28")
     book("kutuk", M @ at(.04, -.04, .46, rz=-24), .14, .205, .03, "#3f5138")
-    solid(1.54, 1.9, .74, 1.1)
+    solid(1.77, 2.13, 1.77, 2.13)
 
 
 def shade_lamp(g, x, y, z, stem, r0, r1, h, power):
@@ -540,11 +596,59 @@ def shade_lamp(g, x, y, z, stem, r0, r1, h, power):
     lamps.append(("bulb", (x, y, b + h * .5), power))
 
 
+VIEWS = (
+    ("#d9b98a", ("#c98a55", "#8a5436", "#3f3b2e"), (.13, .06, .11)),
+    ("#8fa3a0", ("#6f8783", "#44605a", "#22362f"), (-.2, .15, .07)),
+    ("#e0c49a", ("#b9704a", "#7a3b2c", "#38241f"), (.28, .1, .06)),
+    ("#5d6f86", ("#8c9db0", "#3d516a", "#1c2836"), (-.02, .14, .05)),
+)
+
+
+def picture(g, M, w, h, kind):
+    """Çerçeveli dağ manzarası: güneş ve üç sıra tepe; yüzü -y'ye bakar."""
+    sky, hills, (sx, sz, sr) = VIEWS[kind]
+    for s in (-1, 1):
+        board(g, (w, .03, .04), M @ at(0, 0, s * (h / 2 - .02)), "#5a3720", bevel=.007)
+        board(g, (.04, .03, h), M @ at(s * (w / 2 - .02), 0, 0), "#5a3720", bevel=.007)
+    iw, ih = w - .06, h - .06
+    board(g, (iw, .008, ih), M @ at(0, .01, 0), sky, mat="plain", bevel=0, by=0)
+    add(g, "plain", "#f3dcae", lathe([(0, 0), (sr * h, 0)], 28), M @ at(sx * w, .005, sz * h, rx=90))
+    for k, tint in enumerate(hills):
+        n = 26
+        o = kind * 9 + k * 4
+        ridge = [(-iw / 2 + iw * t / n, ih * (.16 - k * .2 + (.34 - k * .09) * abs(noise.noise(Vector((t * (.13 + k * .03) + o, o, 0)))) + .05 * noise.noise(Vector((t * .7, o, 1))))) for t in range(n + 1)]
+        bm = bmesh.new()
+        y = .0045 - k * .0012
+        lo = [bm.verts.new((x, y, -ih / 2)) for x, _ in ridge]
+        hi = [bm.verts.new((x, y, min(z, ih / 2))) for x, z in ridge]
+        for q in range(n):
+            bm.faces.new((lo[q], lo[q + 1], hi[q + 1], hi[q]))
+        add(g, "plain", tint, bm, M)
+
+
+def sconce(g, x, z, power):
+    """Şömine duvarında lamba."""
+    y = D - .09
+    add(g, "brass", "#a57c3c", lathe([(0, 0), (.036, 0), (.036, .008), (.012, .016), (0, .016)], 20), at(x, y, z - .06, rx=90))
+    add(g, "brass", "#a57c3c", tube([(x, y, z - .06), (x, y - .07, z - .08), (x, y - .13, z - .05), (x, y - .13, z)], .006, 8), uv=False)
+    add(g, "shade", "#f2c98d", lathe([(.075, 0), (.048, .15), (.045, .15), (.072, 0), (.075, 0)], 28), at(x, y - .13, z - .01))
+    lamps.append(("wall", (x, y - .22, z + .04), power))
+
+
+def gallery():
+    """Şöminenin iki yanı: tablolar ve lambalar."""
+    g, y = "duvar", D - .1
+    for x, z, w, h, k in ((-3.35, 2.35, 1.1, .78, 3), (-2.2, 2.62, .62, .82, 1), (-2.2, 1.78, .62, .5, 2), (2.35, 2.55, 1.0, .72, 1), (3.45, 2.75, .6, .8, 2)):
+        picture(g, at(x, y, z), w, h, k)
+    for x in (-2.75, 2.9):
+        sconce(g, x, 1.95, 7)
+
+
 def right_side():
-    shade_lamp("ayakli", 3.38, 1.42, 0, 1.28, .23, .15, .29, 26)
-    solid(3.24, 3.52, 1.28, 1.56)
+    shade_lamp("ayakli", 3.7, 3.55, 0, 1.28, .23, .15, .29, 26)
+    solid(3.56, 3.84, 3.41, 3.69)
     # Kitaplık
-    g, x, y0, y1 = "kitaplik", W - .22, 1.86, 3.34
+    g, x, y0, y1 = "kitaplik", W - .22, 3.2, 4.52
     for y in (y0, (y0 + y1) / 2, y1):
         board(g, (.32, .036, 2.15), at(x, y, 1.075), OAK, bevel=.007)
     board(g, (.02, y1 - y0, 2.15), at(W - .07, (y0 + y1) / 2, 1.075), "#5d3820", bevel=.003)
@@ -571,10 +675,10 @@ def right_side():
                 else:
                     for k in range(3):
                         book(g, at(x - .03, yy, z + .016 + k * .03, rz=rnd.uniform(-10, 10)), .16, .2, .028, rnd.choice(palette))
-    solid(W - .42, W, 1.82, 3.4)
+    solid(W - .42, W, 3.16, 4.6)
     # Konsol, pikap, abajur
     g = "konsol"
-    M = at(W - .32, -2.55, 0, rz=-90)
+    M = at(W - .32, -2.4, 0, rz=-90)
     board(g, (1.5, .44, .04), M @ at(0, 0, .72), "#8a562f", bevel=.01)
     board(g, (1.44, .40, .5), M @ at(0, .0, .45), "#5d3820", bevel=.006)
     for i in range(3):
@@ -595,28 +699,16 @@ def right_side():
     x, y = (M @ Vector((-.52, .02, 0))).xy
     shade_lamp(g, x, y, .74, .24, .15, .095, .19, 13)
     # Duvarda dağ resmi
-    for s in (-1, 1):
-        board(g, (.92, .03, .04), M @ at(.05, .24, 1.62 + s * .32), "#5a3720", bevel=.007)
-        board(g, (.04, .03, .68), M @ at(.05 + s * .44, .24, 1.62), "#5a3720", bevel=.007)
-    board(g, (.86, .008, .62), M @ at(.05, .25, 1.62), "#d9b98a", mat="plain", bevel=0, by=0)
-    for tint, pts in (("#c98a55", [(-.42, 0), (-.25, .24), (-.12, .12), (.06, .36), (.2, .2), (.31, .28), (.42, .06)]), ("#8a5436", [(-.42, .1), (-.3, .16), (-.08, -.02), (.1, .14), (.27, .02), (.42, .16)]), ("#3f3b2e", [(-.42, -.1), (-.2, -.02), (.02, -.12), (.24, -.03), (.42, -.11)])):
-        bm = bmesh.new()
-        k = {"#c98a55": 0, "#8a5436": 1, "#3f3b2e": 2}[tint]
-        vs = [bm.verts.new((x, -.0055 - k * .0012, z)) for x, z in [(.42, -.3), (-.42, -.3)] + [(x, z * .8 - .05) for x, z in pts]]
-        f = bm.faces.new(vs)
-        bmesh.ops.triangulate(bm, faces=[f])
-        bm.normal_update()
-        bm.faces.ensure_lookup_table()
-        if bm.faces[0].normal.y > 0:
-            bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-        add(g, "plain", tint, bm, M @ at(.05, .25, 1.62))
-    solid(W - .58, W, -3.35, -1.76)
+    picture(g, M @ at(.05, .24, 1.62), .92, .68, 0)
+    solid(W - .58, W, -3.2, -1.6)
+    x, y = (M @ Vector((.1, 0, 0))).xy
+    spot("music", x, y, .95, .5, .75, .45)
 
 
 def corner():
     # Odunluk
     g = "odunluk"
-    x0, x1, y = -2.36, -1.5, 3.2
+    x0, x1, y = -2.36, -1.5, D - .4
     for x in (x0, x1):
         for yy in (y - .16, y + .16):
             add(g, "metal", "#211f1d", tube([(x, yy, 0), (x, yy, .95)], .012, 8), uv=False)
@@ -635,9 +727,9 @@ def corner():
             x += r * 2 + .004
         z += .098
         row += 1
-    solid(x0 - .05, x1 + .05, 2.95, D)
+    solid(x0 - .05, x1 + .05, D - .65, D)
     # Saksı bitkisi
-    g, X, Y = "bitki", -3.3, 3.1
+    g, X, Y = "bitki", -4.0, D - .52
     add(g, "glaze", "#a06a48", lathe([(0, 0), (.13, 0), (.19, .30), (.2, .33), (.18, .335), (.17, .3), (0, .29)], 30), at(X, Y, 0))
     for i in range(17):
         a, el = i * 2.399, rnd.uniform(25, 72)
@@ -669,7 +761,7 @@ def corner():
         add(g, "leaf", vary("#4a6b38", .22), bm)
     solid(X - .24, X + .24, Y - .24, Y + .24)
     # Örgü sepette battaniyeler (şöminenin sağı)
-    g, X, Y = "sepet", 2.0, 3.12
+    g, X, Y = "sepet", 2.0, D - .48
     for k in range(13):
         r = .20 + .035 * math.sin(k / 12 * math.pi)
         add(g, "fabric", vary("#a9814f", .2), tube([(X + (r + .006 * math.sin(a * 14 + k * math.pi)) * math.cos(a), Y + (r + .006 * math.sin(a * 14 + k * math.pi)) * math.sin(a), .02 + k * .027) for a in [q * math.pi / 28 for q in range(57)]], .0155, 6, False), uv=False)
@@ -680,13 +772,13 @@ def corner():
 
 
 def entry():
-    g, y = "giris", -D + .1
-    board(g, (1.7, .03, .16), at(2.0, y + .03, 1.75), OAK, bevel=.01)
+    g, y, o = "giris", -D + .1, -4.05
+    board(g, (1.7, .03, .16), at(2.0 + o, y + .03, 1.75), OAK, bevel=.01)
     for i in range(6):
-        x = 1.32 + i * .27
+        x = o + 1.32 + i * .27
         add(g, "metal", "#26231f", tube([(x, y + .04, 1.76), (x, y + .11, 1.73), (x, y + .13, 1.76), (x, y + .13, 1.79)], .007, 8), uv=False)
     # Mont: omuzdan sarkan kalın kumaş
-    for x, tint, ln in ((1.59, "#4d5a3c", .86), (2.13, "#8e3b22", .78)):
+    for x, tint, ln in ((o + 1.59, "#4d5a3c", .86), (o + 2.13, "#8e3b22", .78)):
         bm = lathe([(.03, 0), (.09, -.03), (.17, -.12), (.19, -.3), (.2, -.55), (.225, -ln), (.2, -ln), (.17, -.5), (0, -.2)], 36)
         for v in bm.verts:
             a = math.atan2(v.co.y, v.co.x)
@@ -699,9 +791,9 @@ def entry():
             add(g, "fabric", tint, tube([(x + s * .13, y + .15, 1.64), (x + s * .21, y + .16, 1.42), (x + s * .22, y + .18, 1.12)], [.062, .06, .05], 14), uv=False)
     # Atkı
     for s, l in ((-1, .72), (1, .55)):
-        add(g, "fabric", "#d3b27a", tube([(2.67 + s * .03, y + .13, 1.8), (2.67 + s * .06, y + .16, 1.6), (2.67 + s * .05, y + .15, 1.8 - l)], [.035, .045, .05], 8), uv=False)
+        add(g, "fabric", "#d3b27a", tube([(o + 2.67 + s * .03, y + .13, 1.8), (o + 2.67 + s * .06, y + .16, 1.6), (o + 2.67 + s * .05, y + .15, 1.8 - l)], [.035, .045, .05], 8), uv=False)
     # Kayaklar
-    for i, x in enumerate((3.08, 3.2)):
+    for i, x in enumerate((o + 3.08, o + 3.2)):
         pts = [(x, y + .32 - .2 * t, .02 + 1.78 * t + 0) for t in [k / 14 for k in range(15)]]
         pts += [(x, y + .12 + .03 * k * k, 1.80 + .055 * k) for k in (1, 2, 3)]
         bm = tube(pts, .045, 4)
@@ -713,12 +805,12 @@ def entry():
                 c.y = yc + (c.y - yc) * .22
         add(g, "wood", vary("#b0622e" if i else "#a85a2a", .05), bm, uv=False, smooth=False)
     # Çizmeler
-    for x, r in ((1.35, 4), (1.52, -7)):
+    for x, r in ((o + 1.35, 4), (o + 1.52, -7)):
         M = at(x, y + .32, 0, rz=r)
         add(g, "leather", "#5b3a22", lathe([(0, .1), (.055, .1), (.052, .2), (.06, .31), (.064, .325), (.05, .32), (0, .24)], 20), M @ at(0, -.05, 0))
         cushion(g, (.105, .28, .115), M @ at(0, .02, .068), "#5b3a22", mat="leather", round_=3.2, puff=.05, n=5)
         board(g, (.108, .29, .022), M @ at(0, .02, .011), "#2a1c12", mat="plain", bevel=.006)
-    solid(1.1, 3.4, -D, -D + .52)
+    solid(o + 1.1, o + 3.35, -D, -D + .52)
 
 
 def fairy():
@@ -735,16 +827,21 @@ def fairy():
                 acc = 0
                 add(g, "glow", vary("#ffc06a", .15), lathe([(0, -.012), (.0075, -.006), (.008, .003), (0, .011)], 7), Matrix.Translation(b + Vector((rnd.uniform(-.01, .01), rnd.uniform(-.01, .01), -.012))))
 
-    for y in (-1.75, 1.05):
-        s = -1 if y > 0 else 1
+    for y in TRUSS:
+        s = -1
         pts = []
         for i in range(97):
             t = i / 96
             sag = abs(math.sin(t * math.pi * 6)) ** .8
             pts.append((-W + .3 + t * (2 * W - .6), y + s * .115, EAVE - .02 - .13 * sag))
         string(pts, .15)
-    lamps.append(("line", (0, -1.75, EAVE - .1), 5))
-    lamps.append(("line", (0, 1.05, EAVE - .1), 5))
+        lamps.append(("line", (0, y, EAVE - .1), 5))
+    # Katın kenarındaki kirişte ve yuvarlak pencerenin çevresinde
+    pts = [(-W + .25 + t / 120 * (2 * W - .5), EDGE + .15, LOFT - .1 - .1 * abs(math.sin(t / 120 * math.pi * 8)) ** .8) for t in range(121)]
+    string(pts, .15)
+    lamps.append(("line", (0, EDGE + .2, LOFT - .2), 5))
+    rz, rr = ROUND
+    string([((rr + .24) * math.sin(a), -D + .2, rz + (rr + .24) * math.cos(a) - .02) for a in [(k / 60 - .5) * 2 * 2.2 for k in range(61)]], .13)
 
 
 def props():
@@ -773,14 +870,10 @@ def props():
     add(g, "glow", "#ffbe6a", lathe([(0, .092), (.006, .1), (.007, .108), (.003, .124), (0, .132)], 10))
 
 
-def backdrop():
-    add("disari", "outside", (1, 1, 1, 1), plain_plane(17, 8.5), at(13, -.2, 3.0) @ Matrix(((0, 0, -1, 0), (-1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1))), uv=False)
-
-
 # ---------------------------------------------------------------- Blender'a dökme
-ROUGH = dict(wood=.55, stone=.9, fabric=.95, rug=1, metal=.45, brass=.32, plain=.8, wax=.5, glow=1, ember=1, leaf=.6, snow=.9, soot=1, charred=1, cloth=.8, glaze=.3, leather=.48, shade=.9, vinyl=.25, outside=1, cover=.4)
+ROUGH = dict(wood=.55, stone=.9, fabric=.95, rug=1, metal=.45, brass=.32, plain=.8, wax=.5, glow=1, ember=1, leaf=.6, snow=.9, soot=1, charred=1, cloth=.8, glaze=.3, leather=.48, shade=.9, vinyl=.25, outside=1, cover=.4, fur=.9)
 METAL = {"metal", "brass"}
-EMIT = dict(glow=6, ember=5, shade=1.1, outside=1.4)
+EMIT = dict(glow=6, ember=5, shade=1.1, outside=.12)
 
 
 def material(name):
@@ -892,11 +985,12 @@ def lights():
         elif kind == "bulb":
             light("POINT", loc, p * 1.9, (1, .68, .38), calm, shadow_soft_size=.05)
         else:
-            o = light("AREA", loc, p * 2.2, (1, .70, .40), calm, shape="RECTANGLE", size=7.4, size_y=.05)
+            o = light("AREA", loc, p * 2.2, (1, .70, .40), calm, shape="RECTANGLE", size=2 * W - 1, size_y=.05)
     for x, y, z in flames:
         light("POINT", (x, y, z + .03), .55, (1, .56, .22), calm, shadow_soft_size=.012)
     # Ay ışığı
-    light("AREA", at(W + 1.1, -.25, 2.5, ry=62), 60, (.42, .62, 1), calm, shape="RECTANGLE", size=1.8, size_y=2.6)
+    light("AREA", at(W + 1.3, (WIN[0] + WIN[1]) / 2, 3.1, ry=62), 95, (.42, .62, 1), calm, shape="RECTANGLE", size=2.4, size_y=3.6)
+    light("AREA", at(0, -D - 1.1, ROUND[0] + .9, rx=-58), 34, (.42, .62, 1), calm, shape="RECTANGLE", size=1.8, size_y=1.6)
     w = bpy.data.worlds.new("gece")
     bpy.context.scene.world = w
     w.use_nodes = True
@@ -923,8 +1017,8 @@ def setup():
 
 def look(s):
     out = Path(ARGS[1])
-    s.cycles.samples = 48
-    s.cycles.time_limit = 25  # ekran kartı başka işle paylaşılabilir
+    s.cycles.samples = 32
+    s.cycles.time_limit = 9  # ekran kartı başka işle paylaşılabilir
     s.cycles.use_denoising = True
     s.render.resolution_x, s.render.resolution_y = 768, 432
     s.render.image_settings.file_format = "PNG"
@@ -935,7 +1029,11 @@ def look(s):
     o = bpy.data.objects.new("c", cam)
     s.collection.objects.link(o)
     s.camera = o
-    views = {"giris": ((.95, -2.75, 1.62), (-.35, 3, 1.35)), "raf": ((-1.7, .3, 1.6), (-4.2, .3, 1.3)), "sag": ((-1.9, -1.6, 1.62), (4, .5, 1.1)), "geri": ((1.2, 2.2, 1.62), (-1.6, -3.2, 1.2)), "ates": ((-.6, .2, 1.15), (.1, 3.4, 1.1))}
+    views = {
+        "giris": ((.15, -3.3, 1.62), (-.2, 4, 1.9)), "salon": ((-2.9, -1.6, 1.62), (2.2, 3.6, 1.5)), "sag": ((-2.5, .6, 1.62), (5, 1.2, 1.7)),
+        "geri": ((-1.9, 3.0, 1.62), (1.6, -4.4, 2.6)), "kedi": ((1.0, 2.25, .42), (1.12, 2.72, .06)), "ust": ((3.6, -1.6, 4.37), (-4.4, -4.2, 4.0)),
+        "kutup": ((-1.0, -1.9, 4.37), (-3.6, -4.7, 3.9)), "balkon": ((-1.6, -1.5, 4.3), (.6, 4.6, 1.2)), "disari": ((4.6, 1.0, 1.55), (14, -1.5, .9)), "yuvarlak": ((0, -4.2, 4.2), (-4, -16, 1.5)),
+    }
     for name in (ARGS[2].split(",") if len(ARGS) > 2 else views):
         a, b = views[name]
         o.location = a
@@ -948,7 +1046,7 @@ def look(s):
 
 def main():
     s = setup()
-    for f in (shell, door, window, fireplace, shelves, sofa, rug, coffee_table, armchair, right_side, corner, entry, fairy, props, backdrop):
+    for f in (shell, door, window, fireplace, shelves, sofa, rug, coffee_table, fireside, right_side, gallery, corner, entry, fairy, props, *upstairs.PARTS, *outside.PARTS):
         f()
     obs = realize()
     fire, calm = lights()
@@ -957,12 +1055,13 @@ def main():
     print([(o.name, len(o.data.vertices)) for o in top])
     if ARGS[0] == "bak":
         for o in obs:
-            if o.name.startswith("sus"):
+            if o.name.startswith(("sus", "agac")):
                 o.hide_render = True
         look(s)
     else:
         import bake
-        bake.run(s, obs, fire, calm, slots, dict(solids=solids, flames=flames, size=[W, D], fire=[0, round(D - .4, 3), .3]))
+        bake.run(s, obs, fire, calm, slots, dict(solids=solids, flames=flames, size=[W, D], fire=[0, round(D - .4, 3), .3], spots=spots, panes=panes, clock=CLOCK, trees=outside.trees, glows=outside.glows, smoke=outside.smoke,
+                                                             floors=[[-W, W, STAIR["y1"], EDGE, LOFT], [-W, HOLE - .06, -D, STAIR["y1"], LOFT], [STAIR["x1"], W, -D, STAIR["y1"], LOFT]], stair=[STAIR["x0"], STAIR["x1"], STAIR["y0"] - .1, STAIR["y1"], LOFT]))
 
 
 main()

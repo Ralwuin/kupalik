@@ -66,6 +66,7 @@ const extras: Extras = {
   hours: [180, 96, 60, 31, 12, 4, 4, 6, 18, 55, 90, 120, 140, 162, 171, 190, 205, 214, 260, 301, 344, 392, 351, 232], weekdays: [410, 395, 402, 431, 560, 780, 660],
 };
 const noExtras: Extras = { stats: { games: 0, completion: 0, remaining: 0, perDay: 0 }, hours: Array(24).fill(0), weekdays: Array(7).fill(0) };
+const room = { hero: null as string | null, notes: {} as Record<string, string> };
 let settings = { notifications: true, sound: true, volume: 0.7, autostart: true, language: "tr" };
 let status = { signedIn: true, steamFound: true, privacyOk: true, importing: null as number | null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
 
@@ -101,6 +102,9 @@ export function installMock(empty: boolean, setup: string | null) {
     },
     set_achievement_note: () => null,
     set_game_review: (a) => { const g = games.find((x) => x.gameId === a.gameId); if (g) Object.assign(g, { rating: a.rating, review: a.review || null }); return null; },
+    get_room: () => (empty ? { hero: null, notes: {} } : room),
+    set_room_note: (a) => { room.notes[String(a.gameId)] = String(a.note).trim(); return null; },
+    set_room_hero: (a) => { room.hero = a.gameId as string | null; return null; },
     open_guide: () => null,
     save_card: () => null,
     get_settings: () => settings,

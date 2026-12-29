@@ -118,6 +118,22 @@ pub async fn set_game_review(engine: State<'_, Arc<Engine>>, game_id: String, ra
 }
 
 #[tauri::command]
+pub async fn get_room(engine: State<'_, Arc<Engine>>) -> Res<RoomData> {
+    call!(engine, |a| a.room())
+}
+
+#[tauri::command]
+pub async fn set_room_note(engine: State<'_, Arc<Engine>>, game_id: String, note: String) -> Res<()> {
+    call!(engine, |a| a.set_room_note(&game_id, &note))
+}
+
+/// null: baş köşede en yeni platin durur.
+#[tauri::command]
+pub async fn set_room_hero(engine: State<'_, Arc<Engine>>, game_id: Option<String>) -> Res<()> {
+    call!(engine, |a| a.set_room_hero(game_id.as_deref()))
+}
+
+#[tauri::command]
 pub async fn upload_media(engine: State<'_, Arc<Engine>>, kind: MediaKind, bytes: Vec<u8>) -> Res<String> {
     call!(engine, |a| a.upload_media(kind, bytes))
 }

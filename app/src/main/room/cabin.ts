@@ -6,18 +6,20 @@ import binUrl from "./assets/cabin.bin?url";
 import calm0 from "./assets/calm0.webp";
 import calm1 from "./assets/calm1.webp";
 import calm2 from "./assets/calm2.webp";
+import calm3 from "./assets/calm3.webp";
 import fabric from "./assets/fabric.webp";
 import fabricN from "./assets/fabric_n.webp";
 import fire0 from "./assets/fire0.webp";
 import fire1 from "./assets/fire1.webp";
 import fire2 from "./assets/fire2.webp";
-import outside from "./assets/outside.webp";
+import fire3 from "./assets/fire3.webp";
 import rug from "./assets/rug.webp";
 import stone from "./assets/stone.webp";
 import stoneN from "./assets/stone_n.webp";
 import wood from "./assets/wood.webp";
 import woodN from "./assets/wood_n.webp";
-import { embers, fire, flames, snow } from "./effects";
+import { clock, embers, fire, flames } from "./effects";
+import { frost, moonlit, sky, smoke, snow } from "./outside";
 
 /** Malzemeler: pürüz, metal mi, doku, kabartma. */
 const LOOK: Record<string, { rough: number; metal?: boolean; map?: string; bump?: string }> = {
@@ -26,8 +28,9 @@ const LOOK: Record<string, { rough: number; metal?: boolean; map?: string; bump?
   vinyl: { rough: 0.25 }, wax: { rough: 0.5 }, leaf: { rough: 0.55 }, cover: { rough: 0.38 }, cloth: { rough: 0.8 },
 };
 /** Kendi ışığını veren yüzeylerin parlaklığı. */
-const GLOW: Record<string, number> = { glow: 2.4, ember: 2.6, outside: 0.95 };
+const GLOW: Record<string, number> = { glow: 2.4, ember: 2.6 };
 type Baked = number | "vertex" | "flat" | "none";
+const v3 = (p: number[]) => new T.Vector3(p[0], p[1], p[2]);
 
 export interface Cabin {
   scene: T.Scene;
@@ -36,14 +39,16 @@ export interface Cabin {
   /** Boş gözlere süs koyar. */
   dress: (empty: number[]) => void;
   tick: (seconds: number, still: boolean) => void;
+  /** Ateş karıştırılır: birkaç saniye harlanır, kıvılcım çıkar. */
+  flare: () => void;
   reflect: (r: T.WebGLRenderer) => void;
   dispose: () => void;
 }
 
-const shared = { uFlicker: { value: 1 }, uFire: { value: new T.Vector3(...(meta.fire as [number, number, number])) }, uMax: { value: meta.lightMax } };
+const shared = { uFlicker: { value: 1 }, uFire: { value: v3(meta.fire) }, uMax: { value: meta.lightMax } };
 
-/** Pişmiş ışığı three'nin standart malzemesine takar. */
-function bake(m: T.MeshStandardMaterial, light: Baked, maps?: { fire: T.Texture; calm: T.Texture }) {
+/** Pişmiş ışığı (ya da `flat` için düz ışığı) three'nin standart malzemesine takar. */
+export function bake(m: T.MeshStandardMaterial, light: Baked, maps?: { fire: T.Texture; calm: T.Texture }) {
   const kind = light === "vertex" ? "BAKED_VERTEX" : light === "flat" ? "BAKED_FLAT" : "BAKED_MAP";
   m.defines = { ...m.defines, [kind]: "" };
   m.customProgramCacheKey = () => kind;
@@ -134,27 +139,29 @@ export async function loadCabin(anisotropy: number): Promise<Cabin> {
     x.anisotropy = anisotropy;
     return x;
   };
-  const urls = { [wood]: false, [woodN]: true, [stone]: false, [stoneN]: true, [fabric]: false, [fabricN]: true, [rug]: false, [outside]: false, [fire0]: true, [fire1]: true, [calm0]: true, [calm1]: true, [fire2]: true, [calm2]: true };
+  const urls = { [wood]: false, [woodN]: true, [stone]: false, [stoneN]: true, [fabric]: false, [fabricN]: true, [rug]: false, [fire0]: true, [fire1]: true, [fire2]: true, [fire3]: true, [calm0]: true, [calm1]: true, [calm2]: true, [calm3]: true };
   const [buf, ...loaded] = await Promise.all([
-    fetch(binUrl).then((r) => { if (!r.ok) throw new Error(`cabin.bin ${r.status}`); return r.arrayBuffer(); }),
+    fetch(binUrl).then((r) => { if (!r.ok) throw new Error(`cabin.bin ${r.status}`); return new Response(r.body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); }),
     ...Object.entries(urls).map(([u, data]) => tex(u, data)),
   ]);
   const map = Object.fromEntries(Object.keys(urls).map((u, i) => [u, loaded[i]]));
-  for (const u of [fire0, fire1, fire2, calm0, calm1, calm2]) {
+  for (const u of [fire0, fire1, fire2, fire3, calm0, calm1, calm2, calm3]) {
     // Haritanın parçaları birbirine karışmasın: küçültülmüş eşleri yok.
     map[u].generateMipmaps = false;
     map[u].minFilter = T.LinearFilter;
     map[u].wrapS = map[u].wrapT = T.ClampToEdgeWrapping;
   }
-  const atlas = [{ fire: map[fire0], calm: map[calm0] }, { fire: map[fire1], calm: map[calm1] }, { fire: map[fire2], calm: map[calm2] }];
+  const atlas = [{ fire: map[fire0], calm: map[calm0] }, { fire: map[fire1], calm: map[calm1] }, { fire: map[fire2], calm: map[calm2] }, { fire: map[fire3], calm: map[calm3] }];
 
   const { attrs, index } = decode(buf);
   const scene = new T.Scene();
   scene.background = new T.Color(0x02040a);
   const materials = new Map<string, T.Material>();
+  const snowy = keep(moonlit(meta.glows, false)), pines = keep(moonlit(meta.glows, true));
   const make = (mat: string, light: Baked): T.Material => {
+    if (mat === "outside") return snowy;
     if (mat in GLOW) {
-      const m = keep(new T.MeshBasicMaterial({ vertexColors: true, map: mat === "outside" ? map[outside] : null }));
+      const m = keep(new T.MeshBasicMaterial({ vertexColors: true }));
       m.color.setScalar(GLOW[mat]);
       return m;
     }
@@ -183,6 +190,15 @@ export async function loadCabin(anisotropy: number): Promise<Cabin> {
       if ((name === "aLight" && typeof e.light !== "number") || ((name === "aFire" || name === "aCalm") && e.light !== "vertex")) continue;
       geo.setAttribute(name, new T.BufferAttribute(a.array.subarray(lo * a.itemSize, (hi + 1) * a.itemSize), a.itemSize, a.normalized));
     }
+    if (e.unit) geo.scale(2000 / e.unit, 2000 / e.unit, 2000 / e.unit);
+    if (e.light === "tree") {
+      const at = meta.trees.filter((t) => t[0] === Number(e.name.slice(4)));
+      const im = keep(new T.InstancedMesh(geo, pines, at.length));
+      at.forEach(([, x, y, z, s, turn], n) => im.setMatrixAt(n, new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), turn), new T.Vector3(s, s, s))));
+      im.computeBoundingSphere();
+      scene.add(im);
+      continue;
+    }
     if (e.light === "flat") {
       props.set(e.name, [...(props.get(e.name) ?? []), { geo, mat: e.mat }]);
       continue;
@@ -197,7 +213,8 @@ export async function loadCabin(anisotropy: number): Promise<Cabin> {
     }
   }
 
-  const effects = [fire(new T.Vector3(...(meta.fire as [number, number, number]))), flames(meta.flames as [number, number, number][]), embers(new T.Vector3(...(meta.fire as [number, number, number]))), snow(meta.size[0])];
+  const flare = { value: 0 };
+  const effects = [fire(v3(meta.fire), flare), flames(meta.flames as [number, number, number][]), embers(v3(meta.fire), flare), clock(v3(meta.clock.at), v3(meta.clock.swing)), sky(), snow(meta.size), smoke(meta.smoke), frost(meta.panes)];
   for (const e of effects) { scene.add(e.object); keep(e); }
 
   const kinds = [...props.keys()].sort();
@@ -225,13 +242,23 @@ export async function loadCabin(anisotropy: number): Promise<Cabin> {
     }
   };
 
+  const cat = scene.children.filter((o) => o.name === "kedi");
   let env: T.WebGLRenderTarget | null = null;
+  let seen = 0, stirred = -Infinity;
   return {
     scene, boxes, dress,
     tick(s, still) {
-      shared.uFlicker.value = still ? 1 : 1 + 0.1 * Math.sin(s * 9.1) * Math.sin(s * 3.7) + 0.07 * Math.sin(s * 17.3 + 1) + 0.05 * Math.sin(s * 5.3);
+      seen = s;
+      const since = s - stirred;
+      flare.value = still || since > 6 ? 0 : Math.min(1, since * 4) * Math.exp(-since * 0.75);
+      shared.uFlicker.value = still ? 1 : 1 + flare.value * 0.55 + 0.1 * Math.sin(s * 9.1) * Math.sin(s * 3.7) + 0.07 * Math.sin(s * 17.3 + 1) + 0.05 * Math.sin(s * 5.3);
       for (const e of effects) e.tick(still ? 1.3 : s);
+      snowy.tick(s);
+      if (!still) pines.tick(s);
+      // Uyuyan kedi: üç saniyede bir soluk.
+      for (const o of cat) o.scale.y = still ? 1 : 1 + 0.022 * Math.sin((s * 2 * Math.PI) / 3);
     },
+    flare: () => { stirred = seen; },
     reflect(r) {
       // Parlak yüzeylerin yansıması odanın kendisinden çekilir.
       const p = new T.PMREMGenerator(r);

@@ -1,6 +1,7 @@
 // Rust komutlarının TypeScript karşılıkları (src-tauri/src/views.rs, commands.rs ile birebir).
 import { k, t, type Lang } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
+import type { RoomData } from "./room/layout";
 
 export type Tier = "bronze" | "silver" | "gold";
 export interface Tiers { bronze: number; silver: number; gold: number }
@@ -72,6 +73,11 @@ export const api = {
   setAchievementNote: (gameId: string, apiName: string, note: string) => invoke<void>("set_achievement_note", { gameId, apiName, note }),
   /** İkisi de boşsa siler. */
   setGameReview: (gameId: string, rating: number | null, review: string) => invoke<void>("set_game_review", { gameId, rating, review }),
+  room: () => invoke<RoomData>("get_room"),
+  /** Platin kitabının içindeki not; boş not siler. */
+  setRoomNote: (gameId: string, note: string) => invoke<void>("set_room_note", { gameId, note }),
+  /** Şöminenin üstündeki oyun; `null`: en yeni platin. */
+  setRoomHero: (gameId: string | null) => invoke<void>("set_room_hero", { gameId }),
   setGameHidden: (gameId: string, hidden: boolean) => invoke<void>("set_game_hidden", { gameId, hidden }),
   searchUnlocked: (query: string) => invoke<AchCard[]>("search_unlocked", { query }),
   saveProfile: (edit: ProfileEdit) => invoke<void>("save_profile", { edit }),

@@ -7,14 +7,24 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { METAL } from "../../medal/Medal";
 import type { GameRow } from "../api";
 import plan from "./assets/cabin.json";
+import { makeBook, type Pages } from "./book";
 import { loadCabin } from "./cabin";
 import { coverTexture } from "./covers";
-import { ENTRANCE, EYE, facing, nearTurn, settle, step, type Pose } from "./layout";
+import { ENTRANCE, EYE, facing, nearTurn, seated, settle, step, type Foot, type Pose, type Spot } from "./layout";
+import { openSound } from "./sound";
 
 export interface RoomEvents {
   /** İmlecin (ya da ekranın ortasının) gösterdiği göz. */
   onHover: (slot: number | null) => void;
+  /** İmlecin gösterdiği eşya: `plan.spots`taki sırası. */
+  onSpot: (spot: number | null) => void;
   onPick: (slot: number) => void;
+  /** Açık kitabın not sayfasına basıldı. */
+  onNote: () => void;
+  /** Oturuldu, dürbüne geçildi ya da kalkıldı. */
+  onSeat: (id: string | null) => void;
+  /** Plak çalıyor mu. */
+  onMusic: (playing: boolean) => void;
   /** Bir oyunun karşısındayken yürümeye başlandı ya da boşluğa basıldı. */
   onLeave: () => void;
   onLock: (locked: boolean) => void;
@@ -24,12 +34,25 @@ export interface RoomEvents {
 export interface RoomView {
   /** Gözlere sırayla konacak oyunlar. */
   show: (games: GameRow[]) => void;
+  /** Gözün karşısına geçer, oyunu raftan alıp açar; null: yerine koyar. */
   face: (slot: number | null, instant?: boolean) => void;
+  /** Açık kitabın sayfaları. */
+  write: (slot: number, pages: Pages) => void;
+  /** Eşyayı kullanır: oturur, plağı çalar, ateşi karıştırır. */
+  use: (spot: number) => void;
+  /** Oturuyorsa kalkar. */
+  stand: () => void;
+  mute: (on: boolean) => void;
   pose: () => Pose;
   dispose: () => void;
 }
 
-const WALK = 1.75, RUN = 3.1, REACH = 5.5;
+const WALK = 1.75, RUN = 3.1, REACH = 5.5, NEARBY = 3.6;
+/** Dürbünün görüş açısı. */
+const SCOPE = 13;
+const SPOTS = plan.spots as Spot[];
+/** Halının üstü: adım sesi yumuşar. */
+const onRug = (p: Foot) => (p.floor > 2 ? Math.hypot(p.x + 2.3, p.z - 2.3) < 1.2 : Math.abs(p.x + 0.1) < 1.6 && Math.abs(p.z + 1.9) < 1.1);
 const KEYS: Record<string, [number, number]> = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
@@ -49,20 +72,25 @@ function trophy() {
   return g;
 }
 
-export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still: boolean; from?: Pose }): Promise<RoomView> {
+export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still: boolean; muted: boolean; from?: Pose }): Promise<RoomView> {
   const renderer = new T.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   const canvas = renderer.domElement;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  let cabin: Awaited<ReturnType<typeof loadCabin>>;
+  renderer.toneMapping = T.AgXToneMapping;
+  renderer.toneMappingExposure = 1.5;
+  let loaded: Awaited<ReturnType<typeof loadCabin>> | undefined;
   try {
-    cabin = await loadCabin(aniso);
+    loaded = await loadCabin(aniso);
+    loaded.dress(plan.slots.map((_, i) => i));
+    loaded.tick(1.3, true);
+    loaded.reflect(renderer);
   } catch (e) {
+    loaded?.dispose();
     renderer.dispose();
     throw e;
   }
-  renderer.toneMapping = T.AgXToneMapping;
-  renderer.toneMappingExposure = 1.5;
-  const camera = new T.PerspectiveCamera(60, 1, 0.05, 40);
+  const cabin = loaded;
+  const camera = new T.PerspectiveCamera(60, 1, 0.05, 140);
   camera.rotation.order = "YXZ";
   const { scene, boxes } = cabin;
 
@@ -76,6 +104,11 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
   cups.frustumCulled = false;
   scene.add(cups);
 
+  // Biri yerine dönerken öbürü açılır.
+  const books = [makeBook(aniso), makeBook(aniso)];
+  for (const b of books) scene.add(b.object);
+  const sound = openSound(opts.muted);
+
   const composer = new EffectComposer(renderer, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 }));
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new T.Vector2(1, 1), 0.16, 0.55, 1.05);
@@ -86,6 +119,10 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
   let goal: Pose | null = null;
   let at: number | null = null;
   let hover: number | null = null;
+  let spot: number | null = null;
+  /** Oturulan yer ve kalkınca dönülecek nokta. */
+  let seat: { id: string; back: Foot } | null = null;
+  let fov = 60;
   let games: GameRow[] = [];
   let shown = 0;
   let gone = false;
@@ -123,42 +160,83 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
     until = performance.now() + 1000;
   };
 
+  const bookAt = (slot: number) => books.find((b) => b.slot === slot);
+  const shut = () => { for (const b of books) b.close(opts.still); };
   /** Yürüyüşe dönüş: raf önünde göz hizası alçalmış ya da eşyaya sokulmuş olabilir. */
   const release = () => {
     if (at === null) return;
+    shut();
     const s = plan.slots[at];
     const back = step(settle(cam, plan), s.face[0] * 0.45, s.face[2] * 0.45, plan);
     leaving = true;
-    goal = { ...back, y: EYE, yaw: cam.yaw, pitch: 0 };
+    goal = { ...back, y: back.floor + EYE, yaw: cam.yaw, pitch: 0 };
     at = null;
+  };
+  const stand = () => {
+    if (!seat) return;
+    leaving = true;
+    // Dürbünden kalkınca içeri dönülür, bakış yönü değişmez.
+    goal = { ...seat.back, y: seat.back.floor + EYE, yaw: cam.yaw, pitch: 0 };
+    if (seat.id === "scope") Object.assign(cam, goal);
+    seat = null;
+    on.onSeat(null);
+  };
+  const use = (i: number) => {
+    const s = SPOTS[i];
+    wake();
+    until = performance.now() + 4000;
+    if (s.id === "music") return on.onMusic(sound.music());
+    if (s.id === "fire") { cabin.flare(); return sound.play("flare"); }
+    if (s.id === "cat") return sound.play("purr");
+    const back = seat?.back ?? settle(cam, plan);
+    seat = { id: s.id, back };
+    leaving = false;
+    held.clear();
+    speed.set(0, 0);
+    goal = seated(s, back.floor);
+    if (opts.still || s.id === "scope") { Object.assign(cam, goal); goal = null; }
+    on.onSeat(s.id);
   };
   const leave = () => { if (at !== null) { release(); on.onLeave(); } };
 
   const ray = new T.Raycaster();
   ray.far = REACH;
+  const spotBoxes = SPOTS.map((s) => new T.Box3().setFromCenterAndSize(new T.Vector3(...(s.at as [number, number, number])), new T.Vector3(...(s.size as [number, number, number]))));
+  const point = new T.Vector3();
   const aim = () => {
     ray.setFromCamera(locked() ? new T.Vector2() : pointer, camera);
+    const free = at === null && seat?.id !== "scope";
     const hit = ray.intersectObjects(boxes.filter((b, i) => {
-      // Rafın yanından ya da arkasından bakınca kutu görünmez, seçilmez de.
+      // Rafın yanından ya da arkasından bakınca kutu görünmez, seçilmez de; üst kattan da alınmaz.
       const s = plan.slots[i];
       const [x, z] = [cam.x - s.at[0], cam.z - s.at[2]];
-      return b.visible && x * s.face[0] + z * s.face[2] > 0.2 * Math.hypot(x, z);
+      return b.visible && seat?.id !== "scope" && Math.abs(cam.y - s.at[1]) < 1.9 && x * s.face[0] + z * s.face[2] > 0.2 * Math.hypot(x, z);
     }), false)[0];
-    const next = hit ? boxes.indexOf(hit.object as (typeof boxes)[number]) : null;
+    let far = hit?.distance ?? NEARBY, thing: number | null = null;
+    if (free) SPOTS.forEach((s, i) => {
+      const lift = s.at[1] - cam.floor;
+      if (lift < 0 || lift > 2 || (seat && Math.hypot(s.at[0] - cam.x, s.at[2] - cam.z) < 0.7) || !ray.ray.intersectBox(spotBoxes[i], point)) return;
+      const d = point.distanceTo(camera.position);
+      if (d < far) { far = d; thing = i; }
+    });
+    const page = at === null ? null : bookAt(at)?.hit(ray) ?? null;
+    const next = hit && thing === null && !page ? boxes.indexOf(hit.object as (typeof boxes)[number]) : null;
+    if (thing !== spot) on.onSpot((spot = thing));
+    canvas.style.cursor = next === null && spot === null && page !== "left" ? "" : "pointer";
     if (next === hover) return;
     if (hover !== null) boxes[hover].material.color.setScalar(LIT);
     hover = next;
     if (hover !== null) boxes[hover].material.color.setScalar(POINTED);
-    canvas.style.cursor = hover === null ? "" : "pointer";
     on.onHover(hover);
   };
 
   const look = (dx: number, dy: number, k: number) => {
     if (at !== null || leaving) return;
+    if (seat) { if (goal) Object.assign(cam, goal); }
     goal = null;
-    cam.y = EYE;
-    cam.yaw -= dx * k;
-    cam.pitch = Math.min(1.2, Math.max(-1.2, cam.pitch - dy * k));
+    const zoom = seat?.id === "scope" ? 0.22 : 1;
+    cam.yaw -= dx * k * zoom;
+    cam.pitch = Math.min(1.2, Math.max(-1.2, cam.pitch - dy * k * zoom));
     wake();
   };
   const place = (e: MouseEvent) => {
@@ -184,10 +262,14 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
     drag = null;
     if (!d || d.far > 6 || (e.target !== canvas && !locked())) return;
     aim();
+    // Açık kitap arkasındaki rafı örter.
+    const page = at === null ? null : bookAt(at)?.hit(ray) ?? null;
+    if (page) return page === "left" ? on.onNote() : undefined;
     if (hover !== null && hover !== at) {
       if (locked()) document.exitPointerLock();
       return on.onPick(hover);
     }
+    if (spot !== null) return use(spot);
     if (at !== null) return leave();
     // Fareyle bakmak için imleç odaya bırakılır; izin çıkmazsa sürükleyerek bakılır.
     if (!locked()) void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
@@ -196,16 +278,22 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
   listen(document, "pointerlockchange", () => { drag = null; on.onLock(locked()); });
   listen(window, "keydown", (e: KeyboardEvent) => {
     run = e.shiftKey;
+    if ((e.target as Element | null)?.closest?.("input, textarea")) return;
     if (!(e.code in KEYS) || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
     // Bir oyunun karşısında sağ ve sol ok komşu platine geçer; onu React karşılar.
     if (at !== null && (e.code === "ArrowLeft" || e.code === "ArrowRight")) return;
     e.preventDefault();
     held.add(e.code);
+    stand();
     leave();
     wake();
   });
   listen(window, "keyup", (e: KeyboardEvent) => { run = e.shiftKey; held.delete(e.code); });
-  listen(window, "blur", () => { held.clear(); drag = null; });
+  // Küçültülünce çizim durur; ses de beklemeden susmalı.
+  const rest = () => sound.rest(!document.hasFocus() || document.hidden);
+  listen(window, "blur", () => { held.clear(); drag = null; rest(); });
+  listen(window, "focus", rest);
+  listen(document, "visibilitychange", rest);
   let lost = false;
   listen(canvas, "webglcontextlost", (e: Event) => { e.preventDefault(); lost = true; });
   listen(canvas, "webglcontextrestored", () => { lost = false; cabin.reflect(renderer); });
@@ -219,7 +307,7 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
     composer.setSize(w, h);
     camera.aspect = w / h;
     // Dar pencerede de odanın genişliği görünsün.
-    camera.fov = Math.min(78, Math.max(58, (2 * Math.atan(Math.tan(0.72) / camera.aspect) * 180) / Math.PI));
+    fov = Math.min(78, Math.max(58, (2 * Math.atan(Math.tan(0.72) / camera.aspect) * 180) / Math.PI));
     camera.updateProjectionMatrix();
     until = performance.now() + 1000;
   };
@@ -227,19 +315,22 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
 
   const advance = (dt: number) => {
     let x = 0, y = 0;
-    if (at === null && !leaving) for (const k of held) { x += KEYS[k][0]; y += KEYS[k][1]; }
+    if (at === null && !seat && !leaving) for (const k of held) { x += KEYS[k][0]; y += KEYS[k][1]; }
     const len = Math.hypot(x, y) || 1;
     const v = run ? RUN : WALK;
     speed.lerp(new T.Vector2((x / len) * v, (y / len) * v), ease(11, dt));
     const pace = speed.length();
-    if (at === null && pace > 0.01) {
+    if (at === null && !seat && !leaving && pace > 0.01) {
       if (goal && (x || y)) goal = { ...goal, x: cam.x, z: cam.z };
       const [s, c] = [Math.sin(cam.yaw), Math.cos(cam.yaw)];
       const p = step(cam, (speed.x * c - speed.y * s) * dt, (-speed.x * s - speed.y * c) * dt, plan);
-      cam.x = p.x;
-      cam.z = p.z;
-      if (goal) { goal.x = p.x; goal.z = p.z; }
-      stride += pace * dt;
+      if (Math.hypot(p.x - cam.x, p.z - cam.z) > 0.002) {
+        const steps = Math.floor(stride / 0.71);
+        stride += pace * dt;
+        if (Math.floor(stride / 0.71) > steps) sound.step(onRug(p));
+      }
+      Object.assign(cam, p);
+      if (goal) { goal.x = p.x; goal.z = p.z; goal.y = p.floor + EYE; }
     }
     if (goal) {
       const k = opts.still ? 1 : ease(4.6, dt);
@@ -254,7 +345,14 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
         if (goal) { cam.x = goal.x; cam.z = goal.z; }
       }
     }
-    const bob = opts.still || at !== null ? 0 : Math.sin(stride * 4.4) * 0.016 * Math.min(1, pace / WALK);
+    // Merdivende göz basamak basamak değil, yumuşakça yükselir.
+    if (!goal && at === null && !seat) cam.y += (cam.floor + EYE - cam.y) * ease(9, dt);
+    const wide = seat?.id === "scope" ? SCOPE : fov;
+    if (Math.abs(camera.fov - wide) > 0.01) {
+      camera.fov += (wide - camera.fov) * (opts.still || Math.abs(camera.fov - wide) < 0.05 ? 1 : ease(5, dt));
+      camera.updateProjectionMatrix();
+    }
+    const bob = opts.still || at !== null || seat ? 0 : Math.sin(stride * 4.4) * 0.016 * Math.min(1, pace / WALK);
     camera.position.set(cam.x, cam.y + bob, cam.z);
     camera.rotation.set(cam.pitch, cam.yaw, 0);
   };
@@ -264,11 +362,18 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
     raf = requestAnimationFrame(loop);
     // Uygulama arkadayken (oyun açıkken) ekran kartını meşgul etmez: son kare durur, ateş donar.
     const front = document.hasFocus();
+    rest();
     if (lost || document.hidden || (!front && now > until) || now - last < (front ? 1000 / 90 : 110)) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     advance(dt);
     cabin.tick(now / 1000, opts.still);
+    for (const b of books) if (b.slot !== null) {
+      const s = b.slot;
+      b.wear(boxes[s].material.map);
+      if (b.tick(dt)) boxes[s].visible = s < games.length;
+    }
+    sound.hear(cam);
     camera.updateMatrixWorld();
     aim();
     composer.render(dt);
@@ -276,10 +381,9 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
 
   host.prepend(canvas);
   size();
+  camera.fov = fov;
+  camera.updateProjectionMatrix();
   watch.observe(host);
-  cabin.dress(plan.slots.map((_, i) => i));
-  cabin.tick(1.3, true);
-  cabin.reflect(renderer);
   raf = requestAnimationFrame(loop);
 
   return {
@@ -293,9 +397,9 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
       let n = 0;
       boxes.forEach((b, i) => {
         wear(i, null);
-        b.visible = i < games.length;
+        b.visible = i < games.length && !bookAt(i);
         b.material.color.setScalar(LIT);
-        if (!b.visible) return;
+        if (i >= games.length) return;
         const s = plan.slots[i];
         const hero = s.kind === "hero";
         // Rafta kapağın sol alt köşesinin önünde, baş köşede çerçevenin altında durur.
@@ -315,7 +419,9 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
     },
     face(slot, instant) {
       if (slot === null) return release();
+      if (seat) { seat = null; on.onSeat(null); }
       at = slot;
+      cam.floor = 0;
       leaving = false;
       until = performance.now() + 4000;
       held.clear();
@@ -323,14 +429,27 @@ export async function openRoom(host: HTMLElement, on: RoomEvents, opts: { still:
       goal = facing(plan.slots[slot]);
       if (instant || opts.still) Object.assign(cam, goal);
       void dressBox(slot, 600);
+      const open = bookAt(slot);
+      for (const b of books) if (b !== open && b.slot !== null) b.close(opts.still);
+      // Hızlı geçişte ikisi de yoldaysa biri hemen yerine konur.
+      const book = open ?? books.find((b) => b.slot === null) ?? books[0];
+      if (book.slot !== null && book !== open) boxes[book.slot].visible = book.slot < games.length;
+      boxes[slot].visible = false;
+      book.open(slot, games[slot]?.gameId ?? "", plan.slots[slot], goal, !!instant || opts.still);
+      if (!instant) sound.play("page");
     },
-    pose: () => (goal && at === null ? { ...goal } : { ...cam, ...(at === null && settle(cam, plan)) }),
+    write: (slot, pages) => { bookAt(slot)?.write(pages); until = performance.now() + 1000; },
+    use, stand,
+    mute: (on_) => sound.mute(on_),
+    pose: () => (seat ? { ...seat.back, y: seat.back.floor + EYE, yaw: cam.yaw, pitch: 0 } : goal && at === null ? { ...goal } : { ...cam, ...(at === null && settle(cam, plan)) }),
     dispose() {
       gone = true;
       cancelAnimationFrame(raf);
       listeners.abort();
       watch.disconnect();
       if (locked()) document.exitPointerLock();
+      sound.dispose();
+      for (const b of books) b.dispose();
       boxes.forEach((_, i) => wear(i, null));
       cups.dispose();
       cup.dispose();
