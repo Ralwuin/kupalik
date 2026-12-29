@@ -1,18 +1,25 @@
 // Kupa odasının planı: hangi platin hangi göze konur, nerede yürünür, bir oyunun karşısında nerede durulur.
-// Ölçüler metre; x sağa, y yukarı, z girişten şömineye doğru azalır. Odanın kendisi art/cabin'de kurulur.
+// Ölçüler metre; x sağa, y yukarı, z cam cepheden kitaplığa doğru azalır. Odanın kendisi art/cabin'de kurulur.
 import type { GameRow } from "../api";
 import { hasRealDate } from "../profile/timeline";
 
 export type Vec3 = [number, number, number];
 /** Raftaki göz ya da şöminenin üstündeki baş köşe. `face`: gözün baktığı yön. En iyi yerler listenin başında. */
-export interface Slot { kind: string; w: number; h: number; at: number[]; face: number[]; fire: number[]; calm: number[] }
+export interface Slot { kind: string; w: number; h: number; at: number[]; face: number[]; /** Önünde durulan katın yüksekliği. */ floor: number }
 export interface Plan {
-  size: number[];
+  /** Üçgen gövde: tabanda yarı en, tepe yüksekliği. */
+  wall: number[];
+  /** Çatının ön ucu verandanın üstüne taşar: [yarı en, tepe, z]. */
+  slope: number[];
+  /** Verandanın yarı eni ve ön kenarı. */
+  deck: number[];
+  /** Kitaplığın yüzü. */
+  front: number;
   /** Eşyaların kapladığı yer: [x0, x1, z0, z1, y0, y1] */
   solids: number[][];
   /** Zeminin üstündeki katlar: [x0, x1, z0, z1, y] */
   floors: number[][];
-  /** +x yönünde çıkan merdiven: [x0, x1, z0, z1, boy] */
+  /** Kitaplığa doğru (-z) çıkan merdiven: [x0, x1, z0, z1, boy] */
   stair: number[];
 }
 /** `floor`: ayağın bastığı yükseklik; `y` gözün yüksekliği. */
@@ -26,8 +33,8 @@ export interface Exhibit { game: GameRow; /** Kaçıncı platin; tarihi bilinmey
 export interface RoomData { hero: string | null; notes: Record<string, string> }
 export const EYE = 1.62;
 /** Gezenin gövdesi: duvara ve eşyaya bundan fazla yaklaşılmaz. */
-const BODY = 0.24;
-export const ENTRANCE: Pose = { x: 0.15, y: EYE, z: 3.3, yaw: 0.06, pitch: 0.02, floor: 0 };
+const BODY = 0.24, HEAD = 1.6;
+export const ENTRANCE: Pose = { x: -0.1, y: EYE, z: 6.7, yaw: 0, pitch: 0.04, floor: 0 };
 
 /** Yeniden eskiye platinler; baş köşeye seçilen oyun en önde. Gizlenen oyunlar odaya girmez. */
 export function exhibits(rows: GameRow[], hero: string | null = null): Exhibit[] {
@@ -39,6 +46,9 @@ export function exhibits(rows: GameRow[], hero: string | null = null): Exhibit[]
   const first = all.find((e) => e.game.gameId === hero);
   return first ? [first, ...all.filter((e) => e !== first)] : all;
 }
+
+/** Platin olmayan oyunlar, ada göre; kitaplıkta sırtları görünür. */
+export const shelved = (rows: GameRow[]) => rows.filter((g) => !g.isPlatinum && !g.hidden).sort((a, b) => a.name.localeCompare(b.name));
 
 /** Baş köşe hep durur, öbür gözler sayfa sayfa değişir. */
 export const pageCount = (n: number, places: number) => Math.max(1, Math.ceil((n - 1) / (places - 1)));
@@ -55,13 +65,15 @@ function ground(x: number, z: number, floor: number, p: Plan): number | null {
   const on = [0];
   for (const [x0, x1, z0, z1, y] of p.floors) if (x >= x0 && x <= x1 && z >= z0 && z <= z1) on.push(y);
   const [x0, x1, z0, z1, rise] = p.stair;
-  if (x >= x0 && x <= x1 && z >= z0 && z <= z1) on.push((rise * (x - x0)) / (x1 - x0));
+  if (x >= x0 && x <= x1 && z >= z0 && z <= z1) on.push((rise * (z1 - z)) / (z1 - z0));
   const y = Math.max(...on.filter((v) => v <= floor + UP));
   return y < floor - DOWN ? null : y;
 }
 
+/** Eğik duvarın altında başın sığdığı en geniş yer; çatının önündeki verandada korkuluk. */
+const reach = (z: number, floor: number, p: Plan) => (z > p.slope[2] ? p.deck[0] : p.wall[0] * (1 - (floor + HEAD) / p.wall[1]) - 0.06);
 const blocked = (x: number, z: number, floor: number, p: Plan) =>
-  Math.abs(x) > p.size[0] - 0.1 - BODY || Math.abs(z) > p.size[1] - 0.1 - BODY || ground(x, z, floor, p) === null ||
+  Math.abs(x) > reach(z, floor, p) - BODY || z < p.front + BODY || z > p.deck[1] - BODY || ground(x, z, floor, p) === null ||
   p.solids.some(([x0, x1, z0, z1, y0, y1]) => x > x0 - BODY && x < x1 + BODY && z > z0 - BODY && z < z1 + BODY && y1 > floor + UP && y0 < floor + 1.7);
 
 /** Bir adım; engele çarpınca onun boyunca kayılır, merdivende yükselinir. */
@@ -88,7 +100,8 @@ export function settle({ x, z, floor }: Foot, plan: Plan): Foot {
 }
 
 /** Oturunca gözün yeri ve yönü. */
-export function seated(s: Spot, floor: number): Pose {
+export function seated(s: Spot, plan: Plan): Pose {
+  const floor = Math.max(0, ...plan.floors.map((f) => f[4]).filter((y) => y < s.at[1]));
   const [e, to] = [s.eye!, s.to!];
   const [dx, dy, dz] = [to[0] - e[0], to[1] - e[1], to[2] - e[2]];
   return { x: e[0], y: e[1], z: e[2], yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), floor };
@@ -101,8 +114,47 @@ export function facing(s: Slot): Pose {
   const [nx, nz] = [s.face[0] / len, s.face[2] / len];
   // Oyun ekranın ortasının biraz üstünde durur: altta künyesi var.
   const y = s.at[1] - (s.kind === "hero" ? 0.12 : 0.05);
-  return { x: s.at[0] + nx * far, y, z: s.at[2] + nz * far, yaw: Math.atan2(nx, nz), pitch: 0, floor: 0 };
+  return { x: s.at[0] + nx * far, y, z: s.at[2] + nz * far, yaw: Math.atan2(nx, nz), pitch: 0, floor: s.floor };
 }
 
 /** Açıyı en kısa yoldan döndürmek için `to`nun `from`a en yakın eşi. */
 export const nearTurn = (from: number, to: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+/** Raftaki sırt: oyunun kutusu ya da (game null) eski bir kitap. `y` altı, `x` ortası. */
+export interface Spine { x: number; y: number; w: number; h: number; d: number; tilt: number; game: number | null }
+const chance = (a: number, b: number) => { const v = Math.sin(a * 127.1 + b * 311.7 + 1.3) * 43758.5453; return v - Math.floor(v); };
+/** Öne dönük kapağın rafta kapladığı yarı en. */
+const COVER = 0.113;
+
+/** Kapakların arasını sırtlarla doldurur: oyunlar göz hizasındaki gözlere alfabetik dizilir, kalan gözlerde kitaplar durur. */
+export function shelve(bays: number[][], covers: Slot[], games: number, loft: number): Spine[] {
+  const fill = (n: number, isGame: boolean): Spine[] => {
+    const [x0, x1, y] = bays[n];
+    const mine = covers.filter((s) => s.kind !== "hero" && Math.abs(s.at[1] - y - 0.157) < 0.02 && s.at[0] > x0 && s.at[0] < x1).map((s) => s.at[0]).sort((a, b) => a - b);
+    const out: Spine[] = [];
+    [...mine, Infinity].forEach((c, k) => {
+      let x = k ? mine[k - 1] + COVER : x0;
+      const end = Math.min(c - COVER, x1), loose = !isGame && chance(n, k + 50) < 0.4 && end - x > 0.3;
+      for (let i = 0; ; i++) {
+        const [a, b, e] = [chance(n * 7 + k, i), chance(n * 7 + k + 0.5, i), chance(n * 7 + k + 0.7, i)];
+        const w = isGame ? 0.033 + a * 0.008 : 0.02 + a * 0.03, h = isGame ? 0.268 + b * 0.014 : 0.2 + b * 0.085;
+        if (x + w > end - (loose ? 0.11 : 0)) {
+          // Sıranın sonundaki kitap yanındakine yaslanır.
+          if (loose && i) out.push({ x: x + w / 2 + h * 0.13, y, w, h, d: 0.17, tilt: 0.26, game: null });
+          break;
+        }
+        out.push({ x: x + w / 2, y, w, h, d: isGame ? 0.178 + e * 0.01 : 0.14 + e * 0.045, tilt: 0, game: isGame ? 0 : null });
+        x += w + 0.0012;
+      }
+    });
+    return out;
+  };
+  const up = (n: number) => (bays[n][2] > loft ? loft : 0);
+  const far = (n: number) => Math.abs(bays[n][2] + 0.14 - up(n) - 1.35) + Math.abs(bays[n][0] + bays[n][1]) * 0.09 + (up(n) ? 0.5 : 0);
+  const order = bays.map((_, i) => i).sort((a, b) => far(a) - far(b));
+  const chosen: number[] = [];
+  for (let room = 0; room < games && order.length; ) { const n = order.shift()!; chosen.push(n); room += fill(n, true).length; }
+  let next = 0;
+  chosen.sort((a, b) => up(a) - up(b) || bays[b][2] - bays[a][2] || bays[a][0] - bays[b][0]);
+  return [...chosen.flatMap((n) => fill(n, true).map((s) => ({ ...s, game: next < games ? next++ : null }))), ...order.flatMap((n) => fill(n, false))];
+}

@@ -18,6 +18,9 @@ export function useKept<T>(screen: Screen, key: string, initial: T) {
   return [v, set] as const;
 }
 
+/** Ekran kapanırken bilinen değer için: o anda verilen durum artık kaydedilmez. */
+export const putKept = (screen: Screen, key: string, value: unknown) => { slot(screen)[key] = value; };
+
 /** Kaydırma yerini saklar; `ready` olunca (içerik çizilince) geri getirir. */
 export function useKeptScroll(screen: Screen, ref: RefObject<HTMLElement | null>, ready: boolean) {
   const done = useRef(false);

@@ -37,8 +37,8 @@ export function makeBook(anisotropy: number): Book {
     bake(m, "flat");
     return m;
   };
-  const cloth = mat(0x2a140c, 0.6), paper = mat(new T.Color(0.62, 0.5, 0.34), 1), art = mat(0xc9bba6, 0.42);
-  const pageLook = (side: T.Side) => mat(new T.Color(1.02, 0.86, 0.64), 0.95, side);
+  const cloth = mat(0x2a140c, 0.6), paper = mat(new T.Color(0.10, 0.075, 0.05), 1), art = mat(0xc9bba6, 0.42);
+  const pageLook = (side: T.Side) => mat(new T.Color(1, 0.94, 0.86), 0.95, side);
 
   const object = new T.Group();
   // Sırt x=0'da; kapalıyken kitap sağa, +x'e uzanır, ön yüzü +z'ye bakar.
@@ -65,7 +65,7 @@ export function makeBook(anisotropy: number): Book {
   const blank = () => {
     const c = Object.assign(document.createElement("canvas"), { width: 4, height: 4 });
     const x = c.getContext("2d")!;
-    x.fillStyle = "#efe4cd";
+    x.fillStyle = "#2b2119";
     x.fillRect(0, 0, 4, 4);
     return c;
   };

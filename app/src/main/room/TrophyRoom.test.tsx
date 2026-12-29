@@ -5,7 +5,7 @@ import plan from "./assets/cabin.json";
 import type { RoomEvents } from "./engine";
 import { TrophyRoom } from "./TrophyRoom";
 
-const room = vi.hoisted(() => ({ list: [] as unknown[], on: null as unknown, fail: false, wait: undefined as Promise<void> | undefined, view: { show: vi.fn(), face: vi.fn(), pose: vi.fn(), dispose: vi.fn(), write: vi.fn(), use: vi.fn(), stand: vi.fn(), mute: vi.fn() }, data: null as unknown }));
+const room = vi.hoisted(() => ({ list: [] as unknown[], on: null as unknown, from: undefined as unknown, fail: false, wait: undefined as Promise<void> | undefined, view: { show: vi.fn(), face: vi.fn(), pose: vi.fn(), dispose: vi.fn(), write: vi.fn(), use: vi.fn(), stand: vi.fn(), mute: vi.fn() }, data: null as unknown }));
 vi.mock("../store", async (orig) => ({ ...(await orig<object>()), loadGames: async () => room.list }));
 vi.mock("./pages", () => ({ notePage: (note: string) => note, cardPage: () => "kart" }));
 vi.mock("../games/card", async (orig) => ({ ...(await orig<object>()), loadArt: async () => null }));
@@ -15,7 +15,8 @@ vi.mock("../api", async (orig) => {
   return { ...m, api: { ...m.api, ...save, room: async () => { if (!room.data) throw "yok"; return room.data; }, game: async () => ({ achievements: [] }) } };
 });
 vi.mock("./engine", () => ({
-  openRoom: async (_: HTMLElement, on: unknown) => {
+  openRoom: async (_: HTMLElement, on: unknown, opts: { from?: unknown }) => {
+    room.from = opts.from;
     if (room.fail) throw new Error("WebGL yok");
     await room.wait;
     room.on = on;
@@ -65,6 +66,19 @@ test("stepping up to a platinum shows its plaque, arrows move on, Escape steps b
   expect(n.back).toHaveBeenCalled();
 });
 
+test("the other games stand on the shelves; pointing at one names it and clicking opens its page", async () => {
+  room.list = [g("Yeni", "2026-01-01T00:00:00Z"), { ...g("Portal", ""), isPlatinum: false, platinumAt: null, unlocked: 3 }, { ...g("Gizli", ""), isPlatinum: false, platinumAt: null, hidden: true }];
+  const { n } = await open();
+  const c = room.view.show.mock.calls;
+  expect((c[c.length - 1][1] as GameRow[]).map((x) => x.gameId)).toEqual(["Portal"]);
+  act(() => (room.on as RoomEvents).onSpine(0));
+  expect(screen.getByText(/Portal/).textContent).toContain("3 / 5");
+  act(() => (room.on as RoomEvents).onSpine(null));
+  expect(screen.queryByText(/Portal/)).toBeNull();
+  act(() => (room.on as RoomEvents).onOpen("Portal"));
+  expect(n.go).toHaveBeenCalledWith({ name: "game", gameId: "Portal" });
+});
+
 test("every platinum can be reached without a mouse", async () => {
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Eski" }));
@@ -95,6 +109,22 @@ test("coming back from a game returns to the same place, and leaving closes the 
   room.view.face.mockClear();
   await open(n);
   await vi.waitFor(() => expect(room.view.face).toHaveBeenCalledWith(1, true));
+});
+
+test("coming back from a game on the shelf, the visitor stands where they left", async () => {
+  const n = nav(), left = { x: 1, y: 4.6, z: -5, yaw: 0.4, pitch: 0, floor: 3.05 };
+  const a = await open(n);
+  room.view.pose.mockReturnValue(left);
+  a.unmount();
+  room.from = undefined;
+  await open(n);
+  await vi.waitFor(() => expect(room.from).toEqual(left));
+});
+
+test("when the graphics card gives up while walking, the room says so", async () => {
+  await open();
+  act(() => (room.on as RoomEvents).onFail());
+  expect(screen.getByText(/Oda bu bilgisayarda açılamadı/)).toBeTruthy();
 });
 
 test("when 3D cannot open the room says so and the list still works", async () => {

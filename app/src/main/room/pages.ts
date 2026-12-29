@@ -8,17 +8,17 @@ const HAND = '"Segoe Print", "Segoe Script", "Comic Sans MS", cursive';
 function paper(spine: "left" | "right"): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = Object.assign(document.createElement("canvas"), { width: W, height: H });
   const c = canvas.getContext("2d")!;
-  c.fillStyle = "#efe4cd";
+  c.fillStyle = "#2b2119";
   c.fillRect(0, 0, W, H);
   // Kâğıdın lifleri ve sırta doğru koyulaşan gölge.
   for (let i = 0; i < 900; i++) {
     const r = (k: number) => { const x = Math.sin(i * 12.9 + k * 78.2) * 43758.5; return x - Math.floor(x); };
-    c.fillStyle = `rgba(120, 84, 40, ${0.03 + r(3) * 0.05})`;
+    c.fillStyle = `rgba(235, 200, 150, ${0.012 + r(3) * 0.03})`;
     c.fillRect(r(1) * W, r(2) * H, 2 + r(4) * 14, 1.5);
   }
   const g = spine === "left" ? c.createLinearGradient(0, 0, 150, 0) : c.createLinearGradient(W, 0, W - 150, 0);
-  g.addColorStop(0, "rgba(60, 34, 12, .42)");
-  g.addColorStop(1, "rgba(60, 34, 12, 0)");
+  g.addColorStop(0, "rgba(0, 0, 0, .5)");
+  g.addColorStop(1, "rgba(0, 0, 0, 0)");
   c.fillStyle = g;
   c.fillRect(0, 0, W, H);
   return [canvas, c];
@@ -36,7 +36,7 @@ export function notePage(note: string, empty: string, player: string): HTMLCanva
     lines = wrap(text, width, 99, (s) => c.measureText(s).width);
     if (lines.length * size * 1.62 <= room && !lines.some((l) => l.endsWith("…"))) break;
   }
-  c.fillStyle = note.trim() ? "#33251a" : "rgba(80, 58, 36, .5)";
+  c.fillStyle = note.trim() ? "#e4d3b6" : "rgba(228, 211, 182, .42)";
   const step = size * 1.62;
   const top = PAD + (room - lines.length * step) * 0.42 + size;
   lines.forEach((l, i) => c.fillText(l, PAD, top + i * step));
@@ -53,7 +53,7 @@ export function cardPage(name: string, art: HTMLImageElement | null, facts: [str
   // Kart sayfaya yapıştırılmış durur.
   const [x, y, w, h] = [58, 52, W - 104, H - 104];
   c.save();
-  c.shadowColor = "rgba(50, 28, 8, .55)";
+  c.shadowColor = "rgba(0, 0, 0, .6)";
   c.shadowBlur = 22;
   c.shadowOffsetY = 7;
   c.fillStyle = "#0a0908";

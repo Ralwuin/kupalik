@@ -1,6 +1,6 @@
 import { t } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { api, errorText } from "../api";
+import { api, errorText, type GameRow } from "../api";
 import { cardFacts, cardOf, loadArt } from "../games/card";
 import type { Nav } from "../nav";
 import { fmtDate, fmtPlaytime } from "../format";
@@ -9,11 +9,11 @@ import { useRev } from "../rev";
 import { loadGames, loadProfile } from "../store";
 import { useLoad } from "../useLoad";
 import { EmptyState, ErrorState, Loading } from "../ui/States";
-import { useKept } from "../ui/useKept";
+import { putKept, useKept } from "../ui/useKept";
 import plan from "./assets/cabin.json";
 import type { RoomView } from "./engine";
 import { HeroPicker } from "./HeroPicker";
-import { exhibits, indexOf, onPage, pageCount, placeOf, type Exhibit, type Pose, type RoomData } from "./layout";
+import { exhibits, indexOf, onPage, pageCount, placeOf, shelved, type Exhibit, type Pose, type RoomData } from "./layout";
 import { cardPage, notePage } from "./pages";
 import "./room.css";
 
@@ -24,13 +24,13 @@ const muted = () => { try { return localStorage.getItem(MUTED) === "1"; } catch 
 
 /** Üstüne gelinen eşyayla ne yapılır. */
 const doing = (id: string, playing: boolean): string => ({
-  window: t("Pencerenin önüne otur"), sofa: t("Kanepeye otur"), armchair: t("Koltuğa otur"), alcove: t("Yuvarlak pencerenin önüne otur"), reading: t("Kütüphanedeki koltuğa otur"),
-  music: playing ? t("Müziği durdur") : t("Müziği aç"), fire: t("Ateşi karıştır"), scope: t("Dürbünle bak"), cat: t("Kediyi sev"),
+  sofa: t("Kanepeye otur"), armchair: t("Ateşin yanındaki koltuğa otur"), rocker: t("Sallanan koltuğa otur"), reading: t("Üst kattaki koltuğa otur"), porch: t("Verandadaki masaya otur"),
+  music: playing ? t("Müziği durdur") : t("Müziği aç"), fire: t("Ateşi karıştır"),
 })[id] ?? "";
 
 const still = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-/** Platinlerin raflarda durduğu, birinci şahıstan gezilen dağ evi. */
+/** Oyunların kitaplığında durduğu, birinci şahıstan gezilen orman evi: platinlerin kapağı, öbürlerinin sırtı görünür. */
 export function TrophyRoom({ nav }: { nav: Nav }) {
   // Notlar ve baş köşe okunamazsa oda yine açılır.
   const writes = useRef(0);
@@ -40,7 +40,8 @@ export function TrophyRoom({ nav }: { nav: Nav }) {
   useEffect(() => { if (data && data[2] === writes.current) setMine(data[1]); }, [data]);
   const hero = (mine ?? data?.[1])?.hero ?? null;
   const list = useMemo(() => exhibits(data?.[0] ?? [], hero), [data, hero]);
-  if (data && list.length > 0) return <Room list={list} mine={mine} setMine={setMine} writes={writes} nav={nav} />;
+  const rest = useMemo(() => shelved(data?.[0] ?? []), [data]);
+  if (data && list.length > 0) return <Room list={list} rest={rest} mine={mine} setMine={setMine} writes={writes} nav={nav} />;
   return (
     <Outside nav={nav}>
       {error ? <ErrorState message={error} onRetry={() => reload()} /> : !data ? <Loading /> : <EmptyState>{t("Henüz platin yok. Bir oyunun bütün başarımlarını açınca burada görünür.")}</EmptyState>}
@@ -69,9 +70,9 @@ function useKeys(f: (e: KeyboardEvent) => void) {
   }, []);
 }
 
-function Room({ list, mine, setMine, writes, nav }: { writes: RefObject<number>; list: Exhibit[]; mine: RoomData | null; setMine: (f: (m: RoomData | null) => RoomData | null) => void; nav: Nav }) {
+function Room({ list, rest, mine, setMine, writes, nav }: { writes: RefObject<number>; list: Exhibit[]; rest: GameRow[]; mine: RoomData | null; setMine: (f: (m: RoomData | null) => RoomData | null) => void; nav: Nav }) {
   const [picked, setPicked] = useKept<string | null>(nav.screen, "picked", null);
-  const [pose, setPose] = useKept<Pose | undefined>(nav.screen, "pose", undefined);
+  const [pose] = useKept<Pose | undefined>(nav.screen, "pose", undefined);
   const at = list.findIndex((e) => e.game.gameId === picked);
   const near = at >= 0 ? list[at] : null;
   const pages = pageCount(list.length, PLACES);
@@ -85,6 +86,7 @@ function Room({ list, mine, setMine, writes, nav }: { writes: RefObject<number>;
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [hover, setHover] = useState<number | null>(null);
   const [thing, setThing] = useState<number | null>(null);
+  const [spine, setSpine] = useState<number | null>(null);
   const [seat, setSeat] = useState<string | null>(null);
   const [playing, setPlaying] = useState(true);
   const [quiet, setQuiet] = useState(muted);
@@ -100,6 +102,8 @@ function Room({ list, mine, setMine, writes, nav }: { writes: RefObject<number>;
   const leave = useCallback(() => setPicked(null), [setPicked]);
   const pick = useRef(go);
   pick.current = (slot) => go(indexOf(slot, page, PLACES));
+  const read = useRef((_: string) => {});
+  read.current = (gameId) => nav.go({ name: "game", gameId });
   const start = useRef(pose);
   const noteField = useRef<HTMLTextAreaElement>(null);
 
@@ -108,8 +112,8 @@ function Room({ list, mine, setMine, writes, nav }: { writes: RefObject<number>;
     // three.js yalnızca odaya girilince yüklenir.
     import("./engine")
       .then((m) => live && host.current ? m.openRoom(host.current, {
-        onHover: setHover, onSpot: setThing, onPick: (s) => pick.current(s), onNote: () => noteField.current?.focus(), onLeave: leave, onLock: setLocked, onSeat: setSeat, onMusic: setPlaying, onMove: () => setMoved(true),
-      }, { still: still(), muted: muted(), from: start.current }) : null)
+        onHover: setHover, onSpot: setThing, onPick: (s) => pick.current(s), onSpine: setSpine, onOpen: (id) => read.current(id), onNote: () => noteField.current?.focus(), onLeave: leave, onLock: setLocked, onSeat: setSeat, onMusic: setPlaying, onMove: () => setMoved(true), onFail: () => live && setState("failed"),
+      }, { still: still(), muted: muted(), from: start.current, live: () => live }) : null)
       .then((v) => {
         if (!v) return;
         if (!live) return v.dispose();
@@ -122,15 +126,15 @@ function Room({ list, mine, setMine, writes, nav }: { writes: RefObject<number>;
       });
     return () => {
       live = false;
-      if (view.current) setPose(view.current.pose());
+      if (view.current) putKept(nav.screen, "pose", view.current.pose());
       view.current?.dispose();
       view.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (state === "ready") view.current?.show(here.map((e) => e.game));
-  }, [state, here]);
+    if (state === "ready") view.current?.show(here.map((e) => e.game), rest);
+  }, [state, here, rest]);
   const first = useRef(true);
   const slot = spot?.slot ?? null;
   useEffect(() => {
@@ -162,7 +166,7 @@ function Room({ list, mine, setMine, writes, nav }: { writes: RefObject<number>;
     };
     void put(null).then(() => art).then((img) => { if (img && live) return put(img); }).catch((e: unknown) => console.error("room card", e));
     return () => { live = false; };
-  }, [state, g?.gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state, g?.gameId, g?.name, g?.playtimeMinutes, g?.platinumAt, near?.no]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (slot === null || !g || inside?.id !== g.gameId) return;
     view.current?.write(slot, { left: notePage(note, t("Bu sayfa senin. Buraya bir not bırak."), inside.player), right: inside.card });
@@ -221,10 +225,10 @@ function Room({ list, mine, setMine, writes, nav }: { writes: RefObject<number>;
     g.platinumAt && hasRealDate(g.platinumAt) && fmtDate(g.platinumAt),
     g.playtimeMinutes > 0 && t("{time} oynandı", { time: fmtPlaytime(g.playtimeMinutes) }),
   ].filter((x): x is string => !!x);
-  const pointed = near ? "" : hover !== null ? here[hover]?.game.name ?? "" : thing !== null ? doing(plan.spots[thing].id, playing) : "";
+  const pointed = near ? "" : hover !== null ? here[hover]?.game.name ?? "" : thing !== null ? doing(plan.spots[thing].id, playing) : spine !== null && rest[spine] ? rest[spine].name + (rest[spine].total ? ` · ${rest[spine].unlocked} / ${rest[spine].total}` : "") : "";
 
   return (
-    <div className={`room ${near ? "near" : ""} ${seat === "scope" ? "scope" : ""} ${moved ? "moved" : ""} ${state}`}>
+    <div className={`room ${near ? "near" : ""} ${moved ? "moved" : ""} ${state}`}>
       <div className="view" ref={host} aria-hidden />
       <div className="shade" aria-hidden />
       {state === "loading" && <Loading />}

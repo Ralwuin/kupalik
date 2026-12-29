@@ -32,12 +32,8 @@
 .pstep.hush { position: absolute; right: 18px; top: 58px; filter: drop-shadow(0 0 6px #000); }
 .pstep.hush svg { width: 24px; height: 24px; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Dürbün: yuvarlak görüş, çevresi karanlık. */
-.scope::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle closest-side at 50% 50%, transparent 86%, rgba(0, 0, 0, .7) 90%, #000 93%); }
-.scope .room-hint, .scope .room-head, .scope .hush { z-index: 1; }
-
 .plaque { position: absolute; left: 0; right: 0; bottom: 0; padding: 56px 28px 20px; display: grid; grid-template-columns: 40px minmax(180px, 1fr) minmax(260px, 420px) auto 40px; align-items: center; gap: 4px 22px; background: linear-gradient(transparent, rgba(0, 0, 0, .9) 42%); animation: room-in .5s .5s both; }
-.plaque .who { min-width: 0; }
+.plaque .who { display: block; min-width: 0; }
 .plaque h2 { margin: 0; font-size: 24px; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .plaque .who p { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 5px 0 0; color: var(--t2); font-size: 14px; }
 .plaque .jot { display: flex; align-items: center; gap: 10px; margin: 0; }

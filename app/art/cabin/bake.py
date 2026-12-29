@@ -1,12 +1,12 @@
 """Işığı yüzeylere pişirir ve uygulamanın okuduğu dosyaları yazar.
 
-İki katman ayrı pişer: ateş (uygulamada titrer) ve lambalar (durgun).
-Büyük düz yüzeyler ışık haritasına (kabuk, üst kat ve şömine, eşya, kapak kutuları), sık örülü parçalar köşe başına pişer.
-Oda ve eşya kutular yokken pişer: boş kalan gözün arkası karanlık olmasın.
+İki katman ayrı pişer: ateş (uygulamada titrer), lambalar ve akşam göğü (durgun).
+Üç ışık haritası var: 0 kabuk (duvar, zemin, veranda, halı; yerleri house.py'de belli), 1 kitaplık duvarı (düz karşıdan), 2 kalan
+seyrek örülü her şey. Sık örülü parçaların ışığı köşelerine pişer. Oyunlar ve kapaklar uygulamada dizilir, ışığı 1. haritadan alır.
 
 cabin.bin, gzip'li; köşe başına 32 bayt (küçük uçlu):
   konum int16x3 (/2000 m; dışarısı /400) + boş int16 | normal int8x3 + boş | renk uint8x3 + boş
-  uv int16x2 (/1024) | ışık uv uint16x2 (/65535) | ateş uint8x3 + boş | lamba uint8x3 + boş
+  uv int16x2 (/meshes[].uv) | ışık uv uint16x2 (/65535) | ateş uint8x3 + boş | lamba uint8x3 + boş
 ardından uint32 üçgen dizini. Işık = (değer / 255)^3 * LIGHT_MAX.
 Eksen: Blender (x, y, z) -> uygulama (x, z, -y)."""
 import gzip
@@ -22,39 +22,17 @@ import numpy as np
 
 OUT = Path(__file__).parents[2] / "src/main/room/assets"
 DRAFT = "taslak" in sys.argv  # hızlı deneme: çeyrek boy harita, az örnek
-SIZE = 1024 if DRAFT else 2048
+SIZES = [tuple(v // (2 if DRAFT else 1) for v in p) for p in ((3072, 1920), (2048, 2048), (2048, 2048))]
 LIGHT_MAX = 8.0
 SAMPLES = 24 if DRAFT else 64  # kalan kumu gürültü giderici alır
 SPARSE = .0016  # köşe başına m²: bundan seyrekse harita gerekir
-UNLIT = {"glow", "ember", "outside"}
-SHELL = ("oda.",)
-UPPER = ("kat.", "pencere.", "somine.", "kutup.")
-FAR = ("dis.",)
+UNLIT = {"ember", "ground"}
+CORNERS = {"steel", "wax", "bark"}  # ince parçalar: ışıkları hep köşelerine pişer
+WALL = ("kitap.", "bas.")
 
 
 def say(*a):
     print("PISIR", *a, flush=True)
-
-
-def cull(obs, W, D):
-    """Odadan hiç görünmeyen yüzler: tomrukların arkası, zeminin altı, taşların sırtı."""
-    for o in obs:
-        if not o.name.startswith(("oda.", "somine.stone")):
-            continue
-        bm = bmesh.new()
-        bm.from_mesh(o.data)
-        dead = []
-        for f in bm.faces:
-            c, n = f.calc_center_median(), f.normal
-            if o.name.startswith("oda."):
-                hidden = c.z < -.004 or abs(c.x) > W + .075 or abs(c.y) > D + .075 or (c.z > 4.35 and n.z > .5)
-            else:
-                hidden = n.y > .6 or c.y > D - .02
-            if hidden:
-                dead.append(f)
-        bmesh.ops.delete(bm, geom=dead, context="FACES")
-        bm.to_mesh(o.data)
-        bm.free()
 
 
 def area(o):
@@ -69,6 +47,7 @@ def only(obs):
 
 
 def unwrap(obs, size):
+    """Her nesneye kendi ışık yeri açılır."""
     for o in obs:
         o.data.uv_layers.new(name="Light")
         o.data.uv_layers.active = o.data.uv_layers["Light"]
@@ -78,7 +57,7 @@ def unwrap(obs, size):
     bpy.ops.uv.smart_project(angle_limit=math.radians(70), island_margin=0, area_weight=0, correct_aspect=True, scale_to_bounds=False)
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.average_islands_scale()
-    bpy.ops.uv.pack_islands(rotate=True, rotate_method="CARDINAL", margin_method="FRACTION", margin=2.0 / size, shape_method="AABB")
+    bpy.ops.uv.pack_islands(rotate=True, rotate_method="CARDINAL", margin_method="FRACTION", margin=2.0 / size[0], shape_method="AABB")
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
@@ -109,15 +88,11 @@ def target(obs, img):
         nt.nodes.active = n
 
 
-def sizes():
-    return [SIZE, SIZE, SIZE, SIZE // 2]
-
-
 def denoise(img, tag):
     """Işık haritasının kumlanmasını Blender'ın gürültü gidericisiyle temizler."""
     s = bpy.data.scenes.new("temizle")
     s.render.engine = "BLENDER_WORKBENCH"
-    s.render.resolution_x = s.render.resolution_y = img.size[0]
+    s.render.resolution_x, s.render.resolution_y = img.size
     s.render.resolution_percentage = 100
     cam = bpy.data.objects.new("k", bpy.data.cameras.new("k"))
     s.collection.objects.link(cam)
@@ -148,6 +123,8 @@ def pixels(img):
 
 
 def encode(x):
+    # Sığmayan parlaklık üç renkte birden kısılır; yoksa ateşin dibi yeşile kayar
+    x = x / np.maximum(1, x.max(-1, keepdims=True) / LIGHT_MAX)
     return np.clip(np.cbrt(np.maximum(x, 0) / LIGHT_MAX), 0, 1)
 
 
@@ -159,29 +136,21 @@ def flatten():
             m.node_tree.links.remove(link)
 
 
-def bake_layer(s, tag, atlases, dense, off, emit):
+def bake_layer(s, tag, atlases, dense, off):
     if "kuru" in sys.argv:  # ışıksız: yalnız dosya yazımını dener
-        return [np.full((z, z, 3), .1, np.float32) for z in sizes()], np.full((len(dense.data.vertices), 3), .1, np.float32)
+        return [np.full((h, w, 3), .1, np.float32) for w, h in SIZES], np.full((len(dense.data.vertices), 3), .1, np.float32)
     for o in off:
         o.hide_render = True
-    for name, k in emit.items():
-        m = bpy.data.materials.get(name)
-        if m:
-            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = k
     maps = []
     for i, one in enumerate(atlases):
         obs = [one]
         t = time.time()
-        size = sizes()[i]
-        one.hide_render = False
-        img = bpy.data.images.new(f"{tag}{i}", size, size, float_buffer=True, alpha=False)
+        img = bpy.data.images.new(f"{tag}{i}", *SIZES[i], float_buffer=True, alpha=False)
         target(obs, img)
         only(obs)
         s.render.bake.target = "IMAGE_TEXTURES"
         bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, margin=6, margin_type="EXTEND", uv_layer="Light")
         maps.append(denoise(img, f"{tag}{i}"))
-        # Kutuların birleşik eşi yalnız kendisi pişerken durur, ötekiler odanın parçasıdır
-        one.hide_render = i == 3
         say(tag, "harita", i, round(time.time() - t, 1), "sn, ortalama", round(float(maps[-1].mean()), 3))
     t = time.time()
     dense.data.color_attributes.active_color = dense.data.color_attributes.new(tag, "FLOAT_COLOR", "POINT")
@@ -196,7 +165,7 @@ def bake_layer(s, tag, atlases, dense, off, emit):
     return maps, light.reshape(-1, 4)[:, :3]
 
 
-def rows(o, dense=None, unit=2000):
+def rows(o, dense=None, unit=2000, uvs=2048):
     """Nesnenin üçgen köşelerini sıkıştırılmış satırlara çevirir, eşlerini birleştirir."""
     dg = bpy.context.evaluated_depsgraph_get()
     ev = o.evaluated_get(dg)
@@ -216,14 +185,14 @@ def rows(o, dense=None, unit=2000):
     nor /= np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
     swap = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)  # noqa: E731
     uv = get(me.uv_layers["UVMap"].uv, "vector", 2)
-    uv = uv - np.floor(uv.min(0))
+    uv = uv - np.round((uv.min(0) + uv.max(0)) / 2)
     lu = get(me.uv_layers["Light"].uv, "vector", 2) if "Light" in me.uv_layers else np.zeros((n, 2))
-    col = get(me.color_attributes["Color"].data, "color", 4)[:, :3]
+    col = get(me.color_attributes["Color"].data, "color", 4)[:, :3] if "Color" in me.color_attributes else np.ones((n, 3), np.float32)
     r = np.zeros(n, dtype=[("p", "<i2", 4), ("n", "i1", 4), ("c", "u1", 4), ("u", "<i2", 2), ("l", "<u2", 2), ("f", "u1", 4), ("k", "u1", 4)])
     r["p"][:, :3] = np.round(np.clip(swap(pos)[vi] * unit, -32767, 32767))
     r["n"][:, :3] = np.round(swap(nor) * 127)
     r["c"][:, :3] = np.round(np.clip(col, 0, 1) ** (1 / 2.2) * 255)
-    r["u"] = np.round(np.clip(uv * 1024, -32767, 32767))
+    r["u"] = np.round(np.clip(uv * uvs, -32767, 32767))
     r["l"] = np.round(np.clip(lu, 0, 1) * 65535)
     if dense is not None:
         for field, tag in (("f", "ates"), ("k", "lamba")):
@@ -235,45 +204,72 @@ def rows(o, dense=None, unit=2000):
     return uniq, inv.ravel()[tri].astype("<u4")
 
 
-def run(s, obs, fire, calm, slots, info):
-    t0 = time.time()
-    s.render.use_persistent_data = True
-    W, D = info["size"]
-    cull(obs, W, D)
-    flatten()
-    props = [o for o in obs if o.name.startswith(("sus", "agac"))]
-    for o in props:
-        o.hide_render = True
-    room = [o for o in obs if o not in props]
-    lit = [o for o in room if o.data.materials[0].name not in UNLIT]
-    boxes = [o for o in lit if o.name.startswith("goz")]
-    rest = [o for o in lit if o not in boxes]
-    flat = [o for o in rest if area(o) / len(o.data.vertices) > SPARSE]
-    dense = [o for o in rest if o not in flat]
-    atlases = [[o for o in flat if o.name.startswith(SHELL)], [o for o in flat if o.name.startswith(UPPER)], [o for o in flat if not o.name.startswith(SHELL + UPPER)], boxes]
-    for i, a in enumerate(atlases):
-        say("atlas", i, len(a), "nesne", round(sum(map(area, a)), 1), "m2", [o.name for o in a if not o.name.startswith("goz")])
-        unwrap(a, sizes()[i])
-    say("açılım", round(time.time() - t0, 1), "sn; köşeye pişen", len(dense))
-    joined = [merged(a, f"harita{i}") for i, a in enumerate(atlases)]
-    joined[3].hide_render = True
-    corners = merged(dense, "koseler")
-    s.cycles.samples = SAMPLES
-    s.cycles.use_denoising = False
-    s.render.bake.use_clear = True
-    s.cycles.max_bounces = 6
-    # Minik ampuller ve közler yüzeyi kumlandırır; ışıklarını zaten lambalar ve ateş verir.
-    world = s.world.node_tree.nodes["Background"].inputs[1]
-    keep = world.default_value
-    calm_maps, calm_light = bake_layer(s, "lamba", joined, corners, fire, dict(glow=0, shade=1.1, outside=1.4, ember=0))
-    world.default_value = 0
-    fire_maps, fire_light = bake_layer(s, "ates", joined, corners, calm, dict(glow=0, shade=0, outside=0, ember=0))
-    world.default_value = keep
+def texture(m):
+    """Hazır modelin dokusunun adı: ..._diff_1k.jpg'nin başı."""
+    b = m.node_tree.nodes.get("Principled BSDF")
+    todo = [k.from_node for k in b.inputs["Base Color"].links]
+    while todo:
+        n = todo.pop()
+        if n.type == "TEX_IMAGE":
+            return Path(n.image.filepath).name.split("_diff_")[0]
+        todo += [k.from_node for i in n.inputs for k in i.links]
+    raise ValueError(m.name)
 
-    from_raw = Path(bpy.app.tempdir)
+
+def run(s, info):
+    t0 = time.time()
+    p = bpy.context.preferences.addons["cycles"].preferences
+    p.compute_device_type = "OPTIX"
+    p.get_devices()
+    for d in p.devices:
+        d.use = d.type == "OPTIX"
+    s.render.engine, s.cycles.device, s.cycles.samples = "CYCLES", "GPU", SAMPLES
+    if "sakin" in sys.argv:  # bilgisayarda oyun açıkken: ekran kartına dokunmaz, yalnız boşta kalan işlemciyi kullanır
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x40)
+        s.cycles.device, s.render.threads_mode, s.render.threads = "CPU", "FIXED", 6
+    s.cycles.use_denoising, s.cycles.max_bounces, s.cycles.sample_clamp_indirect = False, 6, 4
+    s.render.use_persistent_data = s.render.bake.use_clear = True
+    lights = sorted((o for o in s.objects if o.type == "LIGHT"), key=lambda o: math.dist(o.location, info["fire"]))
+    fire, calm = lights[:1], lights[1:]
+    room = [o for o in s.objects if o.type == "MESH"]
+    looks = dict(info["looks"])
+    seeds = {}  # dışarıya serpilenler
+    for i, ((parts, base, *_), at) in enumerate(info["scattered"]):
+        for name, d, mx in parts:
+            o = bpy.data.objects.new(f"serpme{i}.{name}", d)
+            o.matrix_world = base @ mx
+            o.hide_render = True
+            s.collection.objects.link(o)
+            seeds[o] = at
+    for m in {o.data.materials[0] for o in [*room, *seeds]}:
+        if m.name not in looks:
+            looks[m.name] = dict(key=texture(m), model=True)
+    flatten()
+    bpy.context.view_layer.update()
+
+    lit = [o for o in room if o.data.materials[0].name not in UNLIT]
+    shell = [o for o in lit if "Light" in o.data.uv_layers and not o.name.startswith(WALL)]
+    wall = [o for o in lit if o.name.startswith(WALL)]
+    rest = [o for o in lit if o not in shell and o not in wall]
+    flat = [o for o in rest if area(o) / len(o.data.vertices) > SPARSE and o.data.materials[0].name not in CORNERS]
+    dense = [o for o in rest if o not in flat]
+    atlases = [shell, wall, flat]
+    say("eşya haritası", len(flat), "nesne", round(sum(map(area, flat)), 1), "m2; köşeye pişen", len(dense), "nesne", sum(len(o.data.vertices) for o in dense), "köşe")
+    unwrap(flat, SIZES[2])
+    say("açılım", round(time.time() - t0, 1), "sn")
+    joined = [merged(a, f"harita{i}") for i, a in enumerate(atlases)]
+    corners = merged(dense, "koseler")
+    world = next(n for n in s.world.node_tree.nodes if n.type == "BACKGROUND").inputs[1]
+    calm_maps, calm_light = bake_layer(s, "lamba", joined, corners, fire)
+    keep, world.default_value = world.default_value, 0
+    fire_maps, fire_light = bake_layer(s, "ates", joined, corners, calm)
+    world.default_value = keep
     for tag, maps in (("fire", fire_maps), ("calm", calm_maps)):
         for i, px in enumerate(maps):
-            save_webp(encode(px), OUT / f"{tag}{i}.webp", from_raw)
+            save_webp(encode(px), OUT / f"{tag}{i}.webp")
 
     # Birleşik ağda köşeler nesnelerin sırasıyla durur
     own, k = {}, 0
@@ -282,52 +278,42 @@ def run(s, obs, fire, calm, slots, info):
         own[o.name] = dict(ates=fire_light[k:k + n], lamba=calm_light[k:k + n])
         k += n
     assert k == len(fire_light)
+
+    def light(o):
+        return "inst" if o in seeds else "none" if o not in lit else "vertex" if o in dense else next(i for i, a in enumerate(atlases) if o in a)
+    # Aynı malzeme ve aynı ışık tek parça olur: çizim sayısı azalır. Rafların önündeki yüzey yalnız ışık içindi.
+    kept = {}
+    for o in [*(o for o in room if not (o in wall and o.name.endswith(".case"))), *seeds]:
+        mat, how = o.data.materials[0].name, light(o)
+        kept.setdefault((mat, how, o.name if how == "inst" else ""), []).append(o)
     blob, idx, table, base, at = [], [], [], 0, 0
-    kept = dense + sum(atlases, []) + [o for o in room if o not in lit] + props
-    for o in kept:
-        far = o.name.startswith(FAR)
-        v, i = rows(o, own.get(o.name), 400 if far else 2000)
-        mode = "tree" if o.name.startswith("agac") else "flat" if o in props else "none" if o not in lit else "vertex" if o in dense else next(i for i, a in enumerate(atlases) if o in a)
-        table.append(dict(name=o.name.rsplit(".", 1)[0] if "." in o.name else o.name, mat=o.data.materials[0].name, light=mode, start=at, count=len(i)) | (dict(unit=400) if far else {}))
-        blob.append(v)
-        idx.append(i + base)
-        base += len(v)
-        at += len(i)
+    r3 = lambda p: [round(float(p[0]), 3), round(float(p[2]), 3), round(-float(p[1]), 3), *(round(float(v), 3) for v in p[3:])]  # noqa: E731
+    for (mat, how, _), obs in kept.items():
+        unit, uvs, start = 400 if mat == "ground" else 2000, 4096 if looks[mat].get("model") else 400 if mat == "ground" else 2048, at
+        for o in obs:
+            v, i = rows(o, own.get(o.name), unit, uvs)
+            blob.append(v)
+            idx.append(i + base)
+            base += len(v)
+            at += len(i)
+        table.append(dict(mat=mat, light=how, start=start, count=at - start, unit=unit, uv=uvs) | (dict(at=[r3(q) for q in seeds[obs[0]]]) if how == "inst" else {}))
     data = np.concatenate(blob).tobytes() + np.concatenate(idx).astype("<u4").tobytes()
     (OUT / "cabin.bin").write_bytes(gzip.compress(bytes(data), 9, mtime=0))
 
-    def place(sl):
-        m = sl["m"]
-        p, n = m.translation, -m.col[1].xyz
-        return dict(kind=sl["kind"], w=sl["w"], h=sl["h"], at=[round(p.x, 4), round(p.z, 4), round(-p.y, 4)], face=[round(n.x, 4), round(n.z, 4), round(-n.y, 4)])
-
-    # Boş gözlere konan süslerin ışığı: o gözdeki kutunun ortalaması
-    def mean(o, maps):
-        u = np.empty(len(o.data.loops) * 2, np.float32)
-        o.data.uv_layers["Light"].uv.foreach_get("vector", u)
-        big = max(o.data.polygons, key=lambda p: (p.normal.y < -.9) * p.area)
-        q = u.reshape(-1, 2)[list(big.loop_indices)]
-        a, b = (q.min(0) * sizes()[3]).astype(int), (q.max(0) * sizes()[3]).astype(int) + 1
-        return [round(float(x), 4) for x in maps[3][a[1]:b[1], a[0]:b[0]].reshape(-1, 3).mean(0)]
-
-    placed = []
-    for i, sl in enumerate(slots):
-        o = bpy.data.objects[f"goz{i}"]
-        placed.append(place(sl) | dict(fire=mean(o, fire_maps), calm=mean(o, calm_maps)))
-    yup = lambda p: [round(p[0], 3), round(p[2], 3), round(-p[1], 3)] + [round(v, 3) for v in p[3:]]  # noqa: E731
-    flip = lambda a: [a[0], a[1], -a[3], -a[2], *a[4:]]  # noqa: E731
-    spots = [s | dict(at=yup(s["at"]), size=[s["size"][0], s["size"][2], s["size"][1]]) | {k: yup(s[k]) for k in ("eye", "to") if k in s} for s in info["spots"]]
-    extra = dict(
-        spots=spots, panes=[p | dict(at=yup(p["at"])) for p in info["panes"]], clock={k: yup(v) for k, v in info["clock"].items()},
-        trees=[[k, x, z, -y, s, r] for k, x, y, z, s, r in info["trees"]], glows=[yup(p) for p in info["glows"]], smoke=[yup(p) for p in info["smoke"]],
-        floors=[flip(a) for a in info["floors"]], stair=flip(info["stair"]),
-    )
-    meta = dict(vertices=base, indices=at, lightMax=LIGHT_MAX, size=[W, D], solids=[flip(a) for a in info["solids"]], flames=[yup(p) for p in info["flames"]], fire=yup(info["fire"]), slots=placed, meshes=table) | extra
+    flip = lambda a: [round(v, 3) for v in (a[0], a[1], -a[3], -a[2], *a[4:])]  # noqa: E731
+    hero = info["hero"]
+    slots = [dict(kind="hero", w=hero["w"], h=hero["h"], at=r3(hero["at"]), face=[.9925, .1219, 0], floor=0)]
+    slots += [dict(kind="box", w=.2, h=.3, at=r3((q["x"], q["y"], q["z"])), face=[0, .0872, .9962], floor=q["floor"]) for q in info["slots"]]
+    spots = [q | dict(at=r3(q["at"]), size=[q["size"][0], q["size"][2], q["size"][1]]) | {k: r3(q[k]) for k in ("eye", "to") if k in q} for q in info["spots"]]
+    looks = {k: {a: ([round(x, 3) for x in b] if isinstance(b, tuple) else b) for a, b in v.items()} for k, v in looks.items() if any(e["mat"] == k for e in table)}
+    meta = dict(vertices=base, indices=at, lightMax=LIGHT_MAX, wall=info["wall"], slope=info["slope"], deck=info["deck"], front=round(-info["front"], 4), fire=r3(info["fire"]), clock=r3(info["clock"]),
+                flames=[r3(p) for p in info["flames"]], lamps=[r3(p) for p in info["lamps"] if p[1] < -7], solids=[flip(a) for a in info["solids"]], floors=[flip(a) for a in info["floors"]], stair=flip(info["stair"]),
+                spots=spots, slots=slots, bays=info["bays"], trees=[[k, *r3(p), kk, v] for k, *p, kk, v in info["trees"]], looks=looks, meshes=table)
     (OUT / "cabin.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8", newline="\n")
-    say("BİTTİ", round(time.time() - t0), "sn", base, "köşe", at // 3, "üçgen", {p.name: p.stat().st_size // 1024 for p in OUT.iterdir()})
+    say("BİTTİ", round(time.time() - t0), "sn", base, "köşe", at // 3, "üçgen", len(table), "parça", len(slots), "kapak yeri", {p.name: p.stat().st_size // 1024 for p in OUT.iterdir() if p.is_file()})
 
 
-def save_webp(px, path, tmp):
+def save_webp(px, path):
     h, w, _ = px.shape
     img = bpy.data.images.new(path.stem, w, h, alpha=False)
     img.colorspace_settings.name = "Non-Color"
