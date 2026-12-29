@@ -29,3 +29,4 @@ app/dist/
 
 # Lisansı tek başına dağıtmaya izin vermeyen sesler: uygulamaya gömülür, depoya girmez
 app/src-tauri/sounds/private/
+__pycache__/
