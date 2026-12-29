@@ -11,7 +11,7 @@ use crate::views::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 pub const SIGNED_OUT: &str = "Önce Steam ile giriş yap.";
@@ -110,9 +110,40 @@ pub async fn remove_media(engine: State<'_, Arc<Engine>>, kind: MediaKind) -> Re
     call!(engine, |a| a.remove_media(kind))
 }
 
+/// Arama adresi burada kurulur; pencere yalnızca iki ad verir, dilediği adresi açtıramaz.
+fn guide_url(game: &str, achievement: &str) -> String {
+    let short = |s: &str| s.chars().take(120).collect::<String>();
+    let q = format!("{} {} achievement guide", short(game), short(achievement));
+    url::Url::parse_with_params("https://www.google.com/search", [("q", q)]).expect("sabit adres").into()
+}
+
 #[tauri::command]
-pub async fn set_leaderboard_visible(engine: State<'_, Arc<Engine>>, visible: bool) -> Res<()> {
-    call!(engine, |a| a.set_leaderboard_visible(visible))
+pub fn open_guide(game: String, achievement: String) -> Res<()> {
+    tauri_plugin_opener::open_url(guide_url(&game, &achievement), None::<&str>).map_err(|_| "Tarayıcı açılamadı.".into())
+}
+
+/// Windows'un dosya adında kabul etmediği işaretler çıkar; "Platin" başta olduğu için "CON." gibi ayrılmış adlar oluşmaz.
+fn card_file_name(game: &str) -> String {
+    let clean: String = game.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).take(80).collect();
+    format!("{}.png", format!("Platin {}", clean.trim()).trim())
+}
+
+fn write_card(dir: &std::path::Path, game: &str, bytes: &[u8]) -> Res<std::path::PathBuf> {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.len() > 10 * 1024 * 1024 {
+        return Err("Kart hazırlanamadı. Yeniden dene.".into());
+    }
+    let path = dir.join(card_file_name(game));
+    std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&path, bytes)).map_err(|_| "Kart kaydedilemedi.".to_string())?;
+    Ok(path)
+}
+
+/// Platin kartını Resimler\Kupalık klasörüne yazar ve Gezgin'de gösterir. Aynı oyunun kartı yenisiyle değişir.
+#[tauri::command]
+pub async fn save_card(app: AppHandle, game: String, bytes: Vec<u8>) -> Res<()> {
+    let dir = app.path().picture_dir().map_err(|_| "Resimler klasörü bulunamadı.".to_string())?.join("Kupalık");
+    let path = write_card(&dir, &game, &bytes)?;
+    let _ = tauri_plugin_opener::reveal_item_in_dir(path);
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,27 +153,20 @@ pub struct SettingsView {
     pub sound: bool,
     pub volume: f32,
     pub autostart: bool,
-    /// Giriş yapılmamışsa ya da okunamadıysa null.
-    pub show_in_leaderboard: Option<bool>,
 }
 
 #[tauri::command]
-pub async fn get_settings(app: AppHandle, engine: State<'_, Arc<Engine>>, store: State<'_, Arc<SettingsStore>>) -> Res<SettingsView> {
+pub fn get_settings(app: AppHandle, store: State<'_, Arc<SettingsStore>>) -> SettingsView {
     let s = store.get();
-    let show_in_leaderboard = match engine.api().await {
-        Some(a) => a.leaderboard_visible().await.ok(),
-        None => None,
-    };
-    Ok(SettingsView {
+    SettingsView {
         notifications: s.notifications,
         sound: s.sound,
         volume: s.volume,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
-        show_in_leaderboard,
-    })
+    }
 }
 
-/// Yerel ayarlar ve "Windows ile başlat". Sıralama görünürlüğü ayrı komutla (`set_leaderboard_visible`).
+/// Yerel ayarlar ve "Windows ile başlat".
 #[tauri::command]
 pub fn set_settings(app: AppHandle, store: State<'_, Arc<SettingsStore>>, toasts: State<'_, Arc<ToastController>>, view: SettingsView) -> Res<()> {
     let s = store.set(Settings { notifications: view.notifications, sound: view.sound, volume: view.volume, ..store.get() }).map_err(|_| "Ayar kaydedilemedi.".to_string())?;
@@ -187,6 +211,28 @@ pub fn preview_sound(toasts: State<'_, Arc<ToastController>>, tier: ToastTier) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_guide_search_carries_both_names_safely() {
+        let u = url::Url::parse(&guide_url("Ratchet & Clank", "100% #1 mi?")).unwrap();
+        assert_eq!(u.host_str(), Some("www.google.com"));
+        assert_eq!(u.query_pairs().collect::<Vec<_>>(), [("q".into(), "Ratchet & Clank 100% #1 mi? achievement guide".into())]);
+        assert!(guide_url(&"a".repeat(9000), "b").len() < 400);
+    }
+
+    #[test]
+    fn a_card_is_saved_inside_its_folder_whatever_the_game_is_called() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Kupalık");
+        let png = b"\x89PNG\r\n\x1a\nveri";
+        for (game, file) in [("Half-Life: Alyx", "Platin Half-Life Alyx.png"), ("..\\..\\x/y", "Platin ....xy.png"), ("???", "Platin.png"), ("CON.Game", "Platin CON.Game.png")] {
+            let p = write_card(&dir, game, png).unwrap();
+            assert_eq!(p.parent().unwrap(), dir);
+            assert_eq!(p.file_name().unwrap().to_str().unwrap(), file);
+            assert_eq!(std::fs::read(&p).unwrap(), png);
+        }
+        assert!(write_card(&dir, "Oyun", b"MZ").is_err(), "yalnızca PNG yazılır");
+    }
 
     #[test]
     fn error_text_for_signed_out_is_turkish() {

@@ -6,7 +6,7 @@ import "./lit.css";
 export const boost = (light: number | null): number => (light == null || light >= 48 ? 1 : Math.min(2.6, 60 / Math.max(light, 1)));
 
 const measured = new Map<string, number | null>();
-function lightOf(img: HTMLImageElement): number | null {
+export function lightOf(img: HTMLImageElement): number | null {
   const known = measured.get(img.src);
   if (known !== undefined) return known;
   let light: number | null = null;

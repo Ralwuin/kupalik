@@ -12,12 +12,13 @@ const detail: GameDetail = {
 };
 const setGameHidden = vi.fn();
 const progress = vi.fn().mockResolvedValue({});
-vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail), setGameHidden: (...a: unknown[]) => setGameHidden(...a), progress: (...a: unknown[]) => progress(...a) } }));
+const openGuide = vi.fn().mockResolvedValue(undefined);
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { game: () => Promise.resolve(detail), setGameHidden: (...a: unknown[]) => setGameHidden(...a), progress: (...a: unknown[]) => progress(...a), openGuide: (...a: unknown[]) => openGuide(...a) } }));
 
 import { GameScreen } from "./GameScreen";
 
 const nav = { screen: { name: "game" as const, gameId: "steam:5" }, canBack: true, go: vi.fn(), back: vi.fn() };
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe("GameScreen", () => {
   test("a hidden locked achievement gives neither its name nor its description away until asked", async () => {
@@ -25,7 +26,7 @@ describe("GameScreen", () => {
     await screen.findByText("Gizli başarım");
     expect(screen.queryByText("Sır")).toBeNull();
     expect(screen.queryByText("Kötü adam aslında kardeşin.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Gizli başarım/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Gizli başarımı göster" }));
     expect(screen.getByText("Sır")).toBeTruthy();
     expect(screen.getByText("Kötü adam aslında kardeşin.")).toBeTruthy();
   });
@@ -41,7 +42,7 @@ describe("GameScreen", () => {
     render(<GameScreen nav={nav} gameId="steam:5" />);
     await screen.findByText("İlk Adım");
     expect(screen.queryByText("Boş Sır")).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: /Gizli başarım/ })[1]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Gizli başarımı göster" })[1]);
     expect(screen.getByText("Boş Sır")).toBeTruthy();
     expect(screen.getByText("Steam bu gizli başarımın açıklamasını paylaşmıyor.")).toBeTruthy();
     detail.achievements.pop();
@@ -158,6 +159,59 @@ describe("GameScreen", () => {
     await Promise.resolve();
     expect(screen.getByText("6/9")).toBeTruthy();
     detail.achievements = saved;
+  });
+
+  test("a locked achievement can be looked up; an open or covered one cannot", async () => {
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("İlk Adım");
+    expect(screen.queryByRole("button", { name: /Nasıl açılır/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Gizli başarımı göster" }));
+    openGuide.mockRejectedValueOnce("Tarayıcı açılamadı.");
+    fireEvent.click(screen.getByRole("button", { name: /Nasıl açılır/ }));
+    expect(openGuide).toHaveBeenLastCalledWith("Örnek Oyun", "Sır");
+    expect((await screen.findByRole("alert")).textContent).toBe("Tarayıcı açılamadı.");
+  });
+
+  const names = () => [...document.querySelectorAll(".alist .aname, .alist h2")].map((e) => e.textContent);
+
+  test("marked goals go to the top, stay there next time and leave when unmarked", async () => {
+    const saved = detail.achievements;
+    detail.achievements = [...saved, locked("K", "Avcı"), locked("Z", "Sayısız")];
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Avcı");
+    expect(names()).toEqual(["İlk Adım", "Gizli başarım", "Avcı", "Sayısız"]);
+    fireEvent.click(screen.getByRole("button", { name: "Hedefim: Sayısız" }));
+    const top = ["Hedeflerim", "Sayısız", "Diğerleri", "İlk Adım", "Gizli başarım", "Avcı"];
+    expect(names()).toEqual(top);
+    cleanup();
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("Avcı");
+    expect(names()).toEqual(top);
+    fireEvent.click(screen.getByRole("button", { name: "Hedefim: Sayısız", pressed: true }));
+    expect(names()).toEqual(["İlk Adım", "Gizli başarım", "Avcı", "Sayısız"]);
+    detail.achievements = saved;
+  });
+
+  test("a goal that was unlocked meanwhile is no longer listed as a goal; a broken store is ignored", async () => {
+    localStorage.setItem("kupalik.hedefler", JSON.stringify({ "steam:5": ["U", "YOK"] }));
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("İlk Adım");
+    expect(screen.queryByText("Hedeflerim")).toBeNull();
+    cleanup();
+    localStorage.setItem("kupalik.hedefler", "{bozuk");
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("İlk Adım");
+  });
+
+  test("only a finished game offers its platinum card", async () => {
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByText("İlk Adım");
+    expect(screen.queryByRole("button", { name: "Platin kartı" })).toBeNull();
+    cleanup();
+    detail.game = { ...detail.game, isPlatinum: true };
+    render(<GameScreen nav={nav} gameId="steam:5" />);
+    await screen.findByRole("button", { name: "Platin kartı" });
+    detail.game = { ...detail.game, isPlatinum: false };
   });
 
   test("a slow earlier reading does not replace a newer count", async () => {

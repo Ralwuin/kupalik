@@ -39,7 +39,7 @@ export interface GameDetail { game: GameRow; tiers: Tiers; achievements: AchRow[
 export interface ShowcaseItem { gameId: string; apiName: string }
 export interface ProfileEdit { bio: string | null; showcase: ShowcaseItem[]; showInLeaderboard: boolean | null; sections?: string[] }
 export type MediaKind = "cover" | "avatar";
-export interface SettingsView { notifications: boolean; sound: boolean; volume: number; autostart: boolean; showInLeaderboard: boolean | null }
+export interface SettingsView { notifications: boolean; sound: boolean; volume: number; autostart: boolean }
 export type UpdateState = "checking" | "upToDate" | "downloading" | "readyAfterGame" | "failed" | "disabled";
 export interface AppInfo { version: string; update: UpdateState }
 
@@ -56,7 +56,10 @@ export const api = {
   saveProfile: (edit: ProfileEdit) => invoke<void>("save_profile", { edit }),
   uploadMedia: (kind: MediaKind, bytes: Uint8Array) => invoke<string>("upload_media", { kind, bytes: Array.from(bytes) }),
   removeMedia: (kind: MediaKind) => invoke<void>("remove_media", { kind }),
-  setLeaderboardVisible: (visible: boolean) => invoke<void>("set_leaderboard_visible", { visible }),
+  /** Başarımın nasıl açıldığını tarayıcıda aratır. */
+  openGuide: (game: string, achievement: string) => invoke<void>("open_guide", { game, achievement }),
+  /** Kartı Resimler klasörüne kaydeder ve klasörde gösterir. */
+  saveCard: (game: string, bytes: Uint8Array) => invoke<void>("save_card", { game, bytes: Array.from(bytes) }),
   settings: () => invoke<SettingsView>("get_settings"),
   setSettings: (view: SettingsView) => invoke<void>("set_settings", { view }),
   appInfo: () => invoke<AppInfo>("get_app_info"),

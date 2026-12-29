@@ -34,7 +34,8 @@ export function GamesScreen({ nav }: { nav: Nav }) {
   useKeptScroll(here, root, !!data);
 
   // Yeni gelen liste, yanıtı beklenenler dışında burada basılanların yerine geçer.
-  useEffect(() => setChosen((c) => Object.fromEntries(Object.entries(c).filter(([id]) => waiting.has(id)))), [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Liste ekrana gelmeden çalışır; sonra çalışsa o arada basılan "Gizle"yi silebilirdi.
+  useLayoutEffect(() => setChosen((c) => Object.fromEntries(Object.entries(c).filter(([id]) => waiting.has(id)))), [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isHidden = (g: GameRow) => chosen[g.gameId] ?? !!g.hidden;
   const hiddenCount = data?.filter(isHidden).length ?? 0;

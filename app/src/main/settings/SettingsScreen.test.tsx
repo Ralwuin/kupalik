@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SettingsView } from "../api";
 
-const base: SettingsView = { notifications: true, sound: true, volume: 0.7, autostart: true, showInLeaderboard: true };
+const base: SettingsView = { notifications: true, sound: true, volume: 0.7, autostart: true };
 let unsent = 0;
 let unsentReply = () => Promise.resolve(unsent);
-const calls = { settings: vi.fn(), setSettings: vi.fn(), setLeaderboardVisible: vi.fn(), signOut: vi.fn(), previewSound: vi.fn() };
+const calls = { settings: vi.fn(), setSettings: vi.fn(), signOut: vi.fn(), previewSound: vi.fn() };
 vi.mock("../store", () => ({ loadProfile: () => Promise.resolve({ personaName: "Oyuncu" }) }));
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
@@ -13,7 +13,6 @@ vi.mock("../api", async (orig) => ({
     settings: () => { calls.settings(); return Promise.resolve({ ...base }); },
     appInfo: () => Promise.resolve({ version: "0.2.0", update: "upToDate" }),
     setSettings: (v: SettingsView) => calls.setSettings(v),
-    setLeaderboardVisible: (v: boolean) => calls.setLeaderboardVisible(v),
     signOut: () => calls.signOut(),
     unsentCount: () => unsentReply(),
     previewSound: () => { calls.previewSound(); return Promise.resolve(); },
@@ -25,19 +24,30 @@ import { SettingsScreen } from "./SettingsScreen";
 const nav = { screen: { name: "settings" as const }, canBack: false, go: vi.fn(), back: vi.fn() };
 beforeEach(() => {
   calls.setSettings.mockReset().mockResolvedValue(undefined);
-  calls.setLeaderboardVisible.mockReset().mockResolvedValue(undefined);
   calls.signOut.mockReset().mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
 describe("SettingsScreen", () => {
-  test("hiding from the leaderboard sends showInLeaderboard false", async () => {
+  test("there is no ranking setting, and the toast is said to be where it appears", async () => {
     render(<SettingsScreen nav={nav} />);
-    const sw = await screen.findByRole("switch", { name: "Sıralamada göster" });
-    expect(sw.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(sw);
-    await waitFor(() => expect(calls.setLeaderboardVisible).toHaveBeenCalledWith(false));
-    expect(sw.getAttribute("aria-checked")).toBe("false");
+    await screen.findByRole("switch", { name: "Ses" });
+    expect(document.body.textContent).not.toMatch(/sıralama/i);
+    expect(screen.getByText(/sağ üstünde/)).toBeTruthy();
+  });
+
+  test("a failed save leaves a switch changed meanwhile alone, and saves go one after the other", async () => {
+    let fail: (e: string) => void = () => {};
+    calls.setSettings.mockReturnValueOnce(new Promise((_, no) => { fail = no; }));
+    render(<SettingsScreen nav={nav} />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Windows ile başlat" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Ses" }));
+    await waitFor(() => expect(calls.setSettings).toHaveBeenCalledTimes(1));
+    fail("Olmadı.");
+    await waitFor(() => expect(calls.setSettings).toHaveBeenCalledTimes(2));
+    expect(calls.setSettings.mock.calls[1][0]).toMatchObject({ autostart: true, sound: false });
+    expect(screen.getByRole("switch", { name: "Ses" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("switch", { name: "Windows ile başlat" }).getAttribute("aria-checked")).toBe("true");
   });
 
   test("a failed save puts the switch back and says why", async () => {
@@ -127,13 +137,6 @@ describe("SettingsScreen", () => {
     expect(calls.previewSound).toHaveBeenCalledTimes(1);
   });
 
-  test("an unreadable leaderboard setting is said, not shown as off", async () => {
-    base.showInLeaderboard = null;
-    render(<SettingsScreen nav={nav} />);
-    expect(await screen.findByText(/Bu ayar şu an okunamıyor/)).toBeTruthy();
-    base.showInLeaderboard = true;
-  });
-
   test("no sample sound after the sound was switched off", async () => {
     calls.previewSound.mockReset();
     render(<SettingsScreen nav={nav} />);
@@ -150,33 +153,6 @@ describe("SettingsScreen", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Windows ile başlat" }));
     await waitFor(() => expect(calls.setSettings).toHaveBeenCalledTimes(2));
     expect(calls.setSettings.mock.calls[1][0]).toMatchObject({ volume: 0.2, autostart: false });
-  });
-
-  test("a failed leaderboard save leaves the other settings alone", async () => {
-    let fail: (e: string) => void = () => {};
-    calls.setLeaderboardVisible.mockReturnValueOnce(new Promise((_, no) => { fail = no; }));
-    render(<SettingsScreen nav={nav} />);
-    fireEvent.click(await screen.findByRole("switch", { name: "Sıralamada göster" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Ses" }));
-    fail("Olmadı.");
-    await screen.findByText("Olmadı.");
-    expect(screen.getByRole("switch", { name: "Ses" }).getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByRole("switch", { name: "Sıralamada göster" }).getAttribute("aria-checked")).toBe("true");
-  });
-
-  test("quick leaderboard changes are sent one after the other", async () => {
-    let finish: () => void = () => {};
-    calls.setLeaderboardVisible.mockReturnValueOnce(new Promise<void>((ok) => { finish = ok; }));
-    render(<SettingsScreen nav={nav} />);
-    const sw = await screen.findByRole("switch", { name: "Sıralamada göster" });
-    fireEvent.click(sw);
-    fireEvent.click(sw);
-    await waitFor(() => expect(calls.setLeaderboardVisible).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(calls.setLeaderboardVisible).toHaveBeenCalledTimes(1);
-    finish();
-    await waitFor(() => expect(calls.setLeaderboardVisible).toHaveBeenCalledTimes(2));
-    expect(calls.setLeaderboardVisible.mock.calls.map((c) => c[0])).toEqual([false, true]);
   });
 
   test("an old failed volume save does not pull the slider back while it is moving", async () => {

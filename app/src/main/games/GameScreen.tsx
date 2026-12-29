@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { api, errorText, type AchRow, type Progress } from "../api";
 import type { Nav } from "../nav";
 import { useRev } from "../rev";
@@ -9,6 +9,8 @@ import { heroSources } from "../ui/steamImg";
 import { AchLine } from "../ui/AchLine";
 import { LitArt } from "../ui/LitArt";
 import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
+import { goalsOf, setGoal, splitGoals } from "./goals";
+import { PlatinumCard } from "./PlatinumCard";
 import { completionPct, filterAchievements, unlockSpan, type AchFilter } from "./games";
 import "./games.css";
 
@@ -48,7 +50,10 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => setChosen(null), [data]);
+  useLayoutEffect(() => setChosen(null), [data]);
+  const [goals, setGoals] = useState<string[]>([]);
+  useEffect(() => setGoals(goalsOf(gameId ?? "")), [gameId]);
+  const [card, setCard] = useState(false);
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!data) return <Loading />;
@@ -67,6 +72,18 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
     }
   };
   const list = filterAchievements(data.achievements, filter);
+  // Hedefler yalnızca kalanların göründüğü listelerde öne çıkar; "En nadir" sırası bozulmaz.
+  const [mine, rest] = filter === "all" || filter === "locked" ? splitGoals(list, goals) : [[], list];
+  const line = (a: AchRow) => (
+    <AchLine
+      key={a.apiName}
+      a={a}
+      progress={progress[a.apiName]}
+      goal={goals.includes(a.apiName)}
+      onGoal={(on) => setGoals(setGoal(g.gameId, a.apiName, on))}
+      onGuide={() => { setErr(null); api.openGuide(g.name, a.name).catch((e) => setErr(errorText(e))); }}
+    />
+  );
   const opened = data.achievements.filter((a) => a.unlockedAt).length;
   const count = (f: AchFilter) => (f === "unlocked" ? opened : f === "locked" ? data.achievements.length - opened : f === "all" ? data.achievements.length : null);
 
@@ -100,7 +117,7 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
           </p>
         )}
         {data.achievements.length > 0 && <Counts done={tiers(data.achievements.filter((a) => a.unlockedAt), g.isPlatinum ? 1 : 0)} total={tiers(data.achievements, 1)} />}
-        <div className="corner"><button disabled={saving} onClick={toggleHidden}>{hidden ? "Profilde göster" : "Profilden gizle"}</button></div>
+        <div className="corner">{g.isPlatinum && <button onClick={() => setCard(true)}>Platin kartı</button>}<button disabled={saving} onClick={toggleHidden}>{hidden ? "Profilde göster" : "Profilden gizle"}</button></div>
       </header>
       <div className="under">
         {err && <p className="err" role="alert">{err}</p>}
@@ -120,11 +137,20 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
             {list.length === 0 ? (
               <EmptyState>{filter === "unlocked" ? "Bu oyunda henüz başarım açmadın." : `Kalan başarım yok, ${g.name} tamam.`}</EmptyState>
             ) : (
-              <div className="alist">{list.map((a) => <AchLine key={a.apiName} a={a} progress={progress[a.apiName]} />)}</div>
+              <div className="alist">
+                {/* Tek dizi: hedeflenen satır yeniden kurulmaz, yalnızca yer değiştirir. */}
+                {[
+                  mine.length > 0 && <h2 key="#hedefler" className="h3">Hedeflerim</h2>,
+                  ...mine.map(line),
+                  mine.length > 0 && rest.length > 0 && <h2 key="#digerleri" className="h3">Diğerleri</h2>,
+                  ...rest.map(line),
+                ]}
+              </div>
             )}
           </>
         )}
       </div>
+      {card && <PlatinumCard game={g} achievements={data.achievements} onClose={() => setCard(false)} />}
     </div>
   );
 }

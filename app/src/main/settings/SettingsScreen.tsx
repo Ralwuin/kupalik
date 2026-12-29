@@ -56,9 +56,9 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
     shown.current = { ...shown.current, ...patch };
     onChange(shown.current);
   };
-  const commit = async (patch: Partial<SettingsView>, send: (next: SettingsView) => Promise<void>): Promise<boolean> => {
+  const commit = async (patch: Partial<SettingsView>): Promise<boolean> => {
     try {
-      await send({ ...saved.current, ...patch });
+      await api.setSettings({ ...saved.current, ...patch });
       saved.current = { ...saved.current, ...patch };
       return true;
     } catch (e) {
@@ -73,16 +73,9 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
   const save = (patch: Partial<SettingsView>) => {
     show(patch);
     setErr(null);
-    const done = queue.then(() => commit(patch, api.setSettings));
+    const done = queue.then(() => commit(patch));
     queue = done;
     return done;
-  };
-
-  const setVisible = (visible: boolean) => {
-    const patch = { showInLeaderboard: visible };
-    show(patch);
-    setErr(null);
-    queue = queue.then(() => commit(patch, () => api.setLeaderboardVisible(visible)));
   };
 
   const onVolume = (v: number) => {
@@ -136,7 +129,7 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
       <section className="group">
         <h2 className="h3">Bildirimler</h2>
         <div>
-          <Row title="Başarım bildirimleri" hint="Başarım açtığın an ekranın altında küçük bir kutucuk.">
+          <Row title="Başarım bildirimleri" hint="Başarım açtığın an ekranın sağ üstünde küçük bir kutucuk.">
             <Switch label="Başarım bildirimleri" on={s.notifications} onToggle={() => save({ notifications: !s.notifications })} />
           </Row>
           <Row title="Ses" hint="Kupa seviyesine göre kısa bir ses.">
@@ -147,18 +140,6 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
               <input type="range" min={0} max={100} step={1} value={volume} style={{ "--v": `${volume}%` } as CSSProperties} disabled={!s.notifications || !s.sound} aria-label="Ses seviyesi" onChange={(e) => onVolume(Number(e.target.value))} />
               <span>%{volume}</span>
             </div>
-          </Row>
-        </div>
-      </section>
-
-      <section className="group">
-        <h2 className="h3">Gizlilik</h2>
-        <div>
-          <Row
-            title="Sıralamada göster"
-            hint={s.showInLeaderboard == null ? "Bu ayar şu an okunamıyor. Bağlantın gelince ekranı yeniden aç." : "Kapatırsan sitedeki genel sıralamada yer almazsın. Profilin yine herkese açık kalır."}
-          >
-            {s.showInLeaderboard != null && <Switch label="Sıralamada göster" on={s.showInLeaderboard} onToggle={() => setVisible(!s.showInLeaderboard)} />}
           </Row>
         </div>
       </section>

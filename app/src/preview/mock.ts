@@ -62,7 +62,7 @@ const extras: Extras = {
   hours: [180, 96, 60, 31, 12, 4, 4, 6, 18, 55, 90, 120, 140, 162, 171, 190, 205, 214, 260, 301, 344, 392, 351, 232], weekdays: [410, 395, 402, 431, 560, 780, 660],
 };
 const noExtras: Extras = { stats: { games: 0, completion: 0, remaining: 0, perDay: 0 }, hours: Array(24).fill(0), weekdays: Array(7).fill(0) };
-let settings = { notifications: true, sound: true, volume: 0.7, autostart: true, showInLeaderboard: true as boolean | null };
+let settings = { notifications: true, sound: true, volume: 0.7, autostart: true };
 let status = { signedIn: true, steamFound: true, privacyOk: true, importing: null as number | null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
 
 const SETUP: Record<string, Partial<typeof status>> = {
@@ -87,7 +87,8 @@ export function installMock(empty: boolean, setup: string | null) {
     save_profile: () => null,
     upload_media: () => "https://example.invalid/cover.webp",
     remove_media: () => null,
-    set_leaderboard_visible: (a) => { settings = { ...settings, showInLeaderboard: Boolean(a.visible) }; return null; },
+    open_guide: () => null,
+    save_card: () => null,
     get_settings: () => settings,
     set_settings: (a) => { settings = a.view as typeof settings; return null; },
     get_app_info: () => ({ version: "0.2.0", update: "upToDate" }),

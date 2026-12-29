@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { AchRow, GameRow } from "../api";
+
+const saveCard = vi.fn();
+const draw = vi.fn();
+vi.mock("../store", () => ({ loadProfile: () => Promise.resolve({ personaName: "Oyuncu" }) }));
+vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { saveCard: (...a: unknown[]) => saveCard(...a) } }));
+vi.mock("./card", async (orig) => ({ ...(await orig<typeof import("./card")>()), drawCard: (...a: unknown[]) => draw(...a) }));
+
+import { cardFacts, wrap } from "./card";
+import { PlatinumCard } from "./PlatinumCard";
+
+const game: GameRow = { gameId: "steam:5", appId: 5, name: "Örnek Oyun", unlocked: 3, total: 3, isPlatinum: true, platinumAt: "2026-01-04T05:00:00Z", lastPlayed: null, playtimeMinutes: 90, adult: false, headerUrl: null };
+const ach = (apiName: string, percent: number | null, unlockedAt: string | null): AchRow =>
+  ({ apiName, name: apiName, description: "", hidden: false, iconUrl: null, iconGrayUrl: null, percent, tier: "bronze", points: 1, unlockedAt });
+
+describe("cardFacts", () => {
+  test("date, time to platinum and the rarest unlocked achievement", () => {
+    const f = cardFacts(game, [ach("A", 40, "2026-01-01T00:00:00Z"), ach("B", 2, "2026-01-04T05:00:00Z"), ach("C", null, "2026-01-02T00:00:00Z"), ach("DLC", 0.1, null)]);
+    expect(f.date).toBe("4 Ocak 2026");
+    expect(f.took).toBe("3 gün 5 saat");
+    expect(f.rarest?.apiName).toBe("B");
+  });
+
+  test("what is not known is left out instead of being made up", () => {
+    const old = "1970-01-01T00:00:00Z";
+    expect(cardFacts({ ...game, platinumAt: old }, [ach("A", null, old)])).toEqual({ date: null, took: null, rarest: null });
+    expect(cardFacts({ ...game, platinumAt: null }, []).date).toBeNull();
+  });
+});
+
+describe("wrap", () => {
+  const m = (s: string) => s.length;
+  test("breaks at words, and shortens what does not fit", () => {
+    expect(wrap("Total War ROME", 10, 3, m)).toEqual(["Total War", "ROME"]);
+    expect(wrap("bir iki üç dört beş", 7, 2, m)).toEqual(["bir iki", "üç dör…"]);
+    expect(wrap("Uzunbirkelime", 6, 2, m)).toEqual(["Uzunb…"]);
+    expect(wrap("Kısa", 10, 1, m)).toEqual(["Kısa"]);
+  });
+});
+
+describe("PlatinumCard", () => {
+  const write = vi.fn();
+  beforeEach(() => {
+    draw.mockReset().mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+    write.mockReset().mockResolvedValue(undefined);
+    saveCard.mockReset().mockResolvedValue(undefined);
+    URL.createObjectURL = () => "blob:kart";
+    URL.revokeObjectURL = () => {};
+    vi.stubGlobal("ClipboardItem", class { constructor(public items: Record<string, Blob>) {} });
+    Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
+  });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  const ready = async () => {
+    render(<PlatinumCard game={game} achievements={[]} onClose={() => {}} />);
+    await screen.findByRole("img", { name: "Örnek Oyun platin kartı, 4 Ocak 2026" });
+  };
+
+  test("one press copies the picture", async () => {
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Kopyala" }));
+    await screen.findByRole("button", { name: "Kopyalandı" });
+    expect(write.mock.calls[0][0][0].items["image/png"].type).toBe("image/png");
+  });
+
+  test("when copying is refused it says so and saving still works", async () => {
+    write.mockRejectedValue(new Error("NotAllowed"));
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Kopyala" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("kopyalanamadı");
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveCard).toHaveBeenCalledWith("Örnek Oyun", expect.any(Uint8Array)));
+  });
+
+  test("a card that could not be drawn says so and offers nothing to copy", async () => {
+    draw.mockRejectedValue(new Error("canvas"));
+    render(<PlatinumCard game={game} achievements={[]} onClose={() => {}} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("hazırlanamadı");
+    expect((screen.getByRole("button", { name: "Kopyala" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

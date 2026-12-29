@@ -8,8 +8,8 @@ import { steamAlternates } from "./steamImg";
 import { tierName } from "./States";
 import "./achline.css";
 
-/** Oyun sayfasındaki başarım satırı. */
-export function AchLine({ a, progress: p }: { a: AchRow; progress?: Progress }) {
+/** Oyun sayfasındaki başarım satırı. Kilitliyken sağında "Nasıl açılır?" ve hedef işareti durur. */
+export function AchLine({ a, progress: p, goal, onGoal, onGuide }: { a: AchRow; progress?: Progress; goal: boolean; onGoal: (on: boolean) => void; onGuide: () => void }) {
   const [reveal, setReveal] = useState(false);
   const locked = !a.unlockedAt;
   const noText = !a.description.trim();
@@ -35,7 +35,29 @@ export function AchLine({ a, progress: p }: { a: AchRow; progress?: Progress }) 
         )}
       </div>
       <span className="apct"><MedalIcon kind={a.tier} size={18} empty={locked} label={`${tierName[a.tier]}${locked ? ", açılmadı" : ""}`} />{fmtPercent(a.percent)}</span>
-      <span className="when">{a.unlockedAt ? (hasRealDate(a.unlockedAt) ? fmtDate(a.unlockedAt) : "Tarihi bilinmiyor") : "Açılmadı"}</span>
+      {a.unlockedAt ? (
+        <span className="when">{hasRealDate(a.unlockedAt) ? fmtDate(a.unlockedAt) : "Tarihi bilinmiyor"}</span>
+      ) : (
+        <span className="when todo">
+          {/* Aramada başarımın adı geçer; gizli olan önce gösterilmeli. */}
+          {!secret && <button className="how" aria-label={`Nasıl açılır? ${a.name}`} onClick={onGuide}>Nasıl açılır?</button>}
+          <button
+            className="flag"
+            aria-pressed={goal}
+            aria-label={`Hedefim: ${secret ? "Gizli başarım" : a.name}`}
+            title={goal ? "Hedeflerimden çıkar" : "Hedeflerime ekle"}
+            onClick={(e) => {
+              const b = e.currentTarget;
+              onGoal(!goal);
+              // Satır yer değiştirince odak düğmede kalır; fareyle basıldıysa sayfa kaymaz, klavyeyle basıldıysa düğmeye gidilir.
+              const mouse = e.detail > 0;
+              requestAnimationFrame(() => b.focus({ preventScroll: mouse }));
+            }}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden><path d="M3.500 15V1.500h9.500L10.500 5l2.500 3.500H3.500" /></svg>
+          </button>
+        </span>
+      )}
     </div>
   );
 }
