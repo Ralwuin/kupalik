@@ -112,7 +112,7 @@ test("one can start at the entrance and stand in front of every place in the roo
 
 test("in the real house the stairs can be climbed and the loft walked to its far end", () => {
   let at: { x: number; z: number; floor: number } = { ...ENTRANCE };
-  for (const [x, z] of [[2.25, 5], [2.25, -3.3], [0.2, -3.6], [0.2, -5.2]]) at = step(at, x - at.x, z - at.z, plan);
+  for (const [x, z] of [[0.9, 2.4], [2.25, 2.4], [2.25, -3.3], [0.2, -3.6], [0.2, -5.2]]) at = step(at, x - at.x, z - at.z, plan);
   expect(at.floor).toBe(3.05);
   expect(at.z).toBeCloseTo(-5.2);
   // Korkuluktan aşağı atlanmaz.
@@ -122,7 +122,7 @@ test("in the real house the stairs can be climbed and the loft walked to its far
 test("someone who stands up from any seat can walk", () => {
   for (const s of plan.spots.filter((x) => x.eye)) {
     const p = seated(s as never, plan);
-    expect(p.floor).toBe(s.id === "reading" ? 3.05 : 0);
+    expect(p.floor).toBe(s.id === "reading" ? 3.05 : s.id === "camp" ? -0.22 : 0);
     expect(p.y - p.floor).toBeLessThan(EYE);
     const up = settle(p, plan);
     expect(up.floor).toBe(p.floor);
@@ -157,4 +157,15 @@ test("the shelves hold a big library: every game once, in order, inside its bay 
 test("turning takes the short way round", () => {
   expect(nearTurn(3, -3)).toBeCloseTo(2 * Math.PI - 3);
   expect(nearTurn(0, 1)).toBeCloseTo(1);
+});
+
+test("from the porch one steps down to the campfire and back up, but not into the forest or through the fire", () => {
+  const down = step({ x: 0.9, z: 13, floor: 0 }, 0, 3, plan);
+  expect(down.z).toBeCloseTo(16);
+  expect(down.floor).toBe(plan.yard[4]);
+  const at = step(down, 0, 9, plan);
+  expect(at.z).toBeLessThan(plan.camp[2]);
+  expect(step(down, 30, 0, plan).x).toBeLessThan(plan.yard[0] + plan.yard[2]);
+  expect(step(down, 0, -3, plan)).toMatchObject({ floor: 0 });
+  expect(step({ x: -5, z: 13, floor: 0 }, 0, 3, plan).z).toBeLessThan(14);
 });

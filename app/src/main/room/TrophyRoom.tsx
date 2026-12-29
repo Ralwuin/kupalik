@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api, errorText, type GameRow } from "../api";
 import { cardFacts, cardOf, loadArt } from "../games/card";
 import type { Nav } from "../nav";
@@ -13,18 +13,29 @@ import { putKept, useKept } from "../ui/useKept";
 import plan from "./assets/cabin.json";
 import type { RoomView } from "./engine";
 import { HeroPicker } from "./HeroPicker";
-import { exhibits, indexOf, onPage, pageCount, placeOf, shelved, type Exhibit, type Pose, type RoomData } from "./layout";
+import { exhibits, indexOf, onPage, pageCount, placeOf, shelved, THINGS, type Exhibit, type Pose, type RoomData } from "./layout";
 import { cardPage, notePage } from "./pages";
+import type { Volumes } from "./sound";
 import "./room.css";
 
 const PLACES = plan.slots.length;
 const NOTE_MAX = 240;
 const MUTED = "kupalik.oda.sessiz";
 const muted = () => { try { return localStorage.getItem(MUTED) === "1"; } catch { return false; } };
+const VOLUMES = "kupalik.oda.sesler", LOUD: Volumes = { all: 100, fire: 100, rain: 100, music: 100 };
+/** Kaydedilen ses ayarları; bozuk ya da eksik olan tam seste sayılır. */
+const volumes = (): Volumes => {
+  try {
+    const kept = JSON.parse(localStorage.getItem(VOLUMES) ?? "{}") as Partial<Volumes> | null;
+    const one = (k: keyof Volumes) => { const v = kept?.[k]; return typeof v === "number" && v >= 0 && v <= 100 ? v : LOUD[k]; };
+    return { all: one("all"), fire: one("fire"), rain: one("rain"), music: one("music") };
+  } catch { return LOUD; }
+};
 
 /** Üstüne gelinen eşyayla ne yapılır. */
 const doing = (id: string, playing: boolean): string => ({
   sofa: t("Kanepeye otur"), armchair: t("Ateşin yanındaki koltuğa otur"), rocker: t("Sallanan koltuğa otur"), reading: t("Üst kattaki koltuğa otur"), porch: t("Verandadaki masaya otur"),
+  camp: t("Ateşin başına otur"), camplight: t("Kamp ateşini karıştır"), cat: t("Kediyi sev"),
   music: playing ? t("Müziği durdur") : t("Müziği aç"), fire: t("Ateşi karıştır"),
 })[id] ?? "";
 
@@ -90,6 +101,8 @@ function Room({ list, rest, mine, setMine, writes, nav }: { writes: RefObject<nu
   const [seat, setSeat] = useState<string | null>(null);
   const [playing, setPlaying] = useState(true);
   const [quiet, setQuiet] = useState(muted);
+  const [vol, setVol] = useState(volumes);
+  const [mixing, setMixing] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [locked, setLocked] = useState(false);
   const [moved, setMoved] = useState(!!pose || !!near);
@@ -113,7 +126,7 @@ function Room({ list, rest, mine, setMine, writes, nav }: { writes: RefObject<nu
     import("./engine")
       .then((m) => live && host.current ? m.openRoom(host.current, {
         onHover: setHover, onSpot: setThing, onPick: (s) => pick.current(s), onSpine: setSpine, onOpen: (id) => read.current(id), onNote: () => noteField.current?.focus(), onLeave: leave, onLock: setLocked, onSeat: setSeat, onMusic: setPlaying, onMove: () => setMoved(true), onFail: () => live && setState("failed"),
-      }, { still: still(), muted: muted(), from: start.current, live: () => live }) : null)
+      }, { still: still(), muted: muted(), volumes: volumes(), from: start.current, live: () => live }) : null)
       .then((v) => {
         if (!v) return;
         if (!live) return v.dispose();
@@ -203,10 +216,27 @@ function Room({ list, rest, mine, setMine, writes, nav }: { writes: RefObject<nu
     try { localStorage.setItem(MUTED, on ? "1" : "0"); } catch { /* bir dahaki açılışta sesli başlar */ }
   };
 
+  const tune = (k: keyof Volumes, v: number) => {
+    const next = { ...vol, [k]: v };
+    setVol(next);
+    view.current?.volume(next);
+    // Sesi açmak isteyen kaydırır: susturulmuşsa açılır.
+    if (quiet) hush();
+    try { localStorage.setItem(VOLUMES, JSON.stringify(next)); } catch { /* bir dahaki açılışta tam ses */ }
+  };
+  const mixer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!mixing) return;
+    const away = (e: PointerEvent) => { if (!mixer.current?.contains(e.target as Node)) setMixing(false); };
+    window.addEventListener("pointerdown", away);
+    return () => window.removeEventListener("pointerdown", away);
+  }, [mixing]);
+
   useKeys((e) => {
     const field = (e.target as Element | null)?.closest?.("input, textarea") as HTMLElement | null;
     if (e.key === "Escape") {
       e.preventDefault();
+      if (mixing) return setMixing(false);
       if (field) return field.blur();
       // Basılı tutulunca önce künye kapanıp ardından odadan çıkılmasın.
       if (e.repeat) return;
@@ -225,7 +255,7 @@ function Room({ list, rest, mine, setMine, writes, nav }: { writes: RefObject<nu
     g.platinumAt && hasRealDate(g.platinumAt) && fmtDate(g.platinumAt),
     g.playtimeMinutes > 0 && t("{time} oynandı", { time: fmtPlaytime(g.playtimeMinutes) }),
   ].filter((x): x is string => !!x);
-  const pointed = near ? "" : hover !== null ? here[hover]?.game.name ?? "" : thing !== null ? doing(plan.spots[thing].id, playing) : spine !== null && rest[spine] ? rest[spine].name + (rest[spine].total ? ` · ${rest[spine].unlocked} / ${rest[spine].total}` : "") : "";
+  const pointed = near ? "" : hover !== null ? here[hover]?.game.name ?? "" : thing !== null ? doing(THINGS[thing].id, playing) : spine !== null && rest[spine] ? rest[spine].name + (rest[spine].total ? ` · ${rest[spine].unlocked} / ${rest[spine].total}` : "") : "";
 
   return (
     <div className={`room ${near ? "near" : ""} ${moved ? "moved" : ""} ${state}`}>
@@ -239,9 +269,23 @@ function Room({ list, rest, mine, setMine, writes, nav }: { writes: RefObject<nu
         <p>{t("{n} platin", { n: list.length })}</p>
       </header>
       {state === "ready" && (
-        <button className="hush pstep" aria-label={quiet ? t("Sesi aç") : t("Sesi kapat")} title={quiet ? t("Sesi aç") : t("Sesi kapat")} onClick={hush}>
-          <svg viewBox="0 0 24 24" aria-hidden><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />{quiet ? <path d="m16 9.5 5 5m0-5-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}</svg>
-        </button>
+        <div className="mix" ref={mixer}>
+          <button className="hush pstep" aria-label={t("Ses ayarları")} title={t("Ses ayarları")} aria-expanded={mixing} onClick={() => setMixing(!mixing)}>
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />{quiet || !vol.all ? <path d="m16 9.5 5 5m0-5-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}</svg>
+          </button>
+          {mixing && (
+            <div className="mix-panel" role="group" aria-label={t("Ses ayarları")}>
+              {([["all", t("Bütün sesler")], ["fire", t("Ateş")], ["rain", t("Yağmur")], ["music", t("Müzik")]] as const).map(([k, name]) => (
+                <label key={k}>
+                  <span>{name}</span>
+                  {/* Bırakınca odağı geri verir: yürüme tuşları yine odaya gider. */}
+                  <input type="range" min={0} max={100} step={1} value={vol[k]} style={{ "--v": `${vol[k]}%` } as CSSProperties} onChange={(e) => tune(k, Number(e.target.value))} onPointerUp={(e) => e.currentTarget.blur()} />
+                </label>
+              ))}
+              <button className="btn" onClick={hush}>{quiet ? t("Sesi aç") : t("Sesi kapat")}</button>
+            </div>
+          )}
+        </div>
       )}
       {/* Fareyle gösterilen kutuların klavye ve ekran okuyucu karşılığı. */}
       <ul className="room-list" aria-label={t("Raftaki oyunlar")}>
@@ -249,13 +293,13 @@ function Room({ list, rest, mine, setMine, writes, nav }: { writes: RefObject<nu
       </ul>
       {state === "ready" && !near && (
         <ul className="room-list things" aria-label={t("Odadaki eşyalar")}>
-          {plan.spots.map((s, i) => <li key={s.id}><button onClick={() => view.current?.use(i)}>{doing(s.id, playing)}</button></li>)}
+          {THINGS.map((s, i) => (s.id !== "cat" || view.current?.cat) && <li key={s.id}><button onClick={() => view.current?.use(i)}>{doing(s.id, playing)}</button></li>)}
         </ul>
       )}
       {locked && <i className={`cross ${pointed ? "on" : ""}`} aria-hidden />}
       {pointed && <p className="pointed" aria-hidden>{pointed}</p>}
       {state === "ready" && !near && !pointed && (!moved || locked || seat) && (
-        <p className="room-hint">{seat ? t("Kalkmak için yürü ya da Esc'e bas.") : locked ? t("İmleci geri almak için Esc'e bas.") : t("W A S D ya da ok tuşlarıyla yürü. Fareyle bakmak için odaya, açmak için bir oyuna bas.")}</p>
+        <p className="room-hint">{seat === "cat" ? t("Bırakmak için yürü ya da Esc'e bas.") : seat ? t("Kalkmak için yürü ya da Esc'e bas.") : locked ? t("İmleci geri almak için Esc'e bas.") : t("W A S D ya da ok tuşlarıyla yürü. Fareyle bakmak için odaya, açmak için bir oyuna bas.")}</p>
       )}
       {pages > 1 && !near && (
         <div className="shelf-turn">

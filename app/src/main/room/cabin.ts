@@ -9,9 +9,9 @@ import calm2 from "./assets/calm2.webp";
 import fire0 from "./assets/fire0.webp";
 import fire1 from "./assets/fire1.webp";
 import fire2 from "./assets/fire2.webp";
-import { clock, embers, fire, flames } from "./effects";
+import { clock, embers, fire, flames, smoke } from "./effects";
 import type { Slot } from "./layout";
-import { forest, pines, rain, sky, splashes, wetGlass } from "./outside";
+import { blaze, forest, pines, rain, sky, splashes, wetGlass } from "./outside";
 
 /** art/cabin/textures.py'nin yazdığı dokular: <ad>.webp renk, <ad>_n.webp kabartma (kırmızı, yeşil) ve pürüz (mavi). */
 const DOKU = import.meta.glob<string>("./assets/doku/*.webp", { eager: true, query: "?no-inline", import: "default" });
@@ -33,15 +33,15 @@ export interface Cabin {
   /** Kitaplık duvarının ışığı: oraya dizilenler bununla aydınlanır. */
   wall: Light;
   tick: (seconds: number, still: boolean) => void;
-  /** Ateş karıştırılır: birkaç saniye harlanır, kıvılcım çıkar. */
-  flare: () => void;
+  /** Ocak ya da kamp ateşi karıştırılır: birkaç saniye harlanır, kıvılcım çıkar. */
+  flare: (camp: boolean) => void;
   reflect: (r: T.WebGLRenderer) => void;
   dispose: () => void;
 }
 
 export interface Light { fire: T.Texture; calm: T.Texture }
 
-const shared = { uFlicker: { value: 1 }, uFire: { value: v3(meta.fire) }, uMax: { value: meta.lightMax } };
+const shared = { uFlicker: { value: 1 }, uBlaze: { value: 1 }, uFire: { value: v3(meta.fire) }, uCamp: { value: v3(meta.camp) }, uMax: { value: meta.lightMax } };
 
 /** Pişmiş ışığı (ya da `flat` için düz ışığı) three'nin standart malzemesine takar. */
 export function bake(m: T.MeshStandardMaterial, light: Baked, maps?: Light) {
@@ -63,7 +63,7 @@ export function bake(m: T.MeshStandardMaterial, light: Baked, maps?: Light) {
             attribute vec2 aLight;
           #endif
         #endif
-        uniform vec3 uFire; varying vec3 vToFire;`)
+        uniform vec3 uFire; uniform vec3 uCamp; uniform float uFlicker; uniform float uBlaze; varying vec3 vToFire; varying float vFlicker;`)
       .replace("#include <project_vertex>", `#include <project_vertex>
         #ifdef BAKED_VERTEX
           vFire = aFire; vCalm = aCalm;
@@ -84,10 +84,13 @@ export function bake(m: T.MeshStandardMaterial, light: Baked, maps?: Light) {
             #endif
           #endif
         #endif
-        vToFire = (viewMatrix * vec4(uFire, 1.0)).xyz - mvPosition.xyz;`);
+        // Dışarıdakiler kamp ateşiyle, içeridekiler ocakla titrer.
+        bool camped = (modelMatrix * vec4(transformed, 1.0)).z > 7.6;
+        vFlicker = camped ? uBlaze : uFlicker;
+        vToFire = (viewMatrix * vec4(camped ? uCamp : uFire, 1.0)).xyz - mvPosition.xyz;`);
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>
-        uniform float uFlicker; uniform float uMax; uniform vec2 uRough; varying vec3 vToFire;
+        varying float vFlicker; uniform float uMax; uniform vec2 uRough; varying vec3 vToFire;
         #ifdef BAKED_VERTEX
           varying vec3 vFire; varying vec3 vCalm;
         #elif defined(BAKED_MAP)
@@ -123,7 +126,8 @@ export function bake(m: T.MeshStandardMaterial, light: Baked, maps?: Light) {
             f *= (0.45 + max(dot(normal, toFire), 0.0)) / (0.45 + max(dot(nonPerturbedNormal, toFire), 0.0));
             k *= (0.45 + max(dot(normal, geometryViewDir), 0.0)) / (0.45 + max(dot(nonPerturbedNormal, geometryViewDir), 0.0));
           #endif
-          vec3 bakedLight = f * uFlicker + k;
+          // En karanlık köşe de simsiyah kalmaz: göz alışır.
+          vec3 bakedLight = f * vFlicker + k + vec3(0.0100, 0.0072, 0.0050);
           // Alevin dibindeki yüzey patlamasın.
           bakedLight /= 1.0 + 0.8 * max(bakedLight.r, max(bakedLight.g, bakedLight.b));
         #endif
@@ -189,7 +193,7 @@ export async function loadCabin(anisotropy: number): Promise<Cabin> {
 
   const { attrs, index } = decode(buf);
   const scene = new T.Scene();
-  scene.background = new T.Color(0x0b1016);
+  scene.background = new T.Color(0x040506);
   const make = (mat: string, light: Baked | "inst"): T.Material => {
     const l = LOOKS[mat], k = keys.indexOf(l.key ?? "");
     if (mat === "ember") {
@@ -200,6 +204,8 @@ export async function loadCabin(anisotropy: number): Promise<Cabin> {
     if (light === "inst" || light === "none") return keep(forest(colors[k], LEAF.test(mat)));
     const m = keep(new T.MeshStandardMaterial({ vertexColors: true, side: LEAF.test(mat) ? T.DoubleSide : T.FrontSide, metalness: 0, map: colors[k] ?? null, normalMap: bumps[k] ?? null }));
     if (l.color) m.color.setRGB(l.color[0], l.color[1], l.color[2]);
+    // Kanepenin derisi neredeyse simsiyah: loşta biçimi seçilsin.
+    if (mat === "sofa_02") m.color.setRGB(2.0, 1.85, 1.7);
     if (typeof l.rough === "number") m.roughness = l.rough;
     // Hazır eşyalar ışığı fazla yansıtmasın diye en pürüzsüz halleri yumuşatılır.
     m.userData.rough = Array.isArray(l.rough) ? new T.Vector2(l.rough[0], l.rough[1]) : new T.Vector2(0.34, 1);
@@ -245,22 +251,27 @@ export async function loadCabin(anisotropy: number): Promise<Cabin> {
     return b;
   });
 
-  const flare = { value: 0 };
-  const effects = [fire(v3(meta.fire), flare), flames(meta.flames as [number, number, number][]), embers(v3(meta.fire), flare), clock(v3(meta.clock)), sky(), trees, rain(), splashes(), wetGlass()];
+  const flare = { value: 0 }, puff = { value: 0 }, camp = v3(meta.camp);
+  const glass = wetGlass();
+  const effects = [fire(v3(meta.fire), flare), flames(meta.flames as [number, number, number][]), embers(v3(meta.fire), flare), fire(camp, puff, true), embers(camp, puff, 1.7), smoke(camp), clock(v3(meta.clock)), sky(), trees, rain(), splashes(), glass];
   for (const e of effects) { scene.add(e.object); keep(e); }
 
   let env: T.WebGLRenderTarget | null = null;
-  let seen = 0, stirred = -Infinity;
+  let seen = 0;
+  const stirred = [-Infinity, -Infinity];
+  const burst = (since: number) => (since > 6 ? 0 : Math.min(1, since * 4) * Math.exp(-since * 0.75));
   return {
     scene, boxes, wall: atlas[1],
     tick(s, still) {
       seen = s;
-      const since = s - stirred;
-      flare.value = still || since > 6 ? 0 : Math.min(1, since * 4) * Math.exp(-since * 0.75);
+      flare.value = still ? 0 : burst(s - stirred[0]);
+      puff.value = still ? 0 : burst(s - stirred[1]);
+      shared.uBlaze.value = still ? 1 : 1 + puff.value * 0.5 + 0.12 * Math.sin(s * 8.3 + 2) * Math.sin(s * 3.1) + 0.09 * Math.sin(s * 15.7) + 0.06 * Math.sin(s * 4.7);
+      blaze(shared.uBlaze.value);
       shared.uFlicker.value = still ? 1 : 1 + flare.value * 0.55 + 0.1 * Math.sin(s * 9.1) * Math.sin(s * 3.7) + 0.07 * Math.sin(s * 17.3 + 1) + 0.05 * Math.sin(s * 5.3);
       for (const e of effects) e.tick(still ? 1.3 : s);
     },
-    flare: () => { stirred = seen; },
+    flare: (camp) => { stirred[camp ? 1 : 0] = seen; },
     reflect(r) {
       // Parlak yüzeylerin yansıması odanın kendisinden çekilir.
       const p = new T.PMREMGenerator(r);
@@ -269,6 +280,7 @@ export async function loadCabin(anisotropy: number): Promise<Cabin> {
       env?.dispose();
       env = next;
       p.dispose();
+      glass.look(r, scene);
     },
     dispose() {
       env?.dispose();

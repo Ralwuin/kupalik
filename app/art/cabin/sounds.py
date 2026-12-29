@@ -1,6 +1,6 @@
 """Evin sesleri: hepsi gerçek kayıt, burada yalnızca kesilir, seviyesi eşitlenir ve döngüye çevrilir. Çalıştır: python art/cabin/sounds.py
 Kayıtlar %USERPROFILE%/.kupalik/sesler altında durur (hepsi CC0): bigsoundbank.com 1019 (yaz yağmuru, teras), 0820 (çadırda yağmur), şömine,
-ayak sesi, merdiven, saat ve sayfa kayıtları; archive.org OpenGoldbergVariations, 01 Aria (Kimiko Ishizaka, piyano)."""
+ayak sesi, merdiven, saat, sayfa, kedi mırıltısı ve muhabbet kuşu kayıtları; archive.org OpenGoldbergVariations, 01 Aria (Kimiko Ishizaka, piyano)."""
 import subprocess
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
@@ -93,6 +93,26 @@ def steps():
     save("steps", np.concatenate([*out, np.zeros((R // 5, 2))]), 56, True)
 
 
+def purr():
+    save("purr", loop(level(band(load("kedi1", .15, 9.8), 24), -22), 8.4, 1.2), 56, True)
+
+
+def bird():
+    """Muhabbet kuşu: üç saniyelik altı cıvıltı; kaydın cıvıltısı en bol yerleri."""
+    x = band(load("kus", 38, 24), 1300)
+    n = 3 * R
+    power = np.convolve((x.mean(1) ** 2), np.ones(R // 4), "same")
+    starts, out = [], []
+    for at in np.argsort(-np.array([power[i:i + n].mean() for i in range(0, len(x) - n, R // 4)])) * (R // 4):
+        if all(abs(at - o) >= n for o in starts) and len(starts) < 6:
+            starts.append(at)
+    for at in sorted(starts):
+        cut = x[at:at + n]
+        out.append(fade(cut * .5 / np.abs(cut).max(), .08, .5))
+    print("cıvıltı", len(out), [round(38 + a / R, 1) for a in sorted(starts)])
+    save("bird", np.concatenate([*out, np.zeros((R // 5, 2))]), 56, True)
+
+
 if __name__ == "__main__":
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(lambda f: f(), (fire, flare, rain, roof, music, clock, page, steps)))
+        list(pool.map(lambda f: f(), (fire, flare, rain, roof, music, clock, page, steps, purr, bird)))

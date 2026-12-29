@@ -29,7 +29,12 @@
 .near .room-list { bottom: 130px; }
 
 .shelf-turn { position: absolute; right: 28px; bottom: 22px; display: flex; align-items: center; gap: 6px; font-size: 15px; text-shadow: 0 0 8px #000; }
-.pstep.hush { position: absolute; right: 18px; top: 58px; filter: drop-shadow(0 0 6px #000); }
+.mix { position: absolute; z-index: 3; right: 18px; top: 58px; display: grid; justify-items: end; }
+.pstep.hush { filter: drop-shadow(0 0 6px #000); }
+.mix-panel { display: grid; gap: 14px; width: 270px; margin-right: 10px; padding: 18px 20px; box-sizing: border-box; border-radius: 4px; background: rgba(10, 7, 5, .93); }
+.mix-panel label { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 12px; font-size: 15px; }
+.mix-panel input { width: 100%; min-width: 0; margin: 0; }
+.mix-panel .btn { justify-self: start; }
 .pstep.hush svg { width: 24px; height: 24px; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 .plaque { position: absolute; left: 0; right: 0; bottom: 0; padding: 56px 28px 20px; display: grid; grid-template-columns: 40px minmax(180px, 1fr) minmax(260px, 420px) auto 40px; align-items: center; gap: 4px 22px; background: linear-gradient(transparent, rgba(0, 0, 0, .9) 42%); animation: room-in .5s .5s both; }

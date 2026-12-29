@@ -2,6 +2,7 @@
 // Ölçüler metre; x sağa, y yukarı, z cam cepheden kitaplığa doğru azalır. Odanın kendisi art/cabin'de kurulur.
 import type { GameRow } from "../api";
 import { hasRealDate } from "../profile/timeline";
+import house from "./assets/cabin.json";
 
 export type Vec3 = [number, number, number];
 /** Raftaki göz ya da şöminenin üstündeki baş köşe. `face`: gözün baktığı yön. En iyi yerler listenin başında. */
@@ -13,6 +14,8 @@ export interface Plan {
   slope: number[];
   /** Verandanın yarı eni ve ön kenarı. */
   deck: number[];
+  /** Verandanın bir basamak altındaki açıklık: orta x, z, yarı enler, yükseklik. Köşeleri yuvarlaktır (house.py cleared). */
+  yard?: number[];
   /** Kitaplığın yüzü. */
   front: number;
   /** Eşyaların kapladığı yer: [x0, x1, z0, z1, y0, y1] */
@@ -60,9 +63,11 @@ export const indexOf = (slot: number, page: number, places: number) => (slot ===
 
 /** Bir adımda çıkılan ve inilen en çok yükseklik. */
 const UP = 0.3, DOWN = 0.45;
+/** Kat olmayan yerde zeminin yüksekliği: ev ve veranda 0, önündeki toprak bir basamak aşağıda. */
+const base = (z: number, p: Plan) => (p.yard && z > p.deck[1] ? p.yard[4] : 0);
 /** Buraya basınca ayağın duracağı yükseklik; boşluksa null. */
 function ground(x: number, z: number, floor: number, p: Plan): number | null {
-  const on = [0];
+  const on = [base(z, p)];
   for (const [x0, x1, z0, z1, y] of p.floors) if (x >= x0 && x <= x1 && z >= z0 && z <= z1) on.push(y);
   const [x0, x1, z0, z1, rise] = p.stair;
   if (x >= x0 && x <= x1 && z >= z0 && z <= z1) on.push((rise * (z1 - z)) / (z1 - z0));
@@ -71,10 +76,13 @@ function ground(x: number, z: number, floor: number, p: Plan): number | null {
 }
 
 /** Eğik duvarın altında başın sığdığı en geniş yer; çatının önündeki verandada korkuluk. */
-const reach = (z: number, floor: number, p: Plan) => (z > p.slope[2] ? p.deck[0] : p.wall[0] * (1 - (floor + HEAD) / p.wall[1]) - 0.06);
-const blocked = (x: number, z: number, floor: number, p: Plan) =>
-  Math.abs(x) > reach(z, floor, p) - BODY || z < p.front + BODY || z > p.deck[1] - BODY || ground(x, z, floor, p) === null ||
-  p.solids.some(([x0, x1, z0, z1, y0, y1]) => x > x0 - BODY && x < x1 + BODY && z > z0 - BODY && z < z1 + BODY && y1 > floor + UP && y0 < floor + 1.7);
+const reach = (z: number, head: number, p: Plan) => (z > p.slope[2] ? p.deck[0] : p.wall[0] * (1 - head / p.wall[1]) - 0.06);
+const outside = (x: number, z: number, body: number, p: Plan) =>
+  z > p.deck[1] - body ? !p.yard || ((x - p.yard[0]) / (p.yard[2] - body)) ** 4 + ((z - p.yard[1]) / (p.yard[3] - body)) ** 4 > 1 : false;
+/** Buraya sığılmaz mı. `body` ve `head`: gövdenin yarı eni ve başın yüksekliği (kedininki küçüktür). */
+export const blocked = (x: number, z: number, floor: number, p: Plan, body = BODY, head = HEAD, up = UP) =>
+  (z > p.deck[1] - body ? outside(x, z, body, p) : Math.abs(x) > reach(z, floor + head, p) - body) || z < p.front + body || ground(x, z, floor, p) === null ||
+  p.solids.some(([x0, x1, z0, z1, y0, y1]) => x > x0 - body && x < x1 + body && z > z0 - body && z < z1 + body && y1 > floor + up && y0 < floor + head + 0.1);
 
 /** Bir adım; engele çarpınca onun boyunca kayılır, merdivende yükselinir. */
 export function step(at: Foot, dx: number, dz: number, plan: Plan): Foot {
@@ -101,7 +109,7 @@ export function settle({ x, z, floor }: Foot, plan: Plan): Foot {
 
 /** Oturunca gözün yeri ve yönü. */
 export function seated(s: Spot, plan: Plan): Pose {
-  const floor = Math.max(0, ...plan.floors.map((f) => f[4]).filter((y) => y < s.at[1]));
+  const floor = Math.max(base(s.at[2], plan), ...plan.floors.map((f) => f[4]).filter((y) => y < s.at[1]));
   const [e, to] = [s.eye!, s.to!];
   const [dx, dy, dz] = [to[0] - e[0], to[1] - e[1], to[2] - e[2]];
   return { x: e[0], y: e[1], z: e[2], yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), floor };
@@ -158,3 +166,6 @@ export function shelve(bays: number[][], covers: Slot[], games: number, loft: nu
   chosen.sort((a, b) => up(a) - up(b) || bays[b][2] - bays[a][2] || bays[a][0] - bays[b][0]);
   return [...chosen.flatMap((n) => fill(n, true).map((s) => ({ ...s, game: next < games ? next++ : null }))), ...order.flatMap((n) => fill(n, false))];
 }
+
+/** Odada kullanılan her şey: evin eşyaları ve (yeri durmadan değişen) kedi. Kedi hep sonuncudur. */
+export const THINGS: Spot[] = [...(house.spots as Spot[]), { id: "cat", at: [0, 0.2, 0], size: [0.45, 0.4, 0.45] }];

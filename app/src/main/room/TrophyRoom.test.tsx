@@ -5,7 +5,7 @@ import plan from "./assets/cabin.json";
 import type { RoomEvents } from "./engine";
 import { TrophyRoom } from "./TrophyRoom";
 
-const room = vi.hoisted(() => ({ list: [] as unknown[], on: null as unknown, from: undefined as unknown, fail: false, wait: undefined as Promise<void> | undefined, view: { show: vi.fn(), face: vi.fn(), pose: vi.fn(), dispose: vi.fn(), write: vi.fn(), use: vi.fn(), stand: vi.fn(), mute: vi.fn() }, data: null as unknown }));
+const room = vi.hoisted(() => ({ list: [] as unknown[], on: null as unknown, from: undefined as unknown, fail: false, wait: undefined as Promise<void> | undefined, view: { cat: true, show: vi.fn(), face: vi.fn(), pose: vi.fn(), dispose: vi.fn(), write: vi.fn(), use: vi.fn(), stand: vi.fn(), mute: vi.fn(), volume: vi.fn() }, volumes: undefined as unknown, data: null as unknown }));
 vi.mock("../store", async (orig) => ({ ...(await orig<object>()), loadGames: async () => room.list }));
 vi.mock("./pages", () => ({ notePage: (note: string) => note, cardPage: () => "kart" }));
 vi.mock("../games/card", async (orig) => ({ ...(await orig<object>()), loadArt: async () => null }));
@@ -15,8 +15,9 @@ vi.mock("../api", async (orig) => {
   return { ...m, api: { ...m.api, ...save, room: async () => { if (!room.data) throw "yok"; return room.data; }, game: async () => ({ achievements: [] }) } };
 });
 vi.mock("./engine", () => ({
-  openRoom: async (_: HTMLElement, on: unknown, opts: { from?: unknown }) => {
+  openRoom: async (_: HTMLElement, on: unknown, opts: { from?: unknown; volumes: unknown }) => {
     room.from = opts.from;
+    room.volumes = opts.volumes;
     if (room.fail) throw new Error("WebGL yok");
     await room.wait;
     room.on = on;
@@ -256,9 +257,52 @@ test("Escape stands up from a seat before it leaves the room", async () => {
 
 test("the room remembers that it was muted", async () => {
   const a = await open();
+  const panel = async () => fireEvent.click(await screen.findByRole("button", { name: "Ses ayarları" }));
+  await panel();
   fireEvent.click(screen.getByRole("button", { name: "Sesi kapat" }));
   expect(room.view.mute).toHaveBeenCalledWith(true);
   a.unmount();
   await open();
-  expect(await screen.findByRole("button", { name: "Sesi aç" })).toBeTruthy();
+  await panel();
+  expect(screen.getByRole("button", { name: "Sesi aç" })).toBeTruthy();
+});
+
+test("fire, rain and music are turned down separately, remembered, and moving a slider ends the silence", async () => {
+  const a = await open();
+  fireEvent.click(await screen.findByRole("button", { name: "Ses ayarları" }));
+  fireEvent.change(screen.getByLabelText("Yağmur"), { target: { value: "30" } });
+  expect(room.view.volume).toHaveBeenLastCalledWith({ all: 100, fire: 100, rain: 30, music: 100 });
+  fireEvent.click(screen.getByRole("button", { name: "Sesi kapat" }));
+  fireEvent.change(screen.getByLabelText("Bütün sesler"), { target: { value: "50" } });
+  expect(room.view.mute).toHaveBeenLastCalledWith(false);
+  // Esc önce paneli kapatır, odadan çıkarmaz.
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByLabelText("Yağmur")).toBeNull();
+  expect(a.n.back).not.toHaveBeenCalled();
+  a.unmount();
+  await open();
+  await vi.waitFor(() => expect(room.volumes).toEqual({ all: 50, fire: 100, rain: 30, music: 100 }));
+});
+
+test("broken volume settings count as full volume", async () => {
+  localStorage.setItem("kupalik.oda.sesler", '{"all":"x","rain":-4,"music":20}');
+  await open();
+  expect(room.volumes).toEqual({ all: 100, fire: 100, rain: 100, music: 20 });
+});
+
+test("without the cat model there is no button for the cat", async () => {
+  room.view.cat = false;
+  try {
+    await open();
+    expect(await screen.findByRole("button", { name: "Kanepeye otur" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Kediyi sev" })).toBeNull();
+  } finally { room.view.cat = true; }
+});
+
+test("the cat can be petted from the keyboard list too", async () => {
+  await open();
+  fireEvent.click(await screen.findByRole("button", { name: "Kediyi sev" }));
+  expect(room.view.use).toHaveBeenCalledWith(plan.spots.length);
+  act(() => (room.on as RoomEvents).onSeat("cat"));
+  expect(screen.getByText("Bırakmak için yürü ya da Esc'e bas.")).toBeTruthy();
 });

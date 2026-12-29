@@ -169,6 +169,10 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
           <Row title={`Kupalık ${info.version}`} hint={t(UPDATE_TEXT[info.update])}>
             <span />
           </Row>
+          {/* CC BY 4.0 bu bilgilerin görünmesini ister. */}
+          <Row title={t("Kupa odasındaki modeller")} hint={t("Kedi: Somali Cat Animated, DreamNoms. Muhabbet kuşu: Parakeet, 69.ash.lucas.69; kanatları: Parakeet bird, FAKlR. Üçü de Sketchfab’den, CC BY 4.0 lisansıyla, değiştirilerek kullanıldı.")}>
+            <span />
+          </Row>
         </div>
       </section>
 

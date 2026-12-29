@@ -1,11 +1,11 @@
 """Işığı yüzeylere pişirir ve uygulamanın okuduğu dosyaları yazar.
 
-İki katman ayrı pişer: ateş (uygulamada titrer), lambalar ve akşam göğü (durgun).
+İki katman ayrı pişer: ocak ve kamp ateşi (uygulamada titrer), lambalar ve gece göğü (durgun).
 Üç ışık haritası var: 0 kabuk (duvar, zemin, veranda, halı; yerleri house.py'de belli), 1 kitaplık duvarı (düz karşıdan), 2 kalan
 seyrek örülü her şey. Sık örülü parçaların ışığı köşelerine pişer. Oyunlar ve kapaklar uygulamada dizilir, ışığı 1. haritadan alır.
 
 cabin.bin, gzip'li; köşe başına 32 bayt (küçük uçlu):
-  konum int16x3 (/2000 m; dışarısı /400) + boş int16 | normal int8x3 + boş | renk uint8x3 + boş
+  konum int16x3 (/1500 m; dışarısı /400) + boş int16 | normal int8x3 + boş | renk uint8x3 + boş
   uv int16x2 (/meshes[].uv) | ışık uv uint16x2 (/65535) | ateş uint8x3 + boş | lamba uint8x3 + boş
 ardından uint32 üçgen dizini. Işık = (değer / 255)^3 * LIGHT_MAX.
 Eksen: Blender (x, y, z) -> uygulama (x, z, -y)."""
@@ -165,7 +165,7 @@ def bake_layer(s, tag, atlases, dense, off):
     return maps, light.reshape(-1, 4)[:, :3]
 
 
-def rows(o, dense=None, unit=2000, uvs=2048):
+def rows(o, dense=None, unit=1500, uvs=2048):
     """Nesnenin üçgen köşelerini sıkıştırılmış satırlara çevirir, eşlerini birleştirir."""
     dg = bpy.context.evaluated_depsgraph_get()
     ev = o.evaluated_get(dg)
@@ -189,7 +189,8 @@ def rows(o, dense=None, unit=2000, uvs=2048):
     lu = get(me.uv_layers["Light"].uv, "vector", 2) if "Light" in me.uv_layers else np.zeros((n, 2))
     col = get(me.color_attributes["Color"].data, "color", 4)[:, :3] if "Color" in me.color_attributes else np.ones((n, 3), np.float32)
     r = np.zeros(n, dtype=[("p", "<i2", 4), ("n", "i1", 4), ("c", "u1", 4), ("u", "<i2", 2), ("l", "<u2", 2), ("f", "u1", 4), ("k", "u1", 4)])
-    r["p"][:, :3] = np.round(np.clip(swap(pos)[vi] * unit, -32767, 32767))
+    assert np.abs(pos).max() * unit < 32767, f"{o.name}: {np.abs(pos).max():.1f} m sığmıyor"  # kırpılan parça düzlemde ezilir
+    r["p"][:, :3] = np.round(swap(pos)[vi] * unit)
     r["n"][:, :3] = np.round(swap(nor) * 127)
     r["c"][:, :3] = np.round(np.clip(col, 0, 1) ** (1 / 2.2) * 255)
     r["u"] = np.round(np.clip(uv * uvs, -32767, 32767))
@@ -233,7 +234,8 @@ def run(s, info):
     s.cycles.use_denoising, s.cycles.max_bounces, s.cycles.sample_clamp_indirect = False, 6, 4
     s.render.use_persistent_data = s.render.bake.use_clear = True
     lights = sorted((o for o in s.objects if o.type == "LIGHT"), key=lambda o: math.dist(o.location, info["fire"]))
-    fire, calm = lights[:1], lights[1:]
+    camp = min(lights[1:], key=lambda o: math.dist(o.location, info["camp"]))
+    fire, calm = [lights[0], camp], [o for o in lights[1:] if o is not camp]
     room = [o for o in s.objects if o.type == "MESH"]
     looks = dict(info["looks"])
     seeds = {}  # dışarıya serpilenler
@@ -289,7 +291,7 @@ def run(s, info):
     blob, idx, table, base, at = [], [], [], 0, 0
     r3 = lambda p: [round(float(p[0]), 3), round(float(p[2]), 3), round(-float(p[1]), 3), *(round(float(v), 3) for v in p[3:])]  # noqa: E731
     for (mat, how, _), obs in kept.items():
-        unit, uvs, start = 400 if mat == "ground" else 2000, 4096 if looks[mat].get("model") else 400 if mat == "ground" else 2048, at
+        unit, uvs, start = 400 if mat == "ground" else 1500, 4096 if looks[mat].get("model") else 400 if mat == "ground" else 2048, at
         for o in obs:
             v, i = rows(o, own.get(o.name), unit, uvs)
             blob.append(v)
@@ -306,8 +308,8 @@ def run(s, info):
     slots += [dict(kind="box", w=.2, h=.3, at=r3((q["x"], q["y"], q["z"])), face=[0, .0872, .9962], floor=q["floor"]) for q in info["slots"]]
     spots = [q | dict(at=r3(q["at"]), size=[q["size"][0], q["size"][2], q["size"][1]]) | {k: r3(q[k]) for k in ("eye", "to") if k in q} for q in info["spots"]]
     looks = {k: {a: ([round(x, 3) for x in b] if isinstance(b, tuple) else b) for a, b in v.items()} for k, v in looks.items() if any(e["mat"] == k for e in table)}
-    meta = dict(vertices=base, indices=at, lightMax=LIGHT_MAX, wall=info["wall"], slope=info["slope"], deck=info["deck"], front=round(-info["front"], 4), fire=r3(info["fire"]), clock=r3(info["clock"]),
-                flames=[r3(p) for p in info["flames"]], lamps=[r3(p) for p in info["lamps"] if p[1] < -7], solids=[flip(a) for a in info["solids"]], floors=[flip(a) for a in info["floors"]], stair=flip(info["stair"]),
+    meta = dict(vertices=base, indices=at, lightMax=LIGHT_MAX, wall=info["wall"], slope=info["slope"], deck=info["deck"], yard=info["yard"], camp=r3(info["camp"]), bed=r3(info["bed"]), front=round(-info["front"], 4), fire=r3(info["fire"]), clock=r3(info["clock"]),
+                flames=[r3(p) for p in info["flames"]], lamps=[r3(p) for p in info["lamps"]], solids=[flip(a) for a in info["solids"]], floors=[flip(a) for a in info["floors"]], stair=flip(info["stair"]),
                 spots=spots, slots=slots, bays=info["bays"], trees=[[k, *r3(p), kk, v] for k, *p, kk, v in info["trees"]], looks=looks, meshes=table)
     (OUT / "cabin.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8", newline="\n")
     say("BİTTİ", round(time.time() - t0), "sn", base, "köşe", at // 3, "üçgen", len(table), "parça", len(slots), "kapak yeri", {p.name: p.stat().st_size // 1024 for p in OUT.iterdir() if p.is_file()})

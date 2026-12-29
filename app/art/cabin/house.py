@@ -21,9 +21,11 @@ rnd = random.Random(4)
 W, H, F, B = 5.7, 10.2, -7.5, 7.5  # yarı en, mahya, ön cam, arka duvar
 LOFT, LY = 3.05, 2.9  # asma katın zemini ve salona bakan kenarı
 SX, SY = (1.75, 2.75), (-1.35, LY)  # merdiven
-FX, FY = -3.05, -2.3  # ocak
+FX, FY = -3.65, -2.3  # ocak
 ANG, SLOPE = math.atan2(H, W), math.hypot(W, H)
-DECK = -.05
+DECK, YARD = -.05, -.22  # veranda ve bir basamak altındaki toprak
+CAMP = (.9, F - 10.7)  # kamp ateşi
+CLEAR = (.9, F - 10.6, 5.6, 4.6)  # ateşin çevresindeki açıklık: orta ve yarı enler
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -372,8 +374,11 @@ def model(name, at, rz=0, k=1.0, only=None, rot=None, shadow=True):
         sc.collection.objects.link(o)
     pts = [mx @ Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
     a, b = ([f(p[i] for p in pts) for i in range(3)] for f in (min, max))
-    if min(abs(a[2] - v) for v in (0, LOFT, DECK)) < .05 and b[2] - a[2] > .12:
-        solids.append([a[0], b[0], a[1], b[1], a[2], b[2]])
+    if min(abs(a[2] - v) for v in (0, LOFT, DECK, YARD)) < .05 and b[2] - a[2] > .12:
+        # Dönük eşyanın çevresine çizilen kutu ondan büyüktür: gerçek taban alanına küçültülür ki yolu kapamasın
+        q = min(1, math.sqrt((hi.x - lo.x) * (hi.y - lo.y) * k * k / ((b[0] - a[0]) * (b[1] - a[1])))) if not rot else 1
+        (cx, cy), (w, d) = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), ((b[0] - a[0]) / 2 * q, (b[1] - a[1]) / 2 * q)
+        solids.append([cx - w, cx + w, cy - d, cy + d, a[2], b[2]])
     return mx
 
 
@@ -638,18 +643,20 @@ INFO = {}
 
 
 def rooms():
-    # Salon: ocağa dönük oturma
-    carpet("hali1", -.75, FY, 0, 2.7, 3.7, (.12, .04, .032), (.36, .30, .22))
-    model("sofa_02", (.62, FY, 0), -90, 1.22)
-    model("throw_pillows_01", (.60, FY + .72, .50), -80, .78, "pillow01")
-    model("mid_century_lounge_chair", (-1.05, FY + 2.0, 0), -28, .98)
-    model("modern_arm_chair_01", (-1.15, FY - 2.0, 0), 205, 1.0)
-    model("modern_coffee_table_01", (-.78, FY, .014), 0, 1.12)
-    for p, a in (("cup_small_01", (-.70, FY - .32)), ("saucer_circular_03", (-.70, FY - .32)), ("teapot_01", (-.86, FY - .10)), ("teapot_01_lid", (-.86, FY - .10))):
+    """Dört köşe: ocağın önünde salon, sağ önde oyun köşesi, kitaplığın önünde satranç, üst katta okuma.
+    Kapıdan kitaplığa ve merdivene giden yol (x -.1 ile 1.7 arası) hep boş kalır."""
+    # Salon: kanepe ocağa bakar, iki eş koltuk sehpanın iki başında
+    cx = -1.55
+    carpet("hali1", cx, FY, 0, 2.7, 3.7, (.12, .04, .032), (.36, .30, .22))
+    model("sofa_02", (-.15, FY, 0), -90, 1.22)
+    model("throw_pillows_01", (-.17, FY + .72, .50), -80, .78, "pillow01")
+    model("mid_century_lounge_chair", (cx - .2, FY + 1.9, 0), -14, .98)
+    model("mid_century_lounge_chair", (cx - .2, FY - 1.9, 0), 194, .98)
+    tx = cx - .17
+    model("modern_coffee_table_01", (tx, FY, .014), 0, 1.12)
+    for p, a in (("cup_small_01", (tx + .08, FY - .32)), ("saucer_circular_03", (tx + .08, FY - .32)), ("teapot_01", (tx - .08, FY - .10)), ("teapot_01_lid", (tx - .08, FY - .10))):
         model("tea_set_01", (*a, .45 + (.014 if "cup" in p else .12 if "lid" in p else 0)), 30, 1, p)
-    lantern(-.76, FY + .40, .452, k=1.1, watt=11)
-    model("wicker_basket_02", (FX + .55, FY + 1.75, 0), 25, 1.6, "base")
-    model("wooden_axe", (FX + .62, FY - 1.72, .0), 10, 1.1, rot=turn(14, "X"))
+    lantern(tx + .02, FY + .40, .452, k=1.1, watt=13)
     # Ocağın alnı: baş köşedeki oyun ve iki fener
     if LOOKING:
         box("case", (.03, .36, .54), (FX + .16, FY, 2.15), turn(-7, "Y"), (.12, .02, .016), bev=.006, seg=2)
@@ -659,35 +666,39 @@ def rooms():
     flames.append((FX + .30, FY - .85, 1.875 + .30))
     lamp((FX + .34, FY - .85, 2.2), 14)
     model("potted_plant_04", (FX + .30, FY + .85, 1.875), 0, .95)
-    # Asma katın altı: eski televizyonlu oyun köşesi ve saat
-    model("side_table_01", (-2.7, 3.7, 0), 90, 1.15)
-    model("Television_01", (-2.7, 3.7, .632), 90, .95)
-    model("gaming_console", (-2.68, 3.7, .30), 90, 1.0)
-    model("Rockingchair_01", (-1.25, 3.9, 0), -78, 1.05)
-    carpet("hali2", -1.5, 3.9, 0, 1.9, 1.5, (.05, .075, .06), (.40, .33, .22))
-    # Kollarını uygulama çizer: gerçek saati gösterir
-    mx = model("vintage_grandfather_clock_01", (1.25, 3.25, 0), 0, 1.0, None if LOOKING else "Body")
+    # Saat merdivenin yanına yaslanır, salona bakar; kollarını uygulama çizer
+    mx = model("vintage_grandfather_clock_01", (SX[0] - .26, 1.5, 0), -90, 1.0, None if LOOKING else "Body")
     INFO["clock"] = list(mx @ Vector((0, -.1255, 1.7319)))
-    model("potted_plant_01", (3.55, 3.4, 0), 40, 1.1)
-    model("Ottoman_01", (2.7, 5.2, 0), 8, .95)
-    model("vintage_suitcase", (3.75, 4.75, 0), 90, .95, None)
-    # Asma kat: okuma köşesi
-    carpet("hali3", -.9, 4.85, LOFT, 2.6, 1.9, (.045, .06, .075), (.42, .35, .25))
-    model("mid_century_lounge_chair", (-1.55, 5.0, LOFT + .012), 38, .95)
-    model("side_table_01", (-.55, 5.45, LOFT + .012), 0, .8)
-    lantern(-.55, 5.42, LOFT + .455, k=1.1, watt=22)
-    model("modern_coffee_table_01", (1.75, 5.1, LOFT), 90, .95)
-    model("chess_set", (1.75, 5.1, LOFT + .372), 90, .85)
-    model("Ukulele_01", (-2.45, 4.2, LOFT + .01), -62, 1.25, rot=turn(-13, "X"))
-    model("potted_plant_02", (2.75, 3.55, LOFT), 0, .8)
-    model("Ottoman_01", (1.75, 4.3, LOFT), 4, .8)
-    model("throw_pillows_01", (.35, 3.6, LOFT), 160, .85, "pillow02", turn(-68, "X"))
-    model("vintage_suitcase", (-2.75, 5.9, LOFT), 90, .7, ("01_bottom", "01_clasp", "01_handle", "01_top"))
-    # Yerdeki fenerler: rafların önünde, loş
-    for a in ((-3.7, 6.8, 0, True, .9, 26), (3.45, 6.8, 0, True, .9, 26), (.15, 6.85, 0, False, 1.35, 18), (-2.55, 6.7, LOFT, True, .85, 22), (1.05, 6.85, LOFT, False, 1.3, 20), (3.75, -3.1, 0, True, 1.1, 40), (-3.95, -6.3, 0, True, 1.0, 26), (3.3, -6.5, 0, False, 1.4, 22)):
+    # Oyun köşesi: eski televizyonun karşısında sallanan koltuk
+    ty = -4.3
+    carpet("hali2", 3.15, ty, 0, 2.3, 1.6, (.05, .075, .06), (.40, .33, .22))
+    model("side_table_01", (4.15, ty, 0), -90, 1.15)
+    model("Television_01", (4.15, ty, .632), -90, .95)
+    model("gaming_console", (4.13, ty, .30), -90, 1.0)
+    model("Rockingchair_01", (2.6, ty, 0), 90, 1.05)
+    model("potted_plant_01", (4.05, ty + 1.35, 0), 40, 1.1)
+    # Camın önünde kedinin minderi
+    model("throw_pillows_01", (-2.75, F + .85, 0), 10, 1.15, "pillow02", turn(-90, "X"))
+    INFO["bed"] = [-2.75, F + .85, .1]
+    model("potted_plant_01", (-3.85, F + .95, 0), 160, 1.15)
+    # Kitaplığın önü: satranç masası ve iki puf
+    model("modern_coffee_table_01", (-2.75, 4.6, 0), 0, .95)
+    model("chess_set", (-2.75, 4.6, .372), 90, .85)
+    for s in (-1, 1):
+        model("Ottoman_01", (-2.75 + s * .85, 4.6, 0), 90, .72)
+    model("potted_plant_02", (3.85, 3.5, 0), 0, 1.0)
+    # Asma kat: okuma köşesi. Merdivenin çıktığı yer boş kalır
+    carpet("hali3", -.95, 4.7, LOFT, 2.6, 1.9, (.045, .06, .075), (.42, .35, .25))
+    model("mid_century_lounge_chair", (-1.25, 5.05, LOFT + .012), 8, .95)
+    model("Ottoman_01", (-1.1, 3.95, LOFT + .012), 8, .62)
+    model("side_table_01", (-.32, 5.1, LOFT + .012), 0, .8)
+    lantern(-.32, 5.07, LOFT + .455, k=1.1, watt=24)
+    model("potted_plant_02", (-2.5, 3.45, LOFT), 0, .8)
+    # Yerdeki fenerler: yolun dışında, köşelerde
+    for a in ((-3.95, 6.75, 0, True, .9, 28), (3.95, 6.75, 0, True, .9, 28), (-2.5, 6.75, LOFT, True, .85, 24), (2.45, 6.75, LOFT, True, .85, 24), (4.15, ty - 1.15, 0, True, 1.1, 34), (-1.85, F + .75, 0, True, 1.0, 26), (3.7, 1.3, 0, True, 1.0, 26), (-3.6, 1.3, 0, True, 1.0, 24)):
         lantern(*a)
     # Kitaplığın önünde zincirle asılı fenerler: göz hizasındaki rafları yandan, loş aydınlatır
-    for x, y, z, top in ((-2.5, 5.95, 1.86, LOFT - .1), (2.6, 5.95, 1.86, LOFT - .1), (-1.75, 5.7, LOFT + 1.95, 6.95), (1.3, 5.7, LOFT + 1.95, 7.75)):
+    for x, y, z, top in ((-2.75, 5.95, 1.86, LOFT - .1), (0, 5.95, 2.05, LOFT - .1), (2.75, 5.95, 1.86, LOFT - .1), (-1.75, 5.7, LOFT + 1.95, 6.95), (1.3, 5.7, LOFT + 1.95, 7.75)):
         lantern(x, y, z, k=1.15, watt=21)
         cyl("steel", .004, top - z - .3, (x, y, (top + z + .3) / 2), n=6)
 
@@ -695,19 +706,29 @@ def rooms():
 # ---------------------------------------------------------------- dışarı
 def seats():
     """Oturulan ve kullanılan şeyler: yeri, boyu; oturunca gözün yeri ve baktığı nokta."""
+    cx, ty, (x, y) = -1.75, -4.3, CAMP
     spots.extend([
         dict(id="fire", at=[FX - .15, FY, .85], size=[.7, 1.1, .9]),
-        dict(id="sofa", at=[.62, FY, .5], size=[.95, 2.1, .6], eye=[.5, FY, 1.16], to=[-3.3, FY, .95]),
-        dict(id="armchair", at=[-1.05, FY + 2.0, .55], size=[.9, .9, .9], eye=[-1.08, FY + 1.85, 1.14], to=[-3.1, FY, .85]),
-        dict(id="rocker", at=[-1.25, 3.9, .55], size=[.8, .7, .9], eye=[-1.32, 3.9, 1.14], to=[-2.7, 3.72, .86]),
-        dict(id="reading", at=[-1.55, 5.0, LOFT + .55], size=[.9, .9, .9], eye=[-1.5, 4.9, LOFT + 1.16], to=[.1, F, 3.6]),
-        dict(id="porch", at=[-1.85, F - 3.6, .35], size=[.5, 2.6, .6], eye=[-1.8, F - 3.7, 1.1], to=[-13, F - 11, 2.4])])
+        dict(id="sofa", at=[-.15, FY, .5], size=[.95, 2.1, .6], eye=[-.27, FY - .1, 1.16], to=[FX - .25, FY, .95]),
+        dict(id="armchair", at=[cx, FY + 1.9, .55], size=[.9, .9, .9], eye=[cx, FY + 1.76, 1.14], to=[FX, FY, .85]),
+        dict(id="rocker", at=[2.6, ty, .55], size=[.8, .7, .9], eye=[2.66, ty, 1.14], to=[4.15, ty, .88]),
+        dict(id="reading", at=[-1.25, 5.05, LOFT + .55], size=[.9, .9, .9], eye=[-1.22, 4.93, LOFT + 1.16], to=[-.3, F, 3.6]),
+        dict(id="porch", at=[-2.35, F - 3.8, .35], size=[.5, 2.6, .6], eye=[-2.28, F - 3.9, 1.1], to=[x, y, .3]),
+        dict(id="camp", at=[x, y - 1.95, .1], size=[1.8, .5, .6], eye=[x, y - 1.92, YARD + 1.1], to=[x - .3, F, 2.0]),
+        dict(id="camplight", at=[x, y, .15], size=[.9, .9, .8])])
+
+
+def cleared(x, y):
+    """Ateşin çevresindeki köşeleri yuvarlak açıklık: 1'den küçükse içinde (yürünen yer de budur, layout.ts)."""
+    return (((x - CLEAR[0]) / CLEAR[2]) ** 4 + ((y - CLEAR[1]) / CLEAR[3]) ** 4) ** .25
 
 
 def rise(x, y):
-    """Zemin yüksekliği: evin çevresi düz, orman hafifçe yükselir."""
+    """Zemin yüksekliği: evin çevresi ve açıklık düz, orman hafifçe yükselir."""
+    if cleared(x, y) < 1.25:
+        return YARD
     r = math.hypot(x, y + 5)
-    return -.5 + max(0, r - 15) * .09 + noise.noise(Vector((x, y, 0)) * .13) * min(1.1, max(0, r - 11) * .12)
+    return YARD + max(0, r - 15) * .09 + noise.noise(Vector((x, y, 0)) * .13) * min(1.1, max(0, r - 11) * .12)
 
 
 trees, scattered = [], {}
@@ -727,42 +748,89 @@ def scatter(name, at, rz=0, k=1.0, only=None):
         scattered.setdefault((name, only), []).append([*at, k, math.radians(rz)])
 
 
+def log(at, length, r, rz, tint=(.55, .47, .40)):
+    """Yere yatık kütük; uçlarında kesik odun görünür."""
+    q = turn(rz) @ turn(90, "Y")
+    cyl("bark", r, length, at, r * .95, 20, q, tint)
+    for s in (-1, 1):
+        cyl("oak", r * .9, .012, Vector(at) + q.to_3x3() @ Vector((0, 0, s * length / 2)), n=20, rot=q, tint=(.62, .50, .38), smooth=False)
+
+
+def camp():
+    """Kamp ateşi: taş halka, çatılmış odunlar, çevresinde kütük oturaklar, odun ve balta."""
+    x, y = CAMP
+    (model if LOOKING else scatter)("stone_fire_pit", (x, y, YARD - .04), 0, 1.0)
+    solids.append([x - .62, x + .62, y - .62, y + .62, YARD, .5])
+    for k in range(7):  # ortada çatılan odunlar
+        a = k / 7 * 2 * math.pi + rnd.uniform(-.2, .2)
+        p, q = Vector((x + math.cos(a) * .33, y + math.sin(a) * .33, YARD + .06)), Vector((x + math.cos(a + 2.6) * .05, y + math.sin(a + 2.6) * .05, YARD + .52))
+        d = q - p
+        cyl("bark", .042, d.length, (p + q) / 2, .032, 10, d.to_track_quat("Z", "Y").to_matrix().to_4x4(), (.16, .12, .10))
+    for _ in range(40):
+        t = bmesh.new()
+        bmesh.ops.create_icosphere(t, subdivisions=1, radius=rnd.uniform(.016, .036))
+        a, r = rnd.random() * 6.283, .3 * rnd.random() ** .5
+        put("ember", t, Matrix.Translation((x + math.cos(a) * r, y + math.sin(a) * r, YARD + .06)), tuple(v * rnd.uniform(.2, 1) for v in (1, .24, .04)))
+    INFO["camp"] = [x, y, YARD + .10]
+    lamp((x, y, YARD + .95), 190, .22, (1, .56, .28))
+    for (dx, dy), ln, rz in (((0, -1.95), 1.9, 3), ((-1.95, -.15), 1.7, 96)):  # oturaklar
+        for s in (-1, 1):  # altındaki takozlar
+            log((x + dx + math.cos(math.radians(rz)) * s * ln * .32, y + dy + math.sin(math.radians(rz)) * s * ln * .32, YARD + .07), .5, .08, rz + 90)
+        log((x + dx, y + dy, YARD + .30), ln, .19, rz)
+        w, d = (ln / 2, .25) if rz < 45 else (.25, ln / 2)
+        solids.append([x + dx - w, x + dx + w, y + dy - d, y + dy + d, YARD, .3])
+    # Sağda odun kütüğü, balta ve istif
+    (model if LOOKING else scatter)("tree_stump_01", (x + 2.15, y + .1, YARD - .05), 40, .5)
+    solids.append([x + 1.8, x + 2.5, y - .25, y + .45, YARD, .3])
+    model("wooden_axe", (x + 2.12, y + .1, YARD + .2), 60, 1.15, rot=turn(24, "X"))
+    for r in range(4):
+        for c in range(7 - r):
+            log((x + 3.0 + rnd.uniform(-.05, .05), y - 1.35 + c * .15 + r * .075, YARD + .07 + r * .128), rnd.uniform(.44, .56), rnd.uniform(.056, .076), rnd.uniform(-5, 5), tuple(v * rnd.uniform(.7, 1.1) for v in (.55, .47, .40)))
+    solids.append([x + 2.7, x + 3.3, y - 1.5, y - .3, YARD, .5])
+
+
 def outside():
     y0 = F - 6.6
     box("deck", (6.5, 12.8, .06), (0, F - 3.35, DECK - .03), turn(90), WET, tidy=True, bev=0, on="deck", cull=DOWN)
     box("steel", (12.7, 6.4, .4), (0, F - 3.35, DECK - .26))
+    # Ön kenar: toprağa tek, alçak basamak
+    box("oak", (12.8, .05, .2), (0, y0 - .02, DECK - .1), tint=WET, by=.1)
+    # Korkuluk ve banklar saçağın bittiği yerden sonra başlar
+    y1 = F - 2.25
     for s in (-1, 1):
-        for k in range(5):
-            box("oak", (.1, .1, 1.0), (s * 6.3, y0 + .12 + k * 1.6, DECK + .5), tint=WET, by=.1)
+        for k in range(4):
+            box("oak", (.1, .1, 1.0), (s * 6.3, y0 + .1 + k * (y1 - y0 - .2) / 3, DECK + .5), tint=WET, by=.1)
         for z in (.38, .92):
-            box("oak", (.05, 6.5, .14), (s * 6.3, F - 3.35, DECK + z), tint=WET, by=.1)
+            box("oak", (.05, y1 - y0, .14), (s * 6.3, (y0 + y1) / 2, DECK + z), tint=WET, by=.1)
         for k in range(3):
-            box("oak", (.13, 5.2, .045), (s * (5.72 + k * .145), F - 3.3, DECK + .45), tint=WET, by=.12)
-        for k in (-2.2, 0, 2.2):
-            box("oak", (.38, .1, .43), (s * 5.87, F - 3.3 + k, DECK + .21), tint=WET, by=.1)
-    model("wooden_picnic_table", (-2.7, F - 3.6, DECK), 0, .95)
-    lantern(-2.7, F - 3.2, DECK + .715, k=1.3, watt=26)
-    for a in ((2.35, F - .75, DECK, True, 1.05, 34), (-2.35, F - .75, DECK, True, 1.05, 34), (5.85, F - 5.6, DECK + .475, False, 1.35, 24), (-5.85, F - 5.6, DECK + .475, False, 1.35, 24), (1.7, y0 + .45, DECK, True, 1.0, 30)):
+            box("oak", (.13, 3.1, .045), (s * (5.72 + k * .145), y0 + 2.1, DECK + .45), tint=WET, by=.12)
+        for k in (-1.25, 1.25):
+            box("oak", (.38, .1, .43), (s * 5.87, y0 + 2.1 + k, DECK + .21), tint=WET, by=.1)
+        solids.append([*sorted((s * 5.6, s * 6.3)), y0 + .55, y0 + 3.65, DECK, .45])
+    model("wooden_picnic_table", (-3.3, F - 3.8, DECK), 0, .95)
+    lantern(-3.3, F - 3.4, DECK + .715, k=1.3, watt=26)
+    for a in ((2.35, F - .75, DECK, True, 1.05, 34), (-2.35, F - .75, DECK, True, 1.05, 34), (5.85, y0 + 1.0, DECK + .475, False, 1.35, 24), (-5.85, y0 + 1.0, DECK + .475, False, 1.35, 24)):
         lantern(*a)
     model("rubber_boots", (1.75, F - .45, DECK), 180, 1.0, ("boots_l", "boots_r"))
-    model("wine_barrel_01", (4.2, F - .9, DECK), 0, .9)
-    model("potted_plant_02", (4.2, F - .9, DECK + .78), 0, .8)
-    model("potted_plant_01", (-4.35, F - .9, DECK), 0, 1.15)
-    for k in range(3):
-        box("deck", (.36, 2.2, .06), (1.7, y0 - .2 - .36 * k, DECK - .15 * (k + 1)), None, WET, tidy=True)
-    (model if LOOKING else scatter)("stone_fire_pit", (5.2, F - 10.5, -.55), 0, 1.35)
-    (model if LOOKING else scatter)("tree_stump_01", (3.0, F - 11.6, -.52), 0, .8)
-    (model if LOOKING else scatter)("tree_stump_01", (7.4, F - 11.2, -.52), 130, .7)
+    model("wine_barrel_01", (3.7, F - .8, DECK), 0, .9)
+    model("potted_plant_02", (3.7, F - .8, DECK + .78), 0, .8)
+    model("potted_plant_01", (-3.7, F - .8, DECK), 0, 1.15)
+    camp()
     put_ = model if LOOKING else scatter
     t = bmesh.new()
-    bmesh.ops.create_grid(t, x_segments=110, y_segments=110, size=60)
+    bmesh.ops.create_grid(t, x_segments=170, y_segments=170, size=60)
     for v in t.verts:
         v.co.z = rise(v.co.x, v.co.y)
     t.normal_update()
     put("ground", t, Matrix(), (.30, .36, .25), tidy=True, smooth=True)
+    b = mesh["ground", None]
+    for f in b.faces:  # açıklıkta çiğnenmiş toprak
+        for q in f.loops:
+            k = max(0, min(1, (1.25 - cleared(q.vert.co.x, q.vert.co.y)) / .5))
+            q[b.loops.layers.float_color["Color"]] = tuple(m + (n - m) * k for m, n in zip((.30, .36, .25), (.34, .27, .20))) + (1,)
 
     def free(x, y, pad=0):
-        return not (abs(x) < 7.4 + pad and F - 7.6 - pad < y < B + 1.5 + pad)
+        return cleared(x, y) > 1 + pad * .15 and not (abs(x) < 7.4 + pad and F - 7.2 - pad < y < B + 1.5 + pad)
     for i in range(260):
         a, r = rnd.random() * 2 * math.pi, 12.5 + 44 * rnd.random() ** .75
         x, y = r * math.cos(a), -5 + r * math.sin(a)
@@ -775,7 +843,7 @@ def outside():
     for i in range(330):
         a, r = rnd.random() * 2 * math.pi, 8 + 19 * rnd.random()
         x, y = r * math.cos(a), -6 + r * math.sin(a)
-        if free(x, y) and not (abs(x) < 3.2 and y < F - 6) and math.hypot(x - 5.2, y - F + 10.5) > 2.4:
+        if free(x, y):
             put_("fern_02", (x, y, rise(x, y) - .03), rnd.random() * 360, rnd.uniform(.9, 1.9), "abcd"[i % 4])
     for i in range(26):
         a, r = rnd.random() * 2 * math.pi, 9 + 14 * rnd.random()
@@ -824,7 +892,7 @@ def realize():
 
 
 def sky():
-    """Yağmurlu akşam: kapalı, mavi gri; orman uzaklaştıkça sise karışır."""
+    """Yağmurlu gece: neredeyse kara, belli belirsiz gri."""
     w = bpy.data.worlds.new("sky")
     sc.world = w
     w.use_nodes = True
@@ -835,8 +903,8 @@ def sky():
     n.links.new(sp.outputs[2], r.inputs[0])
     n.links.new(r.outputs[0], g.inputs[0])
     a, b = r.color_ramp.elements
-    a.position, a.color, b.position, b.color = 0, (.15, .20, .26, 1), .7, (.055, .085, .135, 1)
-    g.inputs[1].default_value = 2.4
+    a.position, a.color, b.position, b.color = 0, (.060, .068, .080, 1), .7, (.022, .027, .036, 1)
+    g.inputs[1].default_value = .55
     if not LOOKING:
         return
     m = bpy.data.materials.new("mist")
@@ -858,10 +926,11 @@ def sky():
 
 
 VIEW = dict(
-    dis=((-6.2, -25, 1.9), (.5, -7, 4.2), 26, 1.5), veranda=((-5.0, -13.6, 1.75), (1.0, -6, 2.2), 20, 1.7), giris=((.0, -7.0, 1.65), (-.15, 5, 2.45), 17, 2.2),
-    ocak=((1.2, -4.9, 1.6), (-2.9, -1.9, 1.35), 22, 2.0), kat=((-.6, 6.2, LOFT + 1.65), (-.35, -7, 2.7), 18, 2.2), kitap=((2.4, 3.5, LOFT + 1.65), (-1.4, 7.4, LOFT + 1.7), 20, 2.4),
-    saat=((1.5, 1.3, 1.75), (1.25, 3.2, 1.6), 42, 3.0), masa=((.05, -3.7, 1.15), (-.85, -2.2, .45), 32, 2.4), alin=((-1.5, -2.5, 1.95), (-2.85, -2.3, 2.0), 24, 2.0),
-    tepe=((-.4, 2.0, LOFT + 1.7), (1.1, 6.5, LOFT + .5), 20, 2.6), alt=((1.0, .9, 1.6), (-1.6, 6.5, 1.2), 20, 2.4))
+    plan=((0, 0, 20), (0, .001, 2.4), -26, 2.6), plan2=((0, 3.5, 20), (0, 3.501, LOFT + 2.2), -14, 2.6), bahce=((0, F - 7, 20), (0, F - 6.999, 2.4), -26, 3.0),
+    dis=((-3.4, F - 14.5, 1.75), (.9, F, 3.4), 24, 2.6), veranda=((-5.0, F - 5.6, 1.6), (2.0, F - 9, .7), 20, 2.6), kamp=((-1.9, F - 13.2, 1.5), (1.1, F - 10.2, .3), 22, 2.2), kapi=((.6, F - .9, 1.6), (.9, F - 10.7, .3), 20, 2.6),
+    giris=((.7, F + .5, 1.65), (-.6, 5, 1.7), 17, 2.2), ocak=((1.0, F + .8, 1.6), (-3.2, -1.6, 1.1), 20, 2.0), oyun=((.4, -1.6, 1.6), (4.2, -4.6, .7), 20, 2.4),
+    alt=((1.0, .9, 1.6), (-1.6, 6.5, 1.2), 20, 2.4), saat=((-.6, 1.3, 1.65), (1.6, 1.5, 1.3), 24, 2.6),
+    kat=((-.6, 6.2, LOFT + 1.65), (-.35, -7, 2.7), 18, 2.2), kitap=((2.4, 3.5, LOFT + 1.65), (-1.4, 7.4, LOFT + 1.7), 20, 2.4))
 
 
 def look():
@@ -880,6 +949,8 @@ def look():
         eye, to, lens, ex = VIEW[v]
         d = bpy.data.cameras.new(v)
         d.lens, d.clip_start = lens, .05
+        if lens < 0:  # kuş bakışı kesit: -lens kadar geniş, bakılan yükseklikten aşağısı
+            d.type, d.ortho_scale, d.clip_start = "ORTHO", -lens, eye[2] - to[2]
         o = bpy.data.objects.new(v, d)
         o.location, o.rotation_euler = eye, (Vector(to) - Vector(eye)).to_track_quat("-Z", "Y").to_euler()
         sc.collection.objects.link(o)
@@ -898,6 +969,6 @@ if LOOKING:
 else:
     sys.path.insert(0, str(Path(__file__).parent))
     import bake
-    bake.run(sc, dict(sheet=SHEET, wall=[W, H], slope=[W, H, -F + 1.8], deck=[6.2, -F + 6.5], fire=[FX - .2, FY, .47], flames=flames, lamps=lamps, solids=solids, spots=spots, bays=bays, slots=slots,
+    bake.run(sc, dict(sheet=SHEET, wall=[W, H], slope=[W, H, -F + 1.8], deck=[6.2, -F + 6.5], yard=[CLEAR[0], -CLEAR[1], CLEAR[2], CLEAR[3], YARD], camp=INFO["camp"], bed=INFO["bed"], fire=[FX - .2, FY, .47], flames=flames, lamps=lamps, solids=solids, spots=spots, bays=bays, slots=slots,
                       front=FRONT, hero=dict(at=[FX + .185, FY, 2.15], w=.36, h=.54), clock=INFO["clock"], floors=[[-half(LOFT), half(LOFT), LY, B, LOFT]], stair=[*SX, *SY, LOFT],
                       trees=trees, scattered=[(pick(*k), v) for k, v in scattered.items()], looks=LOOKS))
