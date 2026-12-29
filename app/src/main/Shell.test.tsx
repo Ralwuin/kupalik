@@ -23,7 +23,8 @@ vi.mock("./api", async (orig) => ({
   api: { profile: () => { profile(); return Promise.resolve(view()); }, games: () => Promise.resolve(gameList), timeline: () => Promise.resolve([]), extras: () => new Promise(() => {}), saveProfile: () => new Promise(() => {}) },
 }));
 const closeWindow = vi.fn();
-vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: closeWindow, minimize: vi.fn(), toggleMaximize: vi.fn() }) }));
+let asked: ((e: { preventDefault: () => void }) => void) | null = null;
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: closeWindow, destroy: closeWindow, onCloseRequested: (f: typeof asked) => { asked = f; return Promise.resolve(() => { asked = null; }); }, minimize: vi.fn(), toggleMaximize: vi.fn() }) }));
 
 import { Shell } from "./Shell";
 import { invalidate } from "./store";
@@ -121,6 +122,23 @@ describe("Shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
     fireEvent.click(screen.getByRole("button", { name: "Kaydetmeden çık" }));
     expect(closeWindow).toHaveBeenCalledTimes(1);
+  });
+
+  test("Alt+F4 with unsaved changes asks first, and closes freely otherwise", async () => {
+    render(<Shell status={st({})} />);
+    await flush();
+    expect(asked).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Profili düzenle" }));
+    await flush();
+    fireEvent.change(screen.getByLabelText("Tanıtım"), { target: { value: "Taslak" } });
+    await flush();
+    const preventDefault = vi.fn();
+    act(() => asked!({ preventDefault }));
+    expect(preventDefault).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Düzenlemeye dön" }));
+    fireEvent.change(screen.getByLabelText("Tanıtım"), { target: { value: "" } });
+    await flush();
+    expect(asked).toBeNull();
   });
 
   test("the menu waits while the profile is being saved", async () => {

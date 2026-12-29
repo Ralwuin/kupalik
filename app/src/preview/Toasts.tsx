@@ -12,6 +12,7 @@ const ALL: [string, ToastPayload][] = [
   ["Platin, oyun bitince", mk({ kind: "platinum", appId: 1245620, tier: "platinum", title: "ELDEN RING", description: "42/42 başarım" })],
   ["Üst üste çok başarım gelince", mk({ kind: "summary", title: "+8 başarım daha", tiers: ["platinum", "gold", "silver", "silver", "bronze", "bronze", "bronze", "bronze"] })],
   ["Kupalık kapalıyken açılanlar", mk({ kind: "summary", title: "Sen yokken 5 başarım kazandın" })],
+  ["Oyun kapanınca", mk({ kind: "session", title: "2 saat 40 dk oynadın", description: "3 başarım açtın · platine 5 kaldı" })],
   ["Nadirliği henüz bilinmeyen", mk({ title: "Oranı bilinmeyen, adı da kutuya sığmayacak kadar uzun bir başarım" })],
   ["Görseli olmayan, uzun adlı", mk({ tier: "gold", title: "Görseli olmayan, adı uzun bir başarım daha", percent: 1.2, levelUp: 145 })],
 ];

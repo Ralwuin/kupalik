@@ -12,7 +12,7 @@ pub const BIO_MAX: usize = 160;
 pub const SHOWCASE_MAX: usize = 4;
 /// Başarım okumaları `shown_achievements` görünümünden: profilden gizlenen oyunlarınkiler gelmez.
 fn unlock_select() -> String {
-    format!("game_id,api_name,unlocked_at,tier,points,rarity_at_unlock,achievements(name{},icon_url,global_percent,games(name))", own_texts(false))
+    format!("game_id,api_name,unlocked_at,tier,points,rarity_at_unlock,note,achievements(name{},icon_url,global_percent,games(name))", own_texts(false))
 }
 
 /// Seçilen dilin Steam metinleri; Türkçesi zaten `name` ve `description`. `select` listesine eklenir.
@@ -36,7 +36,7 @@ fn search_filter(q: &str) -> String {
     format!("achievements.or={}", Api::enc(&format!("(name.ilike.\"{quoted}\",{col}.ilike.\"{quoted}\")")))
 }
 
-const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,platinum_at,last_played,playtime_minutes,hidden,shelf_pos,games(name,external_id,achievement_count,adult,header_url)";
+const USER_GAME_SELECT: &str = "game_id,unlocked_count,is_platinum,platinum_at,last_played,playtime_minutes,hidden,shelf_pos,rating,review,games(name,external_id,achievement_count,adult,header_url)";
 
 /// PostgREST `in.(…)` listesi: her değer çift tırnakla, içindeki `"` ve `\` kaçışlı.
 pub fn in_list(values: &[&str]) -> String {
@@ -156,6 +156,24 @@ impl Api {
         }
     }
 
+    /// Açılmış başarımın notu; boş metin siler.
+    pub async fn set_achievement_note(&self, game_id: &str, api_name: &str, note: &str) -> Result<(), ApiError> {
+        match self.rpc::<bool>("set_achievement_note", serde_json::json!({ "p_game": game_id, "p_api": api_name, "p_note": note })).await {
+            Ok(_) => Ok(()),
+            Err(ApiError::Invalid(m)) if m.contains("NOTE_INVALID") => Err(ApiError::Rejected("Not kaydedilemedi: yalnızca açtığın başarıma, en fazla 140 karakter yazabilirsin.".into())),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Oyunun yıldızı (yarım yıldızlar: 1-10) ve yorumu; ikisi de boşsa değerlendirme silinir.
+    pub async fn set_game_review(&self, game_id: &str, rating: Option<u8>, review: &str) -> Result<(), ApiError> {
+        match self.rpc::<bool>("set_game_review", serde_json::json!({ "p_game": game_id, "p_rating": rating, "p_review": review })).await {
+            Ok(_) => Ok(()),
+            Err(ApiError::Invalid(m)) if m.contains("REVIEW_INVALID") => Err(ApiError::Rejected("Yorum kaydedilemedi: en fazla 500 karakter olabilir.".into())),
+            Err(e) => Err(e),
+        }
+    }
+
     pub async fn timeline(&self, tz: &str) -> Result<Vec<MonthCount>, ApiError> {
         let uid = self.user_id().await;
         self.rpc("profile_timeline", serde_json::json!({ "p_user": uid, "p_tz": tz })).await
@@ -213,7 +231,7 @@ impl Api {
             .get_all(&format!("achievements?game_id=eq.{g}&select=api_name,name,description,hidden,icon_url,icon_gray_url,global_percent{}&order=api_name", own_texts(true)))
             .await?;
         let own: Vec<OwnUnlockDb> = self
-            .get_all(&format!("user_achievements?user_id=eq.{u}&game_id=eq.{g}&select=api_name,unlocked_at,tier,points&order=api_name"))
+            .get_all(&format!("user_achievements?user_id=eq.{u}&game_id=eq.{g}&select=api_name,unlocked_at,tier,points,note&order=api_name"))
             .await?;
         Ok(build_detail(game, achs, own))
     }
@@ -421,6 +439,22 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn notes_and_reviews_are_sent_and_refusals_are_explained() {
+        let mut srv = mockito::Server::new_async().await;
+        let api = Api::new(&srv.url(), session());
+        let note = srv.mock("POST", "/rest/v1/rpc/set_achievement_note").match_body(Matcher::Json(serde_json::json!({ "p_game": "steam:1", "p_api": "A", "p_note": "Zordu" }))).with_body("true").create_async().await;
+        api.set_achievement_note("steam:1", "A", "Zordu").await.unwrap();
+        note.assert_async().await;
+        let review = srv.mock("POST", "/rest/v1/rpc/set_game_review").match_body(Matcher::Json(serde_json::json!({ "p_game": "steam:1", "p_rating": 9, "p_review": "" }))).with_body("true").create_async().await;
+        api.set_game_review("steam:1", Some(9), "").await.unwrap();
+        review.assert_async().await;
+        srv.mock("POST", "/rest/v1/rpc/set_achievement_note").with_status(400).with_body(r#"{"message":"NOTE_INVALID"}"#).create_async().await;
+        srv.mock("POST", "/rest/v1/rpc/set_game_review").with_status(400).with_body(r#"{"message":"REVIEW_INVALID"}"#).create_async().await;
+        assert!(matches!(api.set_achievement_note("steam:1", "A", "x").await, Err(ApiError::Rejected(m)) if m.contains("140")));
+        assert!(matches!(api.set_game_review("steam:1", None, "x").await, Err(ApiError::Rejected(m)) if m.contains("500")));
     }
 
     #[tokio::test]

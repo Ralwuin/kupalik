@@ -130,3 +130,16 @@
   .vic { width: 84px; height: 84px; }
   .shelf { gap: 10px; }
 }
+
+/* Bugün, geçmişte */
+.annv { display: grid; gap: 14px; margin-top: 32px; }
+.annv button { all: unset; display: flex; align-items: center; gap: 16px; cursor: pointer; }
+.annv .pgart { flex: none; }
+.annv strong, .annv .t3 { display: block; }
+.annv strong { font-size: 16px; font-weight: 600; }
+.annv button:hover .t3 { color: var(--tx); }
+
+/* Başarımın altındaki kendi notun */
+.vnote, .rnote { color: var(--t2); overflow-wrap: anywhere; }
+.vnote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 5px; line-height: 1.35; }
+.row .m > .rnote { white-space: normal; color: var(--t2); }

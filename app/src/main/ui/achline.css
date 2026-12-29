@@ -31,3 +31,17 @@
 @media (prefers-reduced-motion: reduce) {
   .revealed .veil { animation-duration: 1ms; }
 }
+
+/* Kendi notun: solunda ince çizgiyle açıklamadan ayrılır. */
+.anote { all: unset; display: block; max-width: 100%; margin-top: 5px; padding-left: 10px; border-left: 2px solid #5a5a5a; color: var(--tx); overflow-wrap: anywhere; cursor: pointer; }
+.anote:hover { border-color: var(--tx); }
+.addnote { color: var(--t3); text-decoration: none; opacity: 0; }
+.aline:hover .addnote, .addnote:focus-visible { opacity: 1; }
+.addnote:hover { color: var(--tx); text-decoration: underline; }
+.adesc > .addnote:first-child { margin-left: 0; }
+.anote:focus-visible { outline: 2px solid var(--tx); outline-offset: 3px; }
+.anote-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
+.anote-edit input { appearance: none; flex: 1 1 220px; height: 30px; padding: 0; border: 0; border-bottom: 1px solid #6e6e6e; border-radius: 0; background: none; color: var(--tx); font: 14px var(--sans); }
+.anote-edit input::placeholder { color: var(--t3); opacity: 1; }
+.anote-edit input:focus { outline: 0 !important; border-bottom: 2px solid var(--tx); }
+.anote-edit .err { flex-basis: 100%; margin: 4px 0 0; }

@@ -54,4 +54,9 @@ describe("Toast", () => {
     const { container } = render(<Toast p={base} leaving={false} />);
     expect(container.querySelector(".tk-dim")?.getAttribute("aria-hidden")).toBe("true");
   });
+
+  test("the session summary shows its two lines and no cup", () => {
+    const c = show({ kind: "session", tier: null, title: "2 saat oynadın", description: "platine 5 kaldı" });
+    expect([c.querySelector(".tk-name")?.textContent, c.querySelector(".tk-alt")?.textContent, c.querySelector(".tk-cup")]).toEqual(["2 saat oynadın", "platine 5 kaldı", null]);
+  });
 });

@@ -1,12 +1,13 @@
 // Her profilde duran bölümler: sayılar, oyunlar, en nadirler.
 import { t } from "../../i18n";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { MedalIcon } from "../../medal/Medal";
 import type { AchCard, Extras, GameRow, PlatinumCardView } from "../api";
 import { fmtDecimal, fmtInt, fmtPercent, fmtWhole, timeAgo } from "../format";
 import { cardFacts } from "../games/card";
 import { completionPct, sortGames } from "../games/games";
 import type { Nav } from "../nav";
+import { platinumsOnThisDay } from "./anniversary";
 import { useRev } from "../rev";
 import { loadGames } from "../store";
 import { useLoad, type Loaded } from "../useLoad";
@@ -37,6 +38,25 @@ export function Numbers({ extras }: { extras: Loaded<Extras> }) {
           </div>
         )}
       </Part>
+    </section>
+  );
+}
+
+/** Geçmiş yıllarda bugün alınan platinler; yoksa hiçbir şey çizilmez. */
+export function Anniversaries({ nav }: { nav: Nav }) {
+  const { data } = useLoad(() => loadGames(), [useRev()]);
+  const today = new Date();
+  const list = useMemo(() => platinumsOnThisDay(data ?? [], today).slice(0, 3), [data, today.toDateString()]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (list.length === 0) return null;
+  return (
+    <section className="annv" aria-label={t("Bugün, geçmişte")}>
+      {list.map(({ game: g, years }) => (
+        <button key={g.gameId} onClick={() => nav.go({ name: "game", gameId: g.gameId })}>
+          <span className="pgart" aria-hidden><GameCover kind="header" appId={g.appId} name="" headerUrl={g.headerUrl} /></span>
+          <MedalIcon kind="platinum" size={24} />
+          <span><strong>{g.name}</strong><span className="t3">{t("{n} yıl önce bugün platin aldın", { n: years })}</span></span>
+        </button>
+      ))}
     </section>
   );
 }

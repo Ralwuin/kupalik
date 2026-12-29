@@ -12,7 +12,9 @@ import { LitArt } from "../ui/LitArt";
 import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
 import { goalsOf, setGoal, splitGoals } from "./goals";
 import { cardOf } from "./card";
+import { invalidate } from "../store";
 import { PlatinumCard } from "./PlatinumCard";
+import { Review } from "./Review";
 import { completionPct, filterAchievements, unlockSpan, type AchFilter } from "./games";
 import "./games.css";
 
@@ -52,7 +54,9 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useLayoutEffect(() => setChosen(null), [data]);
+  // Burada yazılan notlar; liste yeniden gelene kadar bunlar geçerli.
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  useLayoutEffect(() => { setChosen(null); setNotes({}); }, [data]);
   const [goals, setGoals] = useState<string[]>([]);
   useEffect(() => setGoals(goalsOf(gameId ?? "")), [gameId]);
   const [card, setCard] = useState(false);
@@ -79,7 +83,13 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
   const line = (a: AchRow) => (
     <AchLine
       key={a.apiName}
-      a={a}
+      a={a.apiName in notes ? { ...a, note: notes[a.apiName] } : a}
+      onNote={async (note) => {
+        await api.setAchievementNote(g.gameId, a.apiName, note);
+        setNotes((n) => ({ ...n, [a.apiName]: note }));
+        invalidate();
+        reload(); // kayıttan önce başlamış bir okuma eski notu geri getirmesin
+      }}
       progress={progress[a.apiName]}
       goal={goals.includes(a.apiName)}
       onGoal={(on) => setGoals(setGoal(g.gameId, a.apiName, on))}
@@ -125,6 +135,7 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
         {err && <p className="err" role="alert">{err}</p>}
         {hidden && <p className="ghidden">{t("Bu oyun profilinde gizli. Başarımları ve yüzdesi sayılarına katılmıyor.")}</p>}
         <StaleNote show={stale} onRetry={reload} />
+        <Review key={g.gameId} g={g} onSaved={reload} />
         {data.achievements.length === 0 ? (
           <EmptyState>{t("Bu oyunun Steam başarımı yok.")}</EmptyState>
         ) : (

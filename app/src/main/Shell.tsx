@@ -13,6 +13,7 @@ import { ProfileScreen } from "./profile/ProfileScreen";
 import { GamesScreen } from "./games/GamesScreen";
 import { GameScreen } from "./games/GameScreen";
 import { EditScreen, type EditState } from "./edit/EditScreen";
+import { TrophyRoom } from "./room/TrophyRoom";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import "./shell.css";
 
@@ -22,7 +23,7 @@ const MENU: { key: "profile" | "games" | "settings"; label: string }[] = [
   { key: "settings", label: k("Ayarlar") },
 ];
 
-const section = (s: Screen) => (s.name === "game" ? "games" : s.name === "edit" ? "profile" : s.name);
+const section = (s: Screen) => (s.name === "game" ? "games" : s.name === "edit" || s.name === "room" ? "profile" : s.name);
 
 export function Shell(props: { status: Status }) {
   const nav = useNav();
@@ -77,6 +78,20 @@ export function Shell(props: { status: Status }) {
   }, [st.nowPlaying, rev]);
   const playing = named && named.appId === st.nowPlaying ? named.name : null;
 
+  // Alt+F4 ve görev çubuğundan kapatma da sorar. Dinleyici varken pencereyi Tauri kendisi kapatmaz.
+  // Kayıt sürerken pencere kapanmaz: yarım kalmasın.
+  const askClose = edit === "clean" ? undefined : () => { if (edit === "dirty") setLeaving("close"); };
+  useEffect(() => {
+    if (!askClose) return;
+    const off = getCurrentWindow().onCloseRequested((e) => {
+      e.preventDefault();
+      askClose();
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, [edit]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Kayıt sürerken menü bekler; kaydedilmemiş değişiklik varsa önce sorulur.
   const leaveTo = (to: Screen) => {
     if (edit === "saving") return;
@@ -91,8 +106,8 @@ export function Shell(props: { status: Status }) {
   useEffect(() => setScrolled((main.current?.scrollTop ?? 0) > 24), [s]);
 
   return (
-    <div className={`app ${scrolled ? "scrolled" : ""}`}>
-      <TitleBar status={st} playing={playing} onClose={edit === "clean" ? undefined : () => setLeaving("close")} />
+    <div className={`app ${scrolled ? "scrolled" : ""} ${s.name === "room" ? "in-room" : ""}`}>
+      <TitleBar status={st} playing={playing} onClose={askClose} />
       <nav className="side" aria-label={t("Menü")}>
         {MENU.map((m) => (
           <button key={m.key} className="nv" aria-current={section(s) === m.key ? "page" : undefined} disabled={edit === "saving"} onClick={() => leaveTo({ name: m.key })}>
@@ -114,6 +129,7 @@ export function Shell(props: { status: Status }) {
           {s.name === "profile" && <ProfileScreen nav={nav} />}
           {s.name === "games" && <GamesScreen nav={nav} />}
           {s.name === "game" && <GameScreen nav={nav} gameId={s.gameId} />}
+          {s.name === "room" && <TrophyRoom nav={nav} />}
           {s.name === "edit" && <EditScreen nav={nav} onState={setEdit} />}
           {s.name === "settings" && <SettingsScreen nav={nav} />}
         </RevContext.Provider>
@@ -123,7 +139,7 @@ export function Shell(props: { status: Status }) {
           <h2 className="wide">{t("Değişikliklerin kaydedilmedi")}</h2>
           <p className="t2">{t("Şimdi çıkarsan profilinde yaptığın değişiklikler kaybolur.")}</p>
           <div className="actions">
-            <button className="btn" onClick={() => { setLeaving(null); if (leaving === "close") getCurrentWindow().close(); else nav.go(leaving); }}>{t("Kaydetmeden çık")}</button>
+            <button className="btn" onClick={() => { setLeaving(null); if (leaving === "close") getCurrentWindow().destroy(); else nav.go(leaving); }}>{t("Kaydetmeden çık")}</button>
             <button className="btn accent" autoFocus onClick={() => setLeaving(null)}>{t("Düzenlemeye dön")}</button>
           </div>
         </Modal>

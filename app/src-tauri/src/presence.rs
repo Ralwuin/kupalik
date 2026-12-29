@@ -1,6 +1,7 @@
 //! "Şu an oyunda" ve oyun oturumları: 5 sn'de bir `RunningAppID` okunur, değişince yapılacaklar üretilir.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 pub const POLL_SECS: u64 = 5;
 /// Oyun sürerken kaç yoklamada bir "hâlâ oyunda" sinyali (12 × 5 sn = 1 dk).
@@ -17,6 +18,49 @@ pub enum PresenceAction {
     RegisterGame(u32),
     /// Oyun sürüyor: `now_playing_seen_at` güncellenir (okuyanlar eskimiş değeri "oyunda değil" sayar).
     Heartbeat,
+}
+
+/// Bundan uzun ara, bilgisayarın uyuduğu zamandır; oynanmış sayılmaz.
+const MAX_GAP: Duration = Duration::from_secs(120);
+
+/// Kapanan oyunun oturumu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Played {
+    pub app_id: u32,
+    /// Oyun, uygulama açılmadan önce başlamışsa bilinmez.
+    pub minutes: Option<u32>,
+    /// Oturumun başladığı an (unix).
+    pub since: u32,
+    /// Kapandığı an: hemen yeniden açılırsa yeni oturumun başarımları buna sayılmaz.
+    pub until: u32,
+}
+
+/// Oyunun ne kadar açık kaldığını sayar.
+#[derive(Default)]
+pub struct PlayClock {
+    app_id: u32,
+    since: u32,
+    played: Duration,
+    whole: bool,
+    last: Option<Instant>,
+}
+
+impl PlayClock {
+    /// Her yoklamada çağrılır; oyun kapandıysa (ya da başkasına geçildiyse) biten oturumu verir.
+    pub fn on_tick(&mut self, running: u32, now: Instant, unix: u32) -> Option<Played> {
+        let first = self.last.is_none();
+        let gap = self.last.map_or(Duration::ZERO, |l| now.saturating_duration_since(l));
+        self.last = Some(now);
+        if self.app_id != 0 && gap <= MAX_GAP {
+            self.played += gap;
+        }
+        if running == self.app_id {
+            return None;
+        }
+        let done = (self.app_id != 0).then(|| Played { app_id: self.app_id, minutes: self.whole.then_some((self.played.as_secs() / 60) as u32), since: self.since, until: unix });
+        (self.app_id, self.since, self.played, self.whole) = (running, unix, Duration::ZERO, !first);
+        done
+    }
 }
 
 #[derive(Default)]
@@ -97,6 +141,31 @@ impl PresenceTracker {
 mod tests {
     use super::*;
     use PresenceAction::*;
+
+    #[test]
+    fn the_play_clock_reports_a_closed_game_and_skips_sleep() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut c = PlayClock::default();
+        assert_eq!(c.on_tick(0, at(0), 1000), None);
+        assert_eq!(c.on_tick(10, at(5), 1005), None);
+        for i in 1..=60 {
+            assert_eq!(c.on_tick(10, at(5 + i * 5), 0), None); // 5 dk
+        }
+        assert_eq!(c.on_tick(10, at(305 + 8 * 3600), 0), None); // gece uyudu
+        // Doğrudan başka oyuna geçiş de öncekini bitirir.
+        assert_eq!(c.on_tick(20, at(310 + 8 * 3600), 2000), Some(Played { app_id: 10, minutes: Some(5), since: 1005, until: 2000 }));
+        assert_eq!(c.on_tick(0, at(370 + 8 * 3600), 2060), Some(Played { app_id: 20, minutes: Some(1), since: 2000, until: 2060 }));
+        assert_eq!(c.on_tick(0, at(375 + 8 * 3600), 0), None);
+    }
+
+    #[test]
+    fn a_game_already_running_when_we_start_has_no_known_length() {
+        let t0 = Instant::now();
+        let mut c = PlayClock::default();
+        c.on_tick(10, t0, 1000);
+        assert_eq!(c.on_tick(0, t0 + Duration::from_secs(60), 1060), Some(Played { app_id: 10, minutes: None, since: 1000, until: 1060 }));
+    }
 
     #[test]
     fn nothing_happens_while_the_same_game_runs() {

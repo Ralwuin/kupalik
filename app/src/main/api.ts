@@ -8,6 +8,7 @@ export interface Tiers { bronze: number; silver: number; gold: number }
 export interface AchCard {
   gameId: string; appId: number; gameName: string; apiName: string; name: string;
   iconUrl: string | null; percent: number | null; tier: Tier; points: number; unlockedAt: string | null;
+  note?: string | null;
 }
 export interface GameCard { gameId: string; appId: number; name: string; adult: boolean; headerUrl: string | null }
 export interface ProfileView {
@@ -36,10 +37,14 @@ export interface GameRow {
   lastPlayed: string | null; playtimeMinutes: number; adult: boolean; headerUrl: string | null;
   /** Profilden gizlendi: sayılara katılmaz, listelerde yalnızca "Gizlenenler"de görünür. */
   hidden?: boolean;
+  /** Yıldız, yarımlarla: 1-10. */
+  rating?: number | null; review?: string | null;
 }
 export interface AchRow {
   apiName: string; name: string; description: string; hidden: boolean; iconUrl: string | null; iconGrayUrl: string | null;
   percent: number | null; tier: Tier; points: number; unlockedAt: string | null;
+  /** Kullanıcının kendi notu. */
+  note?: string | null;
 }
 /** Steam'in saydığı başarımda gelinen yer: "57/100". */
 export interface Progress { current: number; max: number }
@@ -63,6 +68,10 @@ export const api = {
   progress: (gameId: string) => invoke<Record<string, Progress> | null>("get_progress", { gameId }),
   /** Kartı notuyla vitrine koyar ya da yeniler; `null` vitrinden kaldırır. */
   setPlatinumCard: (gameId: string, note: string | null) => invoke<void>("set_platinum_card", { gameId, note }),
+  /** Boş not siler. */
+  setAchievementNote: (gameId: string, apiName: string, note: string) => invoke<void>("set_achievement_note", { gameId, apiName, note }),
+  /** İkisi de boşsa siler. */
+  setGameReview: (gameId: string, rating: number | null, review: string) => invoke<void>("set_game_review", { gameId, rating, review }),
   setGameHidden: (gameId: string, hidden: boolean) => invoke<void>("set_game_hidden", { gameId, hidden }),
   searchUnlocked: (query: string) => invoke<AchCard[]>("search_unlocked", { query }),
   saveProfile: (edit: ProfileEdit) => invoke<void>("save_profile", { edit }),

@@ -5,7 +5,7 @@ const icon = (app: number, hash: string) => `https://shared.akamai.steamstatic.c
 const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
 
 const cards: AchCard[] = [
-  { gameId: "steam:2694490", appId: 2694490, gameName: "Path of Exile 2", apiName: "a1", name: "Faridun Kralı", iconUrl: icon(2694490, "64871c8bbd86a47a945b55e6d891d3c45c3d4596"), percent: 12.9, tier: "silver", points: 42, unlockedAt: ago(1) },
+  { gameId: "steam:2694490", appId: 2694490, gameName: "Path of Exile 2", apiName: "a1", name: "Faridun Kralı", iconUrl: icon(2694490, "64871c8bbd86a47a945b55e6d891d3c45c3d4596"), percent: 12.9, tier: "silver", points: 42, unlockedAt: ago(1), note: "Üç gece uğraştım, sonunda oldu." },
   { gameId: "steam:2694490", appId: 2694490, gameName: "Path of Exile 2", apiName: "a2", name: "Hazine Avcısı", iconUrl: icon(2694490, "3262dc7b924e408c631d5da2613cf0f1279902fd"), percent: 10.9, tier: "silver", points: 45, unlockedAt: ago(1.2) },
   { gameId: "steam:221040", appId: 221040, gameName: "Resident Evil 6", apiName: "a3", name: "Easy Pickings", iconUrl: icon(221040, "c70c2b441c1d63c92b720a33debc8d7590fb6fd6"), percent: 2.2, tier: "gold", points: 101, unlockedAt: ago(4) },
   { gameId: "steam:3527290", appId: 3527290, gameName: "PEAK", apiName: "a4", name: "Rekabetçi Oburluk Rozeti", iconUrl: icon(3527290, "7f147afe83d692cb9199f654945b0b631b48190d"), percent: 4.9, tier: "gold", points: 68, unlockedAt: ago(9) },
@@ -41,6 +41,10 @@ const gameNames: [number, string, number, number][] = [
 ];
 const games: GameRow[] = gameNames.map(([appId, name, u, t], i) => ({ gameId: `steam:${appId}`, appId, name, unlocked: u, total: t, isPlatinum: t > 0 && u === t, platinumAt: t > 0 && u === t ? ago(3) : null,
   lastPlayed: i < 15 ? ago(i * 9) : null, playtimeMinutes: 600 + i * 300, adult: false, headerUrl: null }));
+games.push(...([[1174180, "Red Dead Redemption 2"], [292030, "The Witcher 3: Wild Hunt"], [620, "Portal 2"], [1086940, "Baldur's Gate 3"], [814380, "Sekiro"], [391540, "Undertale"]] as [number, string][]).map(([appId, name]): GameRow => ({ gameId: `steam:${appId}`, appId, name, unlocked: 0, total: 40, isPlatinum: false, platinumAt: null, lastPlayed: null, playtimeMinutes: 0, adult: false, headerUrl: null })));
+games[3].platinumAt = new Date(new Date().setFullYear(new Date().getFullYear() - 3)).toISOString();
+games.push(...([[379720, "DOOM"], [504230, "Celeste"], [268910, "Cuphead"], [632470, "Disco Elysium"], [753640, "Outer Wilds"], [264710, "Subnautica"], [374320, "DARK SOULS III"], [1888160, "ARMORED CORE VI"]] as [number, string][]).map(([appId, name], i): GameRow => ({ gameId: `steam:${appId}`, appId, name, unlocked: 30, total: 30, isPlatinum: true, platinumAt: ago(200 + i * 210), lastPlayed: ago(150 + i * 200), playtimeMinutes: 2400 + i * 500, adult: false, headerUrl: null })));
+Object.assign(games[1], { rating: 7, review: "Kampanyası uzun ama arkadaşla oynayınca bambaşka bir oyun oluyor." });
 games.push({ gameId: "steam:2", appId: 2, name: "The Witcher 3", unlocked: 3, total: 20, isPlatinum: false, lastPlayed: ago(40), playtimeMinutes: 120, adult: true, headerUrl: null });
 
 function detail(gameId: string): GameDetail {
@@ -50,7 +54,7 @@ function detail(gameId: string): GameDetail {
     const unlocked = i < g.unlocked;
     return { apiName: `A${i}`, name: i % 7 === 3 ? "Gizli başarım" : `Başarım ${i + 1}`, description: i % 7 === 3 ? "Hikâyede büyük bir sırrı ortaya çıkar." : "Bir görevi zorluk seviyesi en yüksekteyken tamamla.",
       hidden: i % 7 === 3, iconUrl: cards[i % 4].iconUrl, iconGrayUrl: cards[i % 4].iconUrl, percent: p,
-      tier: p >= 25 ? "bronze" : p >= 5 ? "silver" : "gold", points: Math.round(15 * Math.sqrt(100 / p)), unlockedAt: unlocked ? ago(i * 3) : null };
+      tier: p >= 25 ? "bronze" : p >= 5 ? "silver" : "gold", points: Math.round(15 * Math.sqrt(100 / p)), unlockedAt: unlocked ? ago(i * 3) : null, note: unlocked && i === 1 ? "Bunu ararken bütün haritayı üç kez dolaştım." : null };
   });
   const t = { bronze: 0, silver: 0, gold: 0 };
   achs.filter((a) => a.unlockedAt).forEach((a) => t[a.tier]++);
@@ -95,6 +99,8 @@ export function installMock(empty: boolean, setup: string | null) {
       if (!profile.sections.includes("cards")) profile.sections = [...profile.sections, "cards"];
       return null;
     },
+    set_achievement_note: () => null,
+    set_game_review: (a) => { const g = games.find((x) => x.gameId === a.gameId); if (g) Object.assign(g, { rating: a.rating, review: a.review || null }); return null; },
     open_guide: () => null,
     save_card: () => null,
     get_settings: () => settings,
