@@ -1,34 +1,40 @@
 // Platin kartı: 1080×1080 PNG. Tamamen bu bilgisayarda çizilir, hiçbir yere gönderilmez.
-import type { AchRow, GameRow } from "../api";
+import type { AchRow, GameRow, PlatinumCardView } from "../api";
 import { fmtDate, fmtInt, fmtPlaytime, fmtSpan } from "../format";
 import { hasRealDate } from "../profile/timeline";
 import { boost, lightOf } from "../ui/LitArt";
 import { heroSources } from "../ui/steamImg";
 import { METAL, SHAPE } from "../../medal/Medal";
-import { unlockSpan } from "./games";
 
 export const CARD = 1080;
 const PAD = 72;
 const ART = 640;
 
 /** Bu oyun kullanıcının kaçıncı platini. Gizlenen oyunlar sayılmaz; tarihi bilinmeyen platin varsa sıra da bilinmez. */
-export function platinumNo(g: GameRow, games: GameRow[]): number | null {
+export function platinumNo(gameId: string, games: GameRow[]): number | null {
   const at = games.filter((x) => x.isPlatinum && !x.hidden).map((x) => ({ id: x.gameId, at: x.platinumAt }));
-  const mine = at.find((x) => x.id === g.gameId)?.at;
+  const mine = at.find((x) => x.id === gameId)?.at;
   if (!mine || at.some((x) => !x.at || !hasRealDate(x.at))) return null;
   return at.filter((x) => new Date(x.at!) < new Date(mine)).length + 1;
 }
 
+/** Oyun sayfasındaki verilerden kart. */
+export const cardOf = (g: GameRow, list: AchRow[]): Omit<PlatinumCardView, "no" | "note"> => ({
+  gameId: g.gameId, appId: g.appId, name: g.name, headerUrl: g.headerUrl, platinumAt: g.platinumAt ?? null, playtimeMinutes: g.playtimeMinutes,
+  startedAt: list.flatMap((a) => (a.unlockedAt && hasRealDate(a.unlockedAt) ? [a.unlockedAt] : []))
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0] ?? null,
+});
+
 /** Karttaki bilgiler, [başlık, değer]; bilinmeyen (tarihi bozuk, süresi anlamsız) olan yazılmaz. */
-export function cardFacts(g: GameRow, list: AchRow[], games: GameRow[]): [string, string][] {
-  const at = g.platinumAt && hasRealDate(g.platinumAt) ? g.platinumAt : null;
-  const mins = unlockSpan(list, at)?.toPlatinum;
-  const no = platinumNo(g, games);
+export function cardFacts(c: Omit<PlatinumCardView, "note">): [string, string][] {
+  const at = c.platinumAt && hasRealDate(c.platinumAt) ? c.platinumAt : null;
+  const mins = at && c.startedAt ? Math.floor((new Date(at).getTime() - new Date(c.startedAt).getTime()) / 60000) : 0;
   const out: [string, string | false | null][] = [
     ["Platin tarihi", at && fmtDate(at)],
-    ["İlk başarımdan platine", mins != null && mins >= 60 && fmtSpan(mins)],
-    ["Oynama süresi", g.playtimeMinutes > 0 && fmtPlaytime(g.playtimeMinutes)],
-    ["Kaçıncı platinim", no != null && `${fmtInt(no)}. platin`],
+    // Hepsi birden açılan oyunlarda süre bir şey anlatmaz.
+    ["İlk başarımdan platine", mins >= 60 && fmtSpan(mins)],
+    ["Oynama süresi", c.playtimeMinutes > 0 && fmtPlaytime(c.playtimeMinutes)],
+    ["Kaçıncı platinim", c.no != null && `${fmtInt(c.no)}. platin`],
   ];
   return out.filter((f): f is [string, string] => !!f[1]);
 }
@@ -91,14 +97,16 @@ function cup(c: CanvasRenderingContext2D, kind: "platinum" | "mark", x: number, 
 
 const face = '"Mona Sans Variable", "Segoe UI", sans-serif';
 
+type Game = Pick<PlatinumCardView, "appId" | "name" | "headerUrl">;
+
 /** Oyunun görseli ve yazı tipi; not değiştikçe kart yeniden çizilir ama bunlar bir kez yüklenir. */
-export async function loadArt(g: GameRow): Promise<HTMLImageElement | null> {
+export async function loadArt(g: Game): Promise<HTMLImageElement | null> {
   const fonts = ["300", "400", "500"].map((w) => document.fonts.load(`${w} 40px ${face}`, "ağışİ").catch(() => []));
   const [art] = await Promise.all([loadFirst(heroSources(g.appId, g.headerUrl)), ...fonts]);
   return art as HTMLImageElement | null;
 }
 
-export async function drawCard(g: GameRow, art: HTMLImageElement | null, facts: [string, string][], player: string, note: string): Promise<Blob> {
+export async function drawCard(g: Game, art: HTMLImageElement | null, facts: [string, string][], player: string, note: string): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = CARD;
   const c = canvas.getContext("2d")!;

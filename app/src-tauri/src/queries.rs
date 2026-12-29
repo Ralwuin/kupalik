@@ -69,7 +69,7 @@ impl Api {
         let u = Self::enc(&uid);
         let rows: Vec<ProfileDb> = self
             .get_json(&format!(
-                "profiles?id=eq.{u}&select=persona_name,avatar_url,avatar_custom_url,cover_url,bio,total_points,achievement_count,platinum_count,showcase,show_in_leaderboard,sections"
+                "profiles?id=eq.{u}&select=persona_name,avatar_url,avatar_custom_url,cover_url,bio,total_points,achievement_count,platinum_count,showcase,show_in_leaderboard,sections,cards_pos"
             ))
             .await?;
         let p = rows.into_iter().next().ok_or(ApiError::Server(404))?;
@@ -105,6 +105,7 @@ impl Api {
         let rarest: Vec<UnlockRowDb> = self
             .get_json(&format!("shown_achievements?user_id=eq.{u}&rarity_at_unlock=not.is.null&select={UNLOCK_SELECT}&order=rarity_at_unlock.asc&limit=50"))
             .await?;
+        let cards: Vec<PlatinumCardDb> = self.rpc("profile_cards", serde_json::json!({ "p_user": uid })).await?;
         Ok(build_profile(
             p,
             tiers.into_iter().next().unwrap_or_default(),
@@ -112,7 +113,18 @@ impl Api {
             recent.iter().map(card_from).collect(),
             platinums,
             rarest_cards(&rarest, 4),
+            cards,
         ))
+    }
+
+    /// Platin kartını vitrine koyar ya da notunu yeniler; `None` vitrinden kaldırır.
+    pub async fn set_platinum_card(&self, game_id: &str, note: Option<&str>) -> Result<(), ApiError> {
+        match self.rpc::<bool>("set_platinum_card", serde_json::json!({ "p_game": game_id, "p_note": note })).await {
+            Ok(_) => Ok(()),
+            Err(ApiError::Invalid(m)) if m.contains("CARD_LIMIT") => Err(ApiError::Rejected("Vitrinde en çok 6 kart durur. Önce birini çıkar.".into())),
+            Err(ApiError::Invalid(m)) if m.contains("CARD_INVALID") => Err(ApiError::Rejected("Yalnızca platin aldığın ve profilinden gizlemediğin oyunun kartı vitrine konur.".into())),
+            Err(e) => Err(e),
+        }
     }
 
     pub async fn timeline(&self, tz: &str) -> Result<Vec<MonthCount>, ApiError> {
@@ -231,7 +243,9 @@ impl Api {
             body.insert("show_in_leaderboard".into(), v.into());
         }
         if let Some(s) = &edit.sections {
-            body.insert("sections".into(), serde_json::json!(s));
+            let rest: Vec<&String> = s.iter().filter(|t| *t != "cards").collect();
+            body.insert("sections".into(), serde_json::json!(rest));
+            body.insert("cards_pos".into(), serde_json::json!(s.iter().position(|t| t == "cards")));
         }
         self.patch_profile(body.into()).await
     }
@@ -330,12 +344,12 @@ mod tests {
         let mut srv = mockito::Server::new_async().await;
         let m = srv
             .mock("PATCH", "/rest/v1/profiles?id=eq.u1")
-            .match_body(Matcher::PartialJson(serde_json::json!({ "sections": ["recent", "featured"] })))
+            .match_body(Matcher::PartialJson(serde_json::json!({ "sections": ["recent", "featured"], "cards_pos": 1 })))
             .with_status(204)
             .create_async()
             .await;
         let api = Api::new(&srv.url(), session());
-        let edit = ProfileEdit { bio: None, showcase: vec![], show_in_leaderboard: None, sections: Some(vec!["recent".into(), "featured".into()]) };
+        let edit = ProfileEdit { bio: None, showcase: vec![], show_in_leaderboard: None, sections: Some(vec!["recent".into(), "cards".into(), "featured".into()]) };
         api.update_profile(&edit).await.unwrap();
         m.assert_async().await;
     }
@@ -349,6 +363,22 @@ mod tests {
         match api.update_profile(&edit).await {
             Err(ApiError::Rejected(msg)) => assert!(msg.contains("Vitrin"), "{msg}"),
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_platinum_card_says_why_in_turkish() {
+        let mut srv = mockito::Server::new_async().await;
+        let api = Api::new(&srv.url(), session());
+        let ok = srv.mock("POST", "/rest/v1/rpc/set_platinum_card").match_body(Matcher::Json(serde_json::json!({ "p_game": "steam:1", "p_note": null }))).with_body("true").create_async().await;
+        api.set_platinum_card("steam:1", None).await.unwrap();
+        ok.assert_async().await;
+        for (code, word) in [("CARD_LIMIT", "en çok 6"), ("CARD_INVALID", "platin")] {
+            srv.mock("POST", "/rest/v1/rpc/set_platinum_card").with_status(400).with_body(format!(r#"{{"code":"P0001","message":"{code}"}}"#)).create_async().await;
+            match api.set_platinum_card("steam:1", Some("not")).await {
+                Err(ApiError::Rejected(m)) => assert!(m.contains(word), "{m}"),
+                other => panic!("{other:?}"),
+            }
         }
     }
 
@@ -445,7 +475,12 @@ mod tests {
     async fn profile_view_keeps_showcase_order() {
         let mut srv = mockito::Server::new_async().await;
         srv.mock("GET", Matcher::Regex("^/rest/v1/profiles".into()))
-            .with_body(r#"[{"persona_name":"P","avatar_url":null,"avatar_custom_url":null,"cover_url":null,"bio":"b","total_points":0,"achievement_count":2,"platinum_count":0,"showcase":[{"game_id":"steam:2","api_name":"B"},{"game_id":"steam:1","api_name":"A"}],"show_in_leaderboard":true,"sections":["rarest","featured"]}]"#)
+            .with_body(r#"[{"persona_name":"P","avatar_url":null,"avatar_custom_url":null,"cover_url":null,"bio":"b","total_points":0,"achievement_count":2,"platinum_count":0,"showcase":[{"game_id":"steam:2","api_name":"B"},{"game_id":"steam:1","api_name":"A"}],"show_in_leaderboard":true,"sections":["rarest","featured"],"cards_pos":1}]"#)
+            .create_async()
+            .await;
+        srv.mock("POST", "/rest/v1/rpc/profile_cards")
+            .match_body(Matcher::Json(serde_json::json!({ "p_user": "u1" })))
+            .with_body(r#"[{"game_id":"steam:9","name":"Oyun","header_url":null,"platinum_at":"2026-05-01T10:00:00+00:00","started_at":null,"playtime_minutes":5,"no":null,"note":"Bir daha asla"}]"#)
             .create_async()
             .await;
         srv.mock("POST", "/rest/v1/rpc/profile_tiers").with_body(r#"[{"bronze":1,"silver":1,"gold":0}]"#).create_async().await;
@@ -467,7 +502,11 @@ mod tests {
         assert_eq!(v.tiers, Tiers { bronze: 1, silver: 1, gold: 0 });
         assert_eq!(v.recent.len(), 1);
         assert_eq!(v.bio.as_deref(), Some("b"));
-        assert_eq!(v.sections, vec!["rarest".to_string(), "featured".to_string()]);
+        let c = serde_json::to_value(&v.cards).unwrap();
+        assert_eq!(c[0]["appId"], 9);
+        assert_eq!(c[0]["platinumAt"], "2026-05-01T10:00:00+00:00");
+        assert_eq!(c[0]["note"], "Bir daha asla");
+        assert_eq!(v.sections, vec!["rarest".to_string(), "cards".to_string(), "featured".to_string()]);
         assert_eq!(v.rarest.iter().map(|c| c.api_name.as_str()).collect::<Vec<_>>(), vec!["B", "A"]);
     }
 

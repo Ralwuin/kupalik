@@ -5,7 +5,7 @@ import type { Extras, GameRow, ProfileView } from "../api";
 let empty: ProfileView = {
   personaName: "Yeni Oyuncu", avatarUrl: null, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100,
   totalPoints: 0, achievementCount: 0, platinumCount: 0, tiers: { bronze: 0, silver: 0, gold: 0 },
-  showcase: [], recent: [], platinums: [], showInLeaderboard: true, sections: [], rarest: [],
+  showcase: [], recent: [], platinums: [], showInLeaderboard: true, sections: [], rarest: [], cards: [],
 };
 const timeline = vi.fn().mockResolvedValue([]);
 const full: Extras = {
@@ -155,6 +155,20 @@ describe("ProfileScreen", () => {
     await screen.findByText("312");
     expect(screen.getAllByText("Çok Nadir")).toHaveLength(1);
     expect(document.querySelector(".pcols, aside")).toBeNull(); // sağda gösterecek bir şey yoksa boş sütun kalmaz
+  }));
+
+  test("platinum cards show the last note and open the whole card", () => played({
+    sections: ["cards"],
+    cards: [{ gameId: "steam:7", appId: 7, name: "Biten Oyun", headerUrl: null, platinumAt: "2026-05-01T10:00:00Z", startedAt: null, playtimeMinutes: 600, no: null, note: "Bir daha asla" }],
+  }, async () => {
+    expect(screen.getByText("Platin kartlarım")).toBeTruthy();
+    expect(screen.getByText("Bir daha asla")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Biten Oyun platin kartı, Bir daha asla, 1 Mayıs 2026/ }));
+    expect(await screen.findByRole("dialog", { name: "Platin kartı" })).toBeTruthy();
+  }));
+
+  test("an empty card showcase tells how to add one", () => played({ sections: ["cards"] }, async () => {
+    expect(screen.getByText(/Henüz kart koymadın/)).toBeTruthy();
   }));
 
   test("numbers that could not load say so once and can be tried again; the rest stays", () => {

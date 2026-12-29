@@ -68,6 +68,54 @@ describe.skipIf(!ready)('hidden games', () => {
     await admin.from('games').delete().in('id', [keep, plat]);
   }, 60_000);
 
+  const card = (c: SupabaseClient, game: string, note: string | null) => c.rpc('set_platinum_card', { p_game: game, p_note: note });
+  const cards = async (c = mine) => must(await c.rpc('profile_cards', { p_user: ids[0] })).data;
+
+  test('a platinum card goes to the profile with its note, can be renewed and removed', async () => {
+    must(await card(mine, plat, ' Bir daha asla '));
+    expect(await cards()).toEqual([{ game_id: plat, name: 'Gizlenecek', header_url: null, platinum_at: '2026-05-01T10:00:00+00:00', started_at: '2026-04-01T10:00:00+00:00', playtime_minutes: 0, no: 1, note: 'Bir daha asla' }]);
+    expect(must(await mine.from('profiles').select('sections,cards_pos').eq('id', ids[0]).single()).data).toEqual({ sections: [], cards_pos: 0 });
+    must(await card(mine, plat, ''));
+    expect(await cards()).toMatchObject([{ note: '' }]);
+    expect(await cards(other)).toEqual([]);
+    must(await hide(mine, plat, true));
+    expect(await cards()).toEqual([]);
+    expect((await card(mine, plat, 'x')).error?.message).toContain('CARD_INVALID');
+    must(await hide(mine, plat, false));
+    must(await card(mine, plat, null));
+    expect(await cards()).toEqual([]);
+  });
+
+  test('only a finished game of your own can get a card, with a short note', async () => {
+    expect((await card(mine, keep, '')).error?.message).toContain('CARD_INVALID');
+    expect((await card(other, plat, '')).error?.message).toContain('CARD_INVALID');
+    expect((await card(anon, plat, '')).error).not.toBeNull();
+    expect((await anon.rpc('profile_cards', { p_user: ids[0] })).error).not.toBeNull();
+    expect((await card(mine, plat, 'ğ'.repeat(91))).error).not.toBeNull();
+    expect((await mine.from('user_games').update({ card_note: 'x' }).eq('user_id', ids[0]).eq('game_id', plat)).error).not.toBeNull();
+    expect(await cards()).toEqual([]);
+  });
+
+  test('at most six cards, but the note of an existing one can always change', async () => {
+    const more = Array.from({ length: 6 }, (_, i) => `steam:hc${i}${tag}`);
+    must(await admin.from('games').insert(more.map((id) => ({ id, external_id: id.slice(6), name: id, achievement_count: 1 }))));
+    try {
+      must(await admin.from('user_games').insert(more.map((game_id) => ({ user_id: ids[0], game_id, unlocked_count: 1, is_platinum: true, platinum_at: '2026-05-02T10:00:00Z' }))));
+      for (const g of more) must(await card(mine, g, ''));
+      expect((await card(mine, plat, '')).error?.message).toContain('CARD_LIMIT');
+      must(await hide(mine, more[0], true));
+      must(await card(mine, plat, ''));
+      must(await hide(mine, more[0], false));
+      must(await card(mine, plat, 'Yeni not'));
+      expect(await cards()).toHaveLength(7);
+    } finally {
+      await card(mine, plat, null);
+      await admin.from('user_games').delete().eq('user_id', ids[0]).in('game_id', more);
+      await admin.from('games').delete().in('id', more);
+      must(await admin.rpc('refresh_profile_stats', { p_user: ids[0] }));
+    }
+  }, 60_000);
+
   test('hiding takes the game, its achievements and its percentage out of every number', async () => {
     expect(await profile()).toMatchObject({ total_points: 520, achievement_count: 3, platinum_count: 1 });
     const r = must(await hide(mine, plat, true));

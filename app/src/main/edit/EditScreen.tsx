@@ -93,6 +93,7 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
   const toggle = (a: AchCard) =>
     setShowcase((s) => (s.some((x) => cardKey(x) === cardKey(a)) ? s.filter((x) => cardKey(x) !== cardKey(a)) : s.length >= SHOWCASE_MAX ? s : [...s, a]));
 
+  const sectionsChanged = sections.join() !== p.sections.join();
   const save = async () => {
     setBusy(true);
     setErr(null);
@@ -106,7 +107,9 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
         setMedia((all) => ({ ...all, [kind]: { ...m, saved: true } }));
         if (!open.current) return; // oturum düştü: kalan adımlar başka bir oturumla gönderilmesin
       }
-      await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null, sections: [...sections, ...(p.newerSections ?? [])] });
+      await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null,
+        // Dokunulmadıysa gönderilmez: bu arada eklenen kart vitrininin üstüne eski liste yazılmasın.
+        sections: sectionsChanged ? [...sections, ...(p.newerSections ?? [])] : undefined });
       invalidate();
       if (open.current) nav.go({ name: "profile" });
     } catch (e) {
@@ -117,7 +120,7 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
   };
 
   const dirty =
-    bio !== (p.bio ?? "") || keys(showcase) !== keys(p.showcase) || sections.join() !== p.sections.join() || KINDS.some((k) => media[k].kind !== "keep" && !media[k].saved);
+    bio !== (p.bio ?? "") || keys(showcase) !== keys(p.showcase) || sectionsChanged || KINDS.some((k) => media[k].kind !== "keep" && !media[k].saved);
   const state: EditState = busy ? "saving" : dirty ? "dirty" : "clean";
   useEffect(() => onState?.(state), [state, onState]);
   // Ekrandan çıkıldıysa geç biten kayıt kullanıcıyı başka ekrandan profile çekmez.

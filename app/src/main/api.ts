@@ -16,10 +16,17 @@ export interface ProfileView {
   tiers: Tiers; showcase: AchCard[]; recent: AchCard[]; platinums: GameCard[]; showInLeaderboard: boolean;
   /** Profilde görünen vitrinler, kullanıcının sırasıyla. */
   sections: SectionType[]; rarest: AchCard[];
+  /** Vitrine konan platin kartları, son eklenen önce. */
+  cards: PlatinumCardView[];
   /** Bu sürümün tanımadığı vitrinler (`store.ts`): gösterilmez, kaydederken korunur. */
   newerSections?: string[];
 }
-export type SectionType = "featured" | "rarest" | "platinums" | "recent";
+/** Platin kartının bilgileri. `startedAt`: ilk başarım; `no`: kaçıncı platin (bilinmiyorsa null). */
+export interface PlatinumCardView {
+  gameId: string; appId: number; name: string; headerUrl: string | null; platinumAt: string | null; startedAt: string | null;
+  playtimeMinutes: number; no: number | null; note: string;
+}
+export type SectionType = "featured" | "rarest" | "platinums" | "recent" | "cards";
 export interface MonthCount { year: number; month: number; unlocks: number; platinums: number }
 export interface GameRow {
   gameId: string; appId: number; name: string; unlocked: number; total: number; isPlatinum: boolean; platinumAt?: string | null;
@@ -51,6 +58,8 @@ export const api = {
   game: (gameId: string) => invoke<GameDetail>("get_game", { gameId }),
   /** Bu bilgisayardaki Steam dosyalarından, başarım adına göre; okunamazsa `null`. */
   progress: (gameId: string) => invoke<Record<string, Progress> | null>("get_progress", { gameId }),
+  /** Kartı notuyla vitrine koyar ya da yeniler; `null` vitrinden kaldırır. */
+  setPlatinumCard: (gameId: string, note: string | null) => invoke<void>("set_platinum_card", { gameId, note }),
   setGameHidden: (gameId: string, hidden: boolean) => invoke<void>("set_game_hidden", { gameId, hidden }),
   searchUnlocked: (query: string) => invoke<AchCard[]>("search_unlocked", { query }),
   saveProfile: (edit: ProfileEdit) => invoke<void>("save_profile", { edit }),

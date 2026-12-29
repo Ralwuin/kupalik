@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import { MedalIcon } from "../../medal/Medal";
-import { api, type AchCard, type GameCard, type ProfileView, type SectionType } from "../api";
+import { api, type AchCard, type GameCard, type PlatinumCardView, type ProfileView, type SectionType } from "../api";
 import { SECTION_INFO } from "../sections";
 import type { Nav } from "../nav";
 import { loadProfile } from "../store";
 import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
 import { fmtInt, fmtPercent, timeAgoTr } from "../format";
+import { PlatinumCard } from "../games/PlatinumCard";
 import { Counts } from "../ui/Counts";
 import { GameCover } from "../ui/GameCover";
 import { Img } from "../ui/Img";
@@ -15,7 +16,7 @@ import { heroSources, steamAlternates } from "../ui/steamImg";
 import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/States";
 import { useKept, useKeptScroll } from "../ui/useKept";
 import { History } from "./History";
-import { Numbers, PlayedGames, Rarest } from "./ProfileParts";
+import { CardWall, Numbers, PlayedGames, Rarest } from "./ProfileParts";
 import "./profile.css";
 
 const SHELF = 5;
@@ -31,6 +32,8 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
   useKeptScroll(nav.screen, root, !!p);
   // Platin rafından sahneye çıkarılan oyun.
   const [picked, setPicked] = useKept<string | null>(nav.screen, "stage", null);
+
+  const [card, setCard] = useState<PlatinumCardView | null>(null);
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!p) return <Loading />;
@@ -58,7 +61,7 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
         ) : (
           <div className={side ? "pcols" : ""}>
             <div>
-              {p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} onStage={onStage?.gameId ?? null} toStage={toStage} />)}
+              {p.sections.map((s) => <Section key={s} type={s} p={p} nav={nav} onStage={onStage?.gameId ?? null} toStage={toStage} onCard={setCard} />)}
               {p.achievementCount > 0 && <PlayedGames nav={nav} />}
             </div>
             {side && <aside><Rarest cards={p.rarest} nav={nav} /></aside>}
@@ -66,11 +69,12 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
         )}
         <History rows={hist.data} error={hist.error} stale={hist.stale} total={p.achievementCount} onRetry={hist.reload} habits={extras.data} />
       </div>
+      {card && <PlatinumCard game={card} onChanged={reload} onClose={() => setCard(null)} />}
     </div>
   );
 }
 
-function Section({ type, p, nav, onStage, toStage }: { type: SectionType; p: ProfileView; nav: Nav; onStage: string | null; toStage: (g: GameCard) => void }) {
+function Section({ type, p, nav, onStage, toStage, onCard }: { type: SectionType; p: ProfileView; nav: Nav; onStage: string | null; toStage: (g: GameCard) => void; onCard: (c: PlatinumCardView) => void }) {
   const title = <h3>{SECTION_INFO[type].title}</h3>;
   const edit = () => nav.go({ name: "edit" });
   if (type === "featured" || type === "rarest") {
@@ -88,6 +92,14 @@ function Section({ type, p, nav, onStage, toStage }: { type: SectionType; p: Pro
           ))}
           {cards.length === 0 && (type === "featured" ? <button className="vit-empty" onClick={edit}>Bu vitrine başarım seç</button> : <EmptyState>Henüz başarım yok</EmptyState>)}
         </div>
+      </section>
+    );
+  }
+  if (type === "cards") {
+    return (
+      <section className="sect">
+        <div className="hd">{title}</div>
+        {p.cards.length === 0 ? <EmptyState>Henüz kart koymadın. Platin aldığın bir oyunun sayfasında "Platin kartı"nı aç, "Vitrine ekle"ye bas.</EmptyState> : <CardWall cards={p.cards} onOpen={onCard} />}
       </section>
     );
   }

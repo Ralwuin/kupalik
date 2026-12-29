@@ -6,7 +6,7 @@ const card = (n: string): AchCard => ({ gameId: "steam:1", appId: 1, gameName: "
 const profile: ProfileView = {
   personaName: "Oyuncu", avatarUrl: null, coverUrl: null, bio: "Merhaba", level: 2, levelInto: 10, levelNext: 140,
   totalPoints: 110, achievementCount: 6, platinumCount: 0, tiers: { bronze: 6, silver: 0, gold: 0 },
-  showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true, sections: ["featured"], rarest: [],
+  showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true, sections: ["featured"], rarest: [], cards: [],
 };
 const saveProfile = vi.fn();
 const removeMedia = vi.fn();
@@ -130,12 +130,22 @@ describe("EditScreen showcases", () => {
     profile.coverUrl = null;
   });
 
+  test("untouched showcases are not sent, so one added meanwhile is not overwritten", async () => {
+    saveProfile.mockReset().mockResolvedValue(undefined);
+    render(<EditScreen nav={nav} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
+    expect(saveProfile.mock.calls[0][0].sections).toBeUndefined();
+  });
+
   test("a showcase added by a newer version survives a save from this one", async () => {
     saveProfile.mockReset().mockResolvedValue(undefined);
     profile.newerSections = ["yeni-tur"];
     render(<EditScreen nav={nav} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Kaydet" }));
-    await waitFor(() => expect(saveProfile).toHaveBeenCalledWith(expect.objectContaining({ sections: ["featured", "yeni-tur"] })));
+    fireEvent.click(await screen.findByRole("button", { name: "Vitrin ekle" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Son açılanlar/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalledWith(expect.objectContaining({ sections: ["featured", "recent", "yeni-tur"] })));
     delete profile.newerSections;
   });
 });

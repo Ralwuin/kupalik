@@ -55,10 +55,36 @@ pub struct ProfileView {
     pub recent: Vec<AchCard>,
     pub platinums: Vec<GameCard>,
     pub show_in_leaderboard: bool,
-    /// Profilde görünen vitrinler, kullanıcının sırasıyla: "featured" | "rarest" | "platinums" | "recent".
+    /// Profilde görünen vitrinler, kullanıcının sırasıyla: "featured" | "rarest" | "platinums" | "recent" | "cards".
     pub sections: Vec<String>,
     /// En nadir 4 başarım (vitrin türü "rarest").
     pub rarest: Vec<AchCard>,
+    /// Vitrine konan platin kartları (vitrin türü "cards").
+    pub cards: Vec<PlatinumCard>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatinumCard {
+    #[serde(flatten)]
+    pub row: PlatinumCardDb,
+    pub app_id: u32,
+}
+
+/// Sunucudaki `profile_cards` satırı.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct PlatinumCardDb {
+    pub game_id: String,
+    pub name: String,
+    pub header_url: Option<String>,
+    pub platinum_at: Option<String>,
+    /// Oyundaki ilk başarım.
+    pub started_at: Option<String>,
+    pub playtime_minutes: i64,
+    /// Kaçıncı platin; bilinmiyorsa null.
+    pub no: Option<u32>,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -220,6 +246,9 @@ pub struct ProfileDb {
     pub show_in_leaderboard: bool,
     #[serde(default)]
     pub sections: Vec<String>,
+    /// Kart vitrininin sırası (boş = profilde yok); v0.2.0 tanımadığı türde çöktüğü için `sections` içinde durmaz.
+    #[serde(default)]
+    pub cards_pos: Option<usize>,
 }
 
 fn yes() -> bool {
@@ -365,7 +394,15 @@ pub fn build_detail(game: GameRow, achs: Vec<AchievementDb>, own: Vec<OwnUnlockD
     GameDetail { game, tiers, achievements: rows }
 }
 
-pub fn build_profile(p: ProfileDb, tiers: Tiers, showcase: Vec<AchCard>, recent: Vec<AchCard>, platinums: Vec<GameCard>, rarest: Vec<AchCard>) -> ProfileView {
+/// Vitrin listesine kart vitrinini yerine koyar.
+fn with_cards(mut sections: Vec<String>, pos: Option<usize>) -> Vec<String> {
+    if let Some(i) = pos {
+        sections.insert(i.min(sections.len()), "cards".into());
+    }
+    sections
+}
+
+pub fn build_profile(p: ProfileDb, tiers: Tiers, showcase: Vec<AchCard>, recent: Vec<AchCard>, platinums: Vec<GameCard>, rarest: Vec<AchCard>, cards: Vec<PlatinumCardDb>) -> ProfileView {
     let l = level_for(p.total_points);
     ProfileView {
         persona_name: p.persona_name,
@@ -383,8 +420,9 @@ pub fn build_profile(p: ProfileDb, tiers: Tiers, showcase: Vec<AchCard>, recent:
         recent,
         platinums,
         show_in_leaderboard: p.show_in_leaderboard,
-        sections: p.sections,
+        sections: with_cards(p.sections, p.cards_pos),
         rarest,
+        cards: cards.into_iter().map(|row| PlatinumCard { app_id: app_id_of(&row.game_id), row }).collect(),
     }
 }
 
@@ -422,6 +460,7 @@ mod tests {
             showcase: vec![],
             show_in_leaderboard: true,
             sections: vec![],
+            cards_pos: None,
         }
     }
 
@@ -448,13 +487,13 @@ mod tests {
 
     #[test]
     fn profile_view_prefers_custom_avatar_and_computes_level() {
-        let v = build_profile(profile_db(), Tiers::default(), vec![], vec![], vec![], vec![]);
+        let v = build_profile(profile_db(), Tiers::default(), vec![], vec![], vec![], vec![], vec![]);
         assert_eq!(v.avatar_url.as_deref(), Some("https://x.supabase.co/storage/v1/object/public/profile-media/u/avatar.webp?v=1"));
         let l = level_for(5780);
         assert_eq!((v.level, v.level_into, v.level_next), (l.level, l.into, l.next));
         let mut p = profile_db();
         p.avatar_custom_url = None;
-        assert_eq!(build_profile(p, Tiers::default(), vec![], vec![], vec![], vec![]).avatar_url.as_deref(), Some("https://avatars.steamstatic.com/a.jpg"));
+        assert_eq!(build_profile(p, Tiers::default(), vec![], vec![], vec![], vec![], vec![]).avatar_url.as_deref(), Some("https://avatars.steamstatic.com/a.jpg"));
     }
 
     #[test]

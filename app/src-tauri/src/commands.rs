@@ -100,6 +100,12 @@ pub async fn save_profile(engine: State<'_, Arc<Engine>>, edit: ProfileEdit) -> 
     call!(engine, |a| a.update_profile(&edit))
 }
 
+/// `note`: karttaki not (boş olabilir); null kartı vitrinden kaldırır.
+#[tauri::command]
+pub async fn set_platinum_card(engine: State<'_, Arc<Engine>>, game_id: String, note: Option<String>) -> Res<()> {
+    call!(engine, |a| a.set_platinum_card(&game_id, note.as_deref()))
+}
+
 #[tauri::command]
 pub async fn upload_media(engine: State<'_, Arc<Engine>>, kind: MediaKind, bytes: Vec<u8>) -> Res<String> {
     call!(engine, |a| a.upload_media(kind, bytes))

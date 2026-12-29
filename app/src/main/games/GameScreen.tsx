@@ -10,6 +10,7 @@ import { AchLine } from "../ui/AchLine";
 import { LitArt } from "../ui/LitArt";
 import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
 import { goalsOf, setGoal, splitGoals } from "./goals";
+import { cardOf } from "./card";
 import { PlatinumCard } from "./PlatinumCard";
 import { completionPct, filterAchievements, unlockSpan, type AchFilter } from "./games";
 import "./games.css";
@@ -150,7 +151,7 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
           </>
         )}
       </div>
-      {card && <PlatinumCard game={g} achievements={data.achievements} onClose={() => setCard(false)} />}
+      {card && <PlatinumCard game={cardOf(g, data.achievements)} onClose={() => setCard(false)} />}
     </div>
   );
 }

@@ -1,8 +1,9 @@
 // Her profilde duran bölümler: sayılar, oyunlar, en nadirler.
 import type { ReactNode } from "react";
 import { MedalIcon } from "../../medal/Medal";
-import type { AchCard, Extras, GameRow } from "../api";
+import type { AchCard, Extras, GameRow, PlatinumCardView } from "../api";
 import { fmtDecimal, fmtInt, fmtPercent, timeAgoTr } from "../format";
+import { cardFacts } from "../games/card";
 import { completionPct, sortGames } from "../games/games";
 import type { Nav } from "../nav";
 import { useRev } from "../rev";
@@ -10,6 +11,8 @@ import { loadGames } from "../store";
 import { useLoad, type Loaded } from "../useLoad";
 import { GameCover } from "../ui/GameCover";
 import { Img } from "../ui/Img";
+import { LitArt } from "../ui/LitArt";
+import { heroSources } from "../ui/steamImg";
 import { EmptyState, Loading, tierName } from "../ui/States";
 
 const GAMES = 10;
@@ -66,6 +69,27 @@ function PlayedGame({ g, onOpen }: { g: GameRow; onOpen: () => void }) {
       <span className="pgpct">{g.isPlatinum ? <MedalIcon kind="platinum" size={24} label="Platin alındı" /> : `%${pct}`}</span>
       <span className="pgart" aria-hidden><GameCover kind="header" appId={g.appId} name="" headerUrl={g.headerUrl} /></span>
     </button>
+  );
+}
+
+/** Vitrindeki platin kartları; basınca kartın tamamı açılır. */
+export function CardWall({ cards, onOpen }: { cards: PlatinumCardView[]; onOpen: (c: PlatinumCardView) => void }) {
+  return (
+    <div className="cwall">
+      {cards.map((c) => {
+        const all = Object.fromEntries(cardFacts(c));
+        const facts = [all["Platin tarihi"], all["Oynama süresi"]].filter(Boolean);
+        return (
+          <button key={c.gameId} className="ccard" aria-label={[`${c.name} platin kartı`, c.note, ...facts].filter(Boolean).join(", ")} onClick={() => onOpen(c)}>
+            <span className="cart" aria-hidden><LitArt src={heroSources(c.appId, c.headerUrl)} name="" lit={100} lazy /></span>
+            <MedalIcon kind="platinum" size={24} />
+            <span className="cname wide">{c.name}</span>
+            {c.note && <span className="cnote">{c.note}</span>}
+            <span className="cfacts">{facts.map((f) => <span key={f}>{f}</span>)}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

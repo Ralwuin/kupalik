@@ -82,6 +82,8 @@ describe.skipIf(!ready)('faz2b database additions', () => {
   test('profile sections accept the known showcase types once each, nothing else', async () => {
     expect((await me.from('profiles').update({ sections: ['featured', 'rarest', 'platinums', 'recent'] }).eq('id', myId)).error).toBeNull();
     expect((await admin.from('profiles').select('sections').eq('id', myId).single()).data!.sections).toEqual(['featured', 'rarest', 'platinums', 'recent']);
+    // v0.2.0 tanımadığı türde çöker: yeni türler bu listeye giremez.
+    expect((await me.from('profiles').update({ sections: ['cards'] }).eq('id', myId)).error).not.toBeNull();
     expect((await me.from('profiles').update({ sections: ['hacked'] }).eq('id', myId)).error).not.toBeNull();
     expect((await me.from('profiles').update({ sections: ['recent', 'recent'] }).eq('id', myId)).error).not.toBeNull();
     expect((await me.from('profiles').update({ sections: [] }).eq('id', myId)).error).toBeNull();

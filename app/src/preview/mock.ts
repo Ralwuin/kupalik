@@ -25,10 +25,10 @@ const profile: ProfileView = {
   tiers: { bronze: 5607, silver: 5412, gold: 807 }, showcase, recent: cards,
   platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli Oyun"), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
     plat(1245620, "ELDEN RING"), plat(1172470, "Apex Legends"), plat(40800, "Super Meat Boy"), ...Array.from({ length: 32 }, (_, i) => plat(1000 + i, `Oyun ${i}`))],
-  showInLeaderboard: true, sections: ["featured", "platinums", "recent"], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
+  showInLeaderboard: true, sections: ["featured", "cards", "platinums", "recent"], cards: [], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
 };
 const emptyProfile: ProfileView = { ...profile, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100, totalPoints: 0, achievementCount: 0, platinumCount: 0,
-  tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], sections: [], rarest: [] };
+  tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], sections: [], rarest: [], cards: [] };
 
 const Y: Record<number, number[]> = { 2015: [19,19,20,31,20,1,26,18,18,23,25,38], 2016: [31,23,11,7,25,40,22,20,29,1,17,28], 2017: [34,18,27,25,32,6,29,0,0,13,9,34], 2018: [31,4,33,7,20,17,23,33,30,26,31,28], 2019: [13,11,15,28,18,180,10,6,32,41,29,33], 2020: [41,20,2,14,35,1,22,25,17,32,30,54], 2021: [30,13,14,10,35,14,21,32,11,17,0,6], 2022: [14,27,38,21,25,24,37,34,25,7,34,27], 2023: [39,21,49,16,44,23,14,6,19,41,240,31], 2024: [0,31,29,14,13,21,46,7,16,41,15,16], 2025: [23,4,25,5,34,22,53,25,41,3,20,26], 2026: [46,0,35,30,43,31,22,14,4,24,19,50] };
 const timeline: MonthCount[] = Object.entries(Y).flatMap(([y, ms]) => ms.map((n, i) => ({ year: +y, month: i + 1, unlocks: n, platinums: (+y === 2026 && (i === 4 || i === 9)) || (+y === 2025 && i === 8) ? 1 : 0 })).filter((m) => m.unlocks > 0 || m.platinums > 0));
@@ -76,7 +76,7 @@ export function installMock(empty: boolean, setup: string | null) {
   const delay = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), 250));
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
     get_status: () => status,
-    get_profile: () => (empty ? emptyProfile : profile),
+    get_profile: () => ({ ...(empty ? emptyProfile : profile) }),
     get_timeline: () => (empty ? [] : timeline),
     get_extras: () => (empty ? noExtras : extras),
     get_games: () => (empty ? [] : games),
@@ -87,6 +87,14 @@ export function installMock(empty: boolean, setup: string | null) {
     save_profile: () => null,
     upload_media: () => "https://example.invalid/cover.webp",
     remove_media: () => null,
+    set_platinum_card: (a) => {
+      const g = games.find((x) => x.gameId === a.gameId)!;
+      const old = profile.cards.find((c) => c.gameId === a.gameId);
+      const rest = profile.cards.filter((c) => c !== old);
+      profile.cards = a.note == null ? rest : [{ gameId: g.gameId, appId: g.appId, name: g.name, headerUrl: null, platinumAt: ago(3), startedAt: ago(120), playtimeMinutes: g.playtimeMinutes, no: 7, note: String(a.note) }, ...rest];
+      if (!profile.sections.includes("cards")) profile.sections = [...profile.sections, "cards"];
+      return null;
+    },
     open_guide: () => null,
     save_card: () => null,
     get_settings: () => settings,

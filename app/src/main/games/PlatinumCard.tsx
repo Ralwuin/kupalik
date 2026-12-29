@@ -1,51 +1,66 @@
 import { useEffect, useRef, useState } from "react";
-import { api, errorText, type AchRow, type GameRow } from "../api";
-import { loadGames, loadProfile } from "../store";
+import { api, errorText, type GameRow, type PlatinumCardView } from "../api";
+import { invalidate, loadGames, loadProfile } from "../store";
 import { Modal } from "../ui/Modal";
-import { cardFacts, drawCard, loadArt } from "./card";
+import { cardFacts, drawCard, loadArt, platinumNo } from "./card";
 
 const NOTE_MAX = 90;
 
-/** Biten oyunun paylaşılacak görseli: kendi notun, önizleme, panoya kopyalama ve dosyaya kaydetme. */
-export function PlatinumCard({ game, achievements, onClose }: { game: GameRow; achievements: AchRow[]; onClose: () => void }) {
+interface Base { name: string; no: number | null; art: HTMLImageElement | null }
+
+/** Biten oyunun kartı: kendi notun, önizleme, panoya kopyalama, indirme ve profildeki vitrine koyma. */
+export function PlatinumCard({ game, onChanged, onClose }: { game: Omit<PlatinumCardView, "no" | "note">; onChanged?: () => void; onClose: () => void }) {
+  const [base, setBase] = useState<Base | null>(null);
   const [card, setCard] = useState<{ blob: Blob; url: string; alt: string; note: string } | null>(null);
   const [text, setText] = useState("");
+  // Vitrindeki halinin notu; vitrinde değilse null, henüz bilinmiyorsa undefined.
+  const [shown, setShown] = useState<string | null | undefined>(undefined);
+  const typed = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const note = text.trim();
   // Kart son yazılanı göstermiyorsa eski hali paylaşılmasın.
   const ready = card?.note === note;
 
-  // Bilgiler pencere açılırken bir kez alınır; arkadaki liste yenilense de kart değişmez.
-  const base = useRef<Promise<[string, GameRow[], HTMLImageElement | null]> | null>(null);
+  // Bilgiler pencere açılırken bir kez alınır; arkadaki ekran yenilense de kart değişmez.
   useEffect(() => {
     let alive = true;
-    base.current ??= Promise.all([
-      loadProfile().then((p) => p.personaName, () => ""),
-      loadGames().catch((): GameRow[] => []),
-      loadArt(game),
-    ]);
-    const draw = async () => {
-      try {
-        const [name, games, art] = await base.current!;
+    Promise.all([loadProfile().catch(() => null), loadGames().catch((): GameRow[] => []), loadArt(game)])
+      .then(([p, games, art]) => {
         if (!alive) return;
-        const facts = cardFacts(game, achievements, games);
-        const blob = await drawCard(game, art, facts, name, note);
+        if (p) {
+          const mine = p.cards.find((c) => c.gameId === game.gameId);
+          setShown(mine ? mine.note : null);
+          if (mine && !typed.current) setText(mine.note);
+        } else {
+          setErr("Vitrin bilgisi alınamadı. Vitrine eklemek için kartı kapatıp yeniden aç.");
+        }
+        setBase({ name: p?.personaName ?? "", no: platinumNo(game.gameId, games), art });
+      })
+      .catch(() => alive && setErr("Kart hazırlanamadı. Yeniden dene."));
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    setCopied(false);
+    if (!base) return;
+    let alive = true;
+    const t = window.setTimeout(async () => {
+      try {
+        const facts = cardFacts({ ...game, no: base.no });
+        const blob = await drawCard(game, base.art, facts, base.name, note);
         if (!alive) return;
         setCard({ blob, url: URL.createObjectURL(blob), note, alt: [`${game.name} platin kartı`, note, ...facts.map((f) => f.join(": "))].filter(Boolean).join(", ") });
       } catch {
         if (alive) setErr("Kart hazırlanamadı. Yeniden dene.");
       }
-    };
-    setCopied(false);
-    setErr(null);
-    const t = window.setTimeout(draw, card ? 250 : 0); // yazarken her harfte çizilmez
+    }, card ? 250 : 0); // yazarken her harfte çizilmez
     return () => {
       alive = false;
       window.clearTimeout(t);
     };
-  }, [note]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [note, base]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const url = card?.url;
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
@@ -57,29 +72,47 @@ export function PlatinumCard({ game, achievements, onClose }: { game: GameRow; a
       setCopied(true);
     } catch {
       setCopied(false);
-      setErr("Kart kopyalanamadı. Kaydet düğmesini kullanabilirsin.");
+      setErr("Kart kopyalanamadı. İndir düğmesini kullanabilirsin.");
     }
   };
-  const save = async () => {
+  const run = async (work: () => Promise<void>) => {
     setErr(null);
-    setSaving(true);
+    setBusy(true);
     try {
-      await api.saveCard(game.name, new Uint8Array(await card!.blob.arrayBuffer()));
+      await work();
     } catch (e) {
       setErr(errorText(e));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
+  const save = () => run(async () => api.saveCard(game.name, new Uint8Array(await card!.blob.arrayBuffer())));
+  const put = (next: string | null) => run(async () => {
+    try {
+      await api.setPlatinumCard(game.gameId, next);
+      setShown(next);
+    } catch (e) {
+      // Yanıt yolda kaybolmuş olabilir: düğme sunucudaki son hale göre yazılsın.
+      const p = await loadProfile(true).catch(() => null);
+      if (p) setShown(p.cards.find((c) => c.gameId === game.gameId)?.note ?? null);
+      throw e;
+    } finally {
+      invalidate();
+      onChanged?.();
+    }
+  });
 
   return (
-    <Modal label="Platin kartı" className="pcard" onClose={onClose}>
+    <Modal label="Platin kartı" className="pcard" onClose={() => { if (!busy) onClose(); }}>
       <div className="shot">{card ? <img src={card.url} alt={card.alt} /> : !err && "Hazırlanıyor…"}</div>
-      <input className="note" value={text} maxLength={NOTE_MAX} onChange={(e) => setText(e.target.value)} placeholder="Karta notunu yaz (istersen)" aria-label="Karttaki notun" />
+      <input className="note" value={text} maxLength={NOTE_MAX} onChange={(e) => { typed.current = true; setErr(null); setText(e.target.value); }} placeholder="Karta notunu yaz (istersen)" aria-label="Karttaki notun" />
       {err && <p className="err" role="alert">{err}</p>}
       <div className="actions">
-        <button className="btn" onClick={onClose}>Kapat</button>
-        <button className="btn" onClick={save} disabled={!ready || saving}>Kaydet</button>
+        <button className="btn" onClick={onClose} disabled={busy}>Kapat</button>
+        <button className="btn" onClick={save} disabled={!ready || busy}>İndir</button>
+        {shown !== undefined && (
+          <button className="btn" onClick={() => put(shown === note ? null : note)} disabled={busy}>{shown === null ? "Vitrine ekle" : shown === note ? "Vitrinden çıkar" : "Vitrini güncelle"}</button>
+        )}
         <button className="btn accent" onClick={copy} disabled={!ready}><span role="status">{copied ? "Kopyalandı" : "Kopyala"}</span></button>
       </div>
     </Modal>

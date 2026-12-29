@@ -103,6 +103,7 @@ pub fn run() {
             commands::remove_media,
             commands::open_guide,
             commands::save_card,
+            commands::set_platinum_card,
             commands::get_settings,
             commands::set_settings,
             commands::get_app_info,
