@@ -89,12 +89,16 @@ function cup(c: CanvasRenderingContext2D, kind: "platinum" | "mark", x: number, 
   c.restore();
 }
 
-export async function drawCard(g: GameRow, facts: [string, string][], player: string): Promise<Blob> {
-  const face = '"Mona Sans Variable", "Segoe UI", sans-serif';
-  const [art] = await Promise.all([
-    loadFirst(heroSources(g.appId, g.headerUrl)),
-    ...["300", "500", "600"].map((w) => document.fonts.load(`${w} 40px ${face}`, "ağışİ").catch(() => [])),
-  ]) as [HTMLImageElement | null];
+const face = '"Mona Sans Variable", "Segoe UI", sans-serif';
+
+/** Oyunun görseli ve yazı tipi; not değiştikçe kart yeniden çizilir ama bunlar bir kez yüklenir. */
+export async function loadArt(g: GameRow): Promise<HTMLImageElement | null> {
+  const fonts = ["300", "400", "500"].map((w) => document.fonts.load(`${w} 40px ${face}`, "ağışİ").catch(() => []));
+  const [art] = await Promise.all([loadFirst(heroSources(g.appId, g.headerUrl)), ...fonts]);
+  return art as HTMLImageElement | null;
+}
+
+export async function drawCard(g: GameRow, art: HTMLImageElement | null, facts: [string, string][], player: string, note: string): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = CARD;
   const c = canvas.getContext("2d")!;
@@ -137,6 +141,16 @@ export async function drawCard(g: GameRow, facts: [string, string][], player: st
     text(value, x, at, 36, 500, "#f4f2ee", "semi-expanded");
   });
   if (rows) y -= (rows - 1) * 116 + 118;
+
+  // Kullanıcının notu: adın hemen altında, en çok iki satır.
+  if (note) {
+    c.font = `400 34px ${face}`;
+    c.fontStretch = "normal";
+    c.letterSpacing = "0px";
+    const lines = wrap(note, inner, 2, (s) => c.measureText(s).width);
+    lines.forEach((l, i) => text(l, PAD, y - (lines.length - 1 - i) * 44, 34, 400, "#cfcfcf"));
+    y -= (lines.length - 1) * 44 + 66;
+  }
 
   const size = g.name.length > 34 ? 60 : g.name.length > 17 ? 78 : 104;
   c.font = `300 ${size}px ${face}`;

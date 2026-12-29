@@ -7,7 +7,7 @@ const draw = vi.fn();
 const games = vi.fn();
 vi.mock("../store", () => ({ loadGames: () => games(), loadProfile: () => Promise.resolve({ personaName: "Oyuncu" }) }));
 vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), api: { saveCard: (...a: unknown[]) => saveCard(...a) } }));
-vi.mock("./card", async (orig) => ({ ...(await orig<typeof import("./card")>()), drawCard: (...a: unknown[]) => draw(...a) }));
+vi.mock("./card", async (orig) => ({ ...(await orig<typeof import("./card")>()), loadArt: () => Promise.resolve(null), drawCard: (...a: unknown[]) => draw(...a) }));
 
 import { cardFacts, platinumNo, wrap } from "./card";
 import { PlatinumCard } from "./PlatinumCard";
@@ -74,6 +74,23 @@ describe("PlatinumCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kopyala" }));
     await screen.findByRole("button", { name: "Kopyalandı" });
     expect(write.mock.calls[0][0][0].items["image/png"].type).toBe("image/png");
+  });
+
+  test("the note is drawn on the card, and an outdated card cannot be shared", async () => {
+    await ready();
+    const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+    fireEvent.click(button("Kopyala"));
+    await screen.findByRole("button", { name: "Kopyalandı" });
+    const noted = new Blob(["notlu"], { type: "image/png" });
+    draw.mockResolvedValue(noted);
+    fireEvent.change(screen.getByLabelText("Karttaki notun"), { target: { value: "  Bir daha asla " } });
+    expect(button("Kopyala").disabled).toBe(true);
+    expect(button("Kaydet").disabled).toBe(true);
+    await waitFor(() => expect(button("Kopyala").disabled).toBe(false));
+    expect(draw.mock.lastCall![4]).toBe("Bir daha asla");
+    fireEvent.click(button("Kopyala"));
+    await screen.findByRole("button", { name: "Kopyalandı" });
+    expect(write.mock.lastCall![0][0].items["image/png"]).toBe(noted);
   });
 
   test("when copying is refused it says so and saving still works", async () => {

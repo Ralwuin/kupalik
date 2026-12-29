@@ -58,8 +58,11 @@
 .tabs .pickable { font-size: 16px; gap: 6px; }
 
 .pcard { width: min(520px, 92vw); padding: 20px; }
-.pcard .shot { display: grid; place-items: center; width: 100%; max-height: calc(100vh - 210px); aspect-ratio: 1; margin: 0 auto; background: #000; color: var(--t3); }
+.pcard .shot { display: grid; place-items: center; width: min(100%, calc(100vh - 266px)); aspect-ratio: 1; margin: 0 auto; background: #000; color: var(--t3); }
 .pcard img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pcard .note { appearance: none; width: 100%; height: 40px; margin-top: 12px; padding: 0; border: 0; border-bottom: 1px solid #6e6e6e; border-radius: 0; background: none; color: var(--tx); font: 15px var(--sans); }
+.pcard .note::placeholder { color: var(--t3); opacity: 1; }
+.pcard .note:focus { outline: 0 !important; border-bottom: 2px solid var(--tx); }
 .pcard .err { margin: 14px 0 0; }
 .pcard .actions { margin-top: 18px; }
 
