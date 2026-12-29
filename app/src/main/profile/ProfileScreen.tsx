@@ -1,3 +1,4 @@
+import { locale, t } from "../../i18n";
 import { useRef, useState } from "react";
 import { MedalIcon } from "../../medal/Medal";
 import { api, type AchCard, type GameCard, type PlatinumCardView, type ProfileView, type SectionType } from "../api";
@@ -6,7 +7,7 @@ import type { Nav } from "../nav";
 import { loadProfile } from "../store";
 import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
-import { fmtInt, fmtPercent, timeAgoTr } from "../format";
+import { fmtPercent, fmtWhole, timeAgo } from "../format";
 import { PlatinumCard } from "../games/PlatinumCard";
 import { Counts } from "../ui/Counts";
 import { GameCover } from "../ui/GameCover";
@@ -16,10 +17,10 @@ import { heroSources, steamAlternates } from "../ui/steamImg";
 import { EmptyState, ErrorState, Loading, StaleNote, tierName } from "../ui/States";
 import { useKept, useKeptScroll } from "../ui/useKept";
 import { History } from "./History";
+import { shelfOf } from "./shelf";
 import { CardWall, Numbers, PlayedGames, Rarest } from "./ProfileParts";
 import "./profile.css";
 
-const SHELF = 5;
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 export function ProfileScreen({ nav }: { nav: Nav }) {
@@ -37,7 +38,7 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (!p) return <Loading />;
-  const shelf = p.sections.includes("platinums") ? p.platinums.slice(0, SHELF) : [];
+  const shelf = p.sections.includes("platinums") ? shelfOf(p) : [];
   // Vitrine eklenen en nadirler sağda bir daha yazılmaz.
   const side = p.rarest.length > 0 && !p.sections.includes("rarest");
   // Sahnede senin kapağın durur; kapak yoksa rafın ilk oyunu. Raftan seçilen oyun ikisinin de önüne geçer.
@@ -55,8 +56,8 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
         {p.achievementCount > 0 && <Numbers extras={extras} />}
         {p.achievementCount === 0 && p.sections.length === 0 ? (
           <div className="profile-empty">
-            <p>Profilin henüz boş. Vitrin ekleyip neleri göstereceğini sen seç.</p>
-            <button className="btn accent" onClick={() => nav.go({ name: "edit" })}>Vitrin ekle</button>
+            <p>{t("Profilin henüz boş. Vitrin ekleyip neleri göstereceğini sen seç.")}</p>
+            <button className="btn accent" onClick={() => nav.go({ name: "edit" })}>{t("Vitrin ekle")}</button>
           </div>
         ) : (
           <div className={side ? "pcols" : ""}>
@@ -75,22 +76,22 @@ export function ProfileScreen({ nav }: { nav: Nav }) {
 }
 
 function Section({ type, p, nav, onStage, toStage, onCard }: { type: SectionType; p: ProfileView; nav: Nav; onStage: string | null; toStage: (g: GameCard) => void; onCard: (c: PlatinumCardView) => void }) {
-  const title = <h3>{SECTION_INFO[type].title}</h3>;
+  const title = <h3>{t(SECTION_INFO[type].title)}</h3>;
   const edit = () => nav.go({ name: "edit" });
   if (type === "featured" || type === "rarest") {
     const cards = type === "featured" ? p.showcase : p.rarest;
     return (
       <section className="sect">
-        <div className="hd">{title}{type === "featured" && <button className="link" onClick={edit}>Düzenle</button>}</div>
+        <div className="hd">{title}{type === "featured" && <button className="link" onClick={edit}>{t("Düzenle")}</button>}</div>
         <div className="vit">
           {cards.map((a) => (
             <button key={`${a.gameId}/${a.apiName}`} onClick={() => nav.go({ name: "game", gameId: a.gameId })} title={`${a.name} · ${a.gameName}`}>
               <Img src={a.iconUrl} className="vic" />
-              <span className="vpct wide"><MedalIcon kind={a.tier} size={20} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
+              <span className="vpct wide"><MedalIcon kind={a.tier} size={20} label={tierName(a.tier)} />{fmtPercent(a.percent)}</span>
               <strong>{a.name}</strong>
             </button>
           ))}
-          {cards.length === 0 && (type === "featured" ? <button className="vit-empty" onClick={edit}>Bu vitrine başarım seç</button> : <EmptyState>Henüz başarım yok</EmptyState>)}
+          {cards.length === 0 && (type === "featured" ? <button className="vit-empty" onClick={edit}>{t("Bu vitrine başarım seç")}</button> : <EmptyState>{t("Henüz başarım yok")}</EmptyState>)}
         </div>
       </section>
     );
@@ -99,7 +100,7 @@ function Section({ type, p, nav, onStage, toStage, onCard }: { type: SectionType
     return (
       <section className="sect">
         <div className="hd">{title}</div>
-        {p.cards.length === 0 ? <EmptyState>Henüz kart koymadın. Platin aldığın bir oyunun sayfasında "Platin kartı"nı aç, "Vitrine ekle"ye bas.</EmptyState> : <CardWall cards={p.cards} onOpen={onCard} />}
+        {p.cards.length === 0 ? <EmptyState>{t("Henüz kart koymadın. Platin aldığın bir oyunun sayfasında 'Platin kartı'nı aç, 'Vitrine ekle'ye bas.")}</EmptyState> : <CardWall cards={p.cards} onOpen={onCard} />}
       </section>
     );
   }
@@ -108,28 +109,29 @@ function Section({ type, p, nav, onStage, toStage, onCard }: { type: SectionType
       <section className="sect">
         <div className="hd">{title}</div>
         {p.recent.length === 0 ? (
-          <EmptyState>Henüz başarım yok</EmptyState>
+          <EmptyState>{t("Henüz başarım yok")}</EmptyState>
         ) : (
           <div className="rows">{p.recent.map((a) => <RecentRow key={`${a.gameId}/${a.apiName}`} a={a} onOpen={() => nav.go({ name: "game", gameId: a.gameId })} />)}</div>
         )}
       </section>
     );
   }
-  const rest = p.platinums.length - SHELF;
+  const shelf = shelfOf(p);
+  const rest = p.platinums.length - shelf.length;
   return (
     <section className="sect">
-      <div className="hd">{title}</div>
+      <div className="hd">{title}{p.platinums.length > 0 && <button className="link" aria-label={t("Rafı düzenle")} onClick={edit}>{t("Düzenle")}</button>}</div>
       <div className="shelf">
-        {p.platinums.slice(0, SHELF).map((g) => {
+        {shelf.map((g) => {
           const on = g.gameId === onStage;
           return (
-            <button key={g.gameId} aria-pressed={on} aria-label={on ? `${g.name}, sahnede` : `${g.name}, sahneye çıkar`} title={g.name} onClick={() => toStage(g)}>
+            <button key={g.gameId} aria-pressed={on} aria-label={on ? t("{game}, sahnede", { game: g.name }) : t("{game}, sahneye çıkar", { game: g.name })} title={g.name} onClick={() => toStage(g)}>
               <GameCover appId={g.appId} name={g.name} headerUrl={g.headerUrl} />
             </button>
           );
         })}
-        {rest > 0 && <button className="more" onClick={() => nav.go({ name: "games", filter: "platinum" })}>{fmtInt(rest)} platin daha</button>}
-        {p.platinums.length === 0 && <EmptyState>Henüz platin yok. Bir oyunun bütün başarımlarını açınca burada görünür.</EmptyState>}
+        {rest > 0 && <button className="more" onClick={() => nav.go({ name: "games", filter: "platinum" })}>{t("{n} platin daha", { n: rest })}</button>}
+        {p.platinums.length === 0 && <EmptyState>{t("Henüz platin yok. Bir oyunun bütün başarımlarını açınca burada görünür.")}</EmptyState>}
       </div>
     </section>
   );
@@ -154,7 +156,7 @@ function Header({ p, game, nav }: { p: ProfileView; game: GameCard | null; nav: 
     <header className={`scene phead ${art ? "" : "bare"}`}>
       <Curtain art={art} />
       <div className="who">
-        <Img className="av" src={p.avatarUrl} fallback={p.personaName.slice(0, 1).toLocaleUpperCase("tr")} />
+        <Img className="av" src={p.avatarUrl} fallback={p.personaName.slice(0, 1).toLocaleUpperCase(locale())} />
         <div>
           <h1 className="wide" title={p.personaName}>{p.personaName}</h1>
           {p.bio && <p className="bio">{p.bio}</p>}
@@ -162,15 +164,15 @@ function Header({ p, game, nav }: { p: ProfileView; game: GameCard | null; nav: 
       </div>
       <div className="stt">
         <div className="lv">
-          <span className="wide">Seviye {fmtInt(p.level)}</span>
-          <div className="lvline" role="img" aria-label={`Sonraki seviyeye yüzde ${pct}`}><i style={{ width: `${pct}%` }} /></div>
+          <span className="wide">{t("Seviye {n}", { n: p.level })}</span>
+          <div className="lvline" role="img" aria-label={t("Sonraki seviyeye {pct}", { pct: fmtWhole(pct) })}><i style={{ width: `${pct}%` }} /></div>
         </div>
-        <span className="wide">{fmtInt(p.achievementCount)} başarım</span>
+        <span className="wide">{t("{n} başarım", { n: p.achievementCount })}</span>
       </div>
       <Counts done={{ platinum: p.platinumCount, ...p.tiers }} />
       <div className="corner">
-        {game && <button aria-label={`${game.name}, oyuna git`} onClick={() => nav.go({ name: "game", gameId: game.gameId })}>{game.name}<svg viewBox="0 0 8 14" aria-hidden><path d="m1 1 6 6-6 6" /></svg></button>}
-        <button onClick={() => nav.go({ name: "edit" })}>Profili düzenle</button>
+        {game && <button aria-label={t("{game}, oyuna git", { game: game.name })} onClick={() => nav.go({ name: "game", gameId: game.gameId })}>{game.name}<svg viewBox="0 0 8 14" aria-hidden><path d="m1 1 6 6-6 6" /></svg></button>}
+        <button onClick={() => nav.go({ name: "edit" })}>{t("Profili düzenle")}</button>
       </div>
     </header>
   );
@@ -182,9 +184,9 @@ function RecentRow({ a, onOpen }: { a: AchCard; onOpen: () => void }) {
       <Img src={a.iconUrl} />
       <span className="m">
         <strong>{a.name}</strong>
-        <span>{a.gameName}{a.unlockedAt ? `, ${timeAgoTr(a.unlockedAt)}` : ""}</span>
+        <span>{a.gameName}{a.unlockedAt ? `, ${timeAgo(a.unlockedAt)}` : ""}</span>
       </span>
-      <span className="pct"><MedalIcon kind={a.tier} size={18} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
+      <span className="pct"><MedalIcon kind={a.tier} size={18} label={tierName(a.tier)} />{fmtPercent(a.percent)}</span>
     </button>
   );
 }

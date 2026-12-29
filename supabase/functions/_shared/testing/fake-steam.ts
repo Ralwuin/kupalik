@@ -1,7 +1,7 @@
 // Tablo güdümlü sahte Steam: aktarım mantığının testleri için.
 
 import { SteamApiError } from '../steam-api.ts';
-import type { AppDetails, OwnedGame, PlayerAchievement, SchemaAchievement, SteamApi, SteamErrorCode } from '../steam-api.ts';
+import type { AppDetails, OwnedGame, PlayerAchievement, SchemaAchievement, SteamApi, SteamErrorCode, SteamLang } from '../steam-api.ts';
 
 export interface FakeSteamData {
   owned: OwnedGame[] | 'private';
@@ -45,10 +45,10 @@ export class FakeSteam implements SteamApi {
     return this.data.owned;
   }
 
-  async getSchema(appId: number): Promise<SchemaAchievement[]> {
+  async getSchema(appId: number, lang: SteamLang = 'turkish'): Promise<SchemaAchievement[]> {
     this.hit('getSchema', appId);
     return (this.data.schemas[appId] ?? []).map((apiName) => ({
-      apiName, name: apiName, description: '', hidden: false, iconUrl: '', iconGrayUrl: '',
+      apiName, name: lang === 'turkish' ? apiName : `${apiName} (${lang})`, description: '', hidden: false, iconUrl: '', iconGrayUrl: '',
     }));
   }
 

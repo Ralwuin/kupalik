@@ -3,6 +3,9 @@
 import type { Tier } from './scoring.ts';
 import type { OwnedGame, SchemaAchievement } from './steam-api.ts';
 
+/** Steam'in başarım listesi; ad ve açıklamanın İngilizce, İspanyolca asıllarıyla. */
+export interface SchemaRow extends SchemaAchievement { nameEn: string; descriptionEn: string; nameEs: string; descriptionEs: string }
+
 export type SyncState = 'pending' | 'done' | 'no_stats' | 'error';
 
 export interface GameRow {
@@ -49,7 +52,7 @@ export interface Repo {
   takePending(userId: string, limit: number): Promise<PendingGame[]>;
   getGame(gameId: string): Promise<GameRow | null>;
   /** Başarım listesini ve yüzdeleri yazar; has_achievements, achievement_count, schema/rarity_fetched_at güncellenir. */
-  saveSchema(gameId: string, achievements: SchemaAchievement[], percents: Map<string, number>, now: Date): Promise<void>;
+  saveSchema(gameId: string, achievements: SchemaRow[], percents: Map<string, number>, now: Date): Promise<void>;
   /** Oyundaki tüm başarımlar; yüzdesi olmayan null. */
   getPercents(gameId: string): Promise<Map<string, number | null>>;
   getUnlockedApiNames(userId: string, gameId: string): Promise<Set<string>>;

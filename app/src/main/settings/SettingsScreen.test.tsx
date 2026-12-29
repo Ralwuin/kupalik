@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SettingsView } from "../api";
 
-const base: SettingsView = { notifications: true, sound: true, volume: 0.7, autostart: true };
+const base: SettingsView = { notifications: true, sound: true, volume: 0.7, autostart: true, language: "tr" };
 let unsent = 0;
 let unsentReply = () => Promise.resolve(unsent);
 const calls = { settings: vi.fn(), setSettings: vi.fn(), signOut: vi.fn(), previewSound: vi.fn() };
@@ -19,6 +19,7 @@ vi.mock("../api", async (orig) => ({
   },
 }));
 
+import { getLang, setLang, useLang } from "../../i18n";
 import { SettingsScreen } from "./SettingsScreen";
 
 const nav = { screen: { name: "settings" as const }, canBack: false, go: vi.fn(), back: vi.fn() };
@@ -26,7 +27,7 @@ beforeEach(() => {
   calls.setSettings.mockReset().mockResolvedValue(undefined);
   calls.signOut.mockReset().mockResolvedValue(undefined);
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); setLang("tr"); });
 
 describe("SettingsScreen", () => {
   test("there is no ranking setting, and the toast is said to be where it appears", async () => {
@@ -166,5 +167,39 @@ describe("SettingsScreen", () => {
     fail("Olmadı.");
     await screen.findByText("Olmadı.");
     expect(slider.value).toBe("60");
+  });
+});
+
+describe("language", () => {
+  function Root() {
+    useLang();
+    return <SettingsScreen nav={nav} />;
+  }
+
+  test("choosing a language changes the whole screen at once and is saved", async () => {
+    render(<Root />);
+    fireEvent.click(await screen.findByRole("button", { name: "Español" }));
+    expect(screen.getByRole("heading", { name: "Ajustes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Español" }).getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(calls.setSettings).toHaveBeenCalledWith({ ...base, language: "es" }));
+  });
+
+  test("an earlier failed save does not undo the same choice made again", async () => {
+    calls.setSettings.mockRejectedValueOnce("Ayar kaydedilemedi.");
+    render(<Root />);
+    fireEvent.click(await screen.findByRole("button", { name: "English" }));
+    fireEvent.click(screen.getByRole("button", { name: "Español" }));
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    await waitFor(() => expect(calls.setSettings).toHaveBeenCalledTimes(3));
+    expect(getLang()).toBe("en");
+  });
+
+  test("a language that could not be saved goes back", async () => {
+    calls.setSettings.mockRejectedValueOnce("Ayar kaydedilemedi.");
+    render(<Root />);
+    fireEvent.click(await screen.findByRole("button", { name: "English" }));
+    expect(await screen.findByText("Ayar kaydedilemedi.")).toBeTruthy();
+    expect(getLang()).toBe("tr");
+    expect(screen.getByRole("heading", { name: "Ayarlar" })).toBeTruthy();
   });
 });

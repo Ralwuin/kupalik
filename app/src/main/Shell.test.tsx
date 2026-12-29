@@ -15,7 +15,7 @@ let gameList: GameRow[] = [];
 const profile = vi.fn();
 const view = (): ProfileView => ({
   personaName: "Oyuncu", avatarUrl: null, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100, totalPoints: 0,
-  achievementCount: count, platinumCount: 0, tiers: { bronze: count, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [],
+  achievementCount: count, platinumCount: 0, tiers: { bronze: count, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], shelf: [],
   showInLeaderboard: true, sections: [], rarest: [], cards: [],
 });
 vi.mock("./api", async (orig) => ({

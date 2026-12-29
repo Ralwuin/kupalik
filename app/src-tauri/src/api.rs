@@ -73,6 +73,11 @@ pub struct AchInfo {
     pub description: String,
     pub icon_url: Option<String>,
     pub global_percent: Option<f64>,
+    /// Seçilen dilin sunucudaki metni; yoksa `name` Türkçedir.
+    #[serde(default)]
+    pub local_name: Option<String>,
+    #[serde(default)]
+    pub local_description: Option<String>,
 }
 
 pub struct Api {
@@ -261,7 +266,12 @@ impl Api {
 
     pub async fn game_achievements(&self, game_id: &str) -> Result<Vec<AchInfo>, ApiError> {
         // 1000'den fazla başarımı olan oyunlar için sayfa sayfa (sunucu yanıtı 1000 satırla sınırlı).
-        self.get_all(&format!("achievements?game_id=eq.{}&select=api_name,name,description,icon_url,global_percent&order=api_name", Self::enc(game_id))).await
+        let own = crate::queries::own_texts(true);
+        let mut rows: Vec<AchInfo> = self.get_all(&format!("achievements?game_id=eq.{}&select=api_name,name,description,icon_url,global_percent{own}&order=api_name", Self::enc(game_id))).await?;
+        for a in &mut rows {
+            crate::views::localize(&mut a.name, &mut a.description, a.local_name.clone(), a.local_description.take());
+        }
+        Ok(rows)
     }
 
     pub async fn set_now_playing(&self, game_id: Option<&str>) -> Result<(), ApiError> {

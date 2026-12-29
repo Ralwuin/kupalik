@@ -32,6 +32,7 @@
 .nv[aria-current]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; background: var(--tx); }
 .nv:focus-visible { outline-offset: -2px; }
 .nv:disabled { opacity: .5; cursor: default; }
+.side .sync span { white-space: nowrap; }
 .side .sync { margin-top: auto; padding-left: 28px; font-size: 12px; line-height: 1.6; color: var(--t3); }
 
 /* İçerik */

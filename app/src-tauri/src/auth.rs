@@ -1,6 +1,7 @@
 //! Steam ile giriş (Faz 1 `scripts/dev-login.ts` akışının aynısı), oturum yenileme ve
 //! yenileme tokenının Windows Kimlik Bilgisi Yöneticisi'nde saklanması. Diskte düz metin token yok.
 
+use crate::i18n::pick;
 use crate::config::{SUPABASE_ANON_KEY, SUPABASE_URL};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -152,15 +153,22 @@ pub async fn refresh(refresh_token: &str) -> Result<Session, AuthError> {
 
 const CALLBACK_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>Kupalık</title>
 <body style="font-family:system-ui;background:#0b0d10;color:#eceef1;display:grid;place-items:center;height:100vh;margin:0">
-<p id="m">Giriş tamamlanıyor…</p>
+<p id="m">@WAIT</p>
 <script>
   const f = location.hash.slice(1);
   const s = new URLSearchParams(location.search).get('s') || '';
   history.replaceState(null, '', location.pathname);
   fetch('/token', { method: 'POST', body: f + '&state=' + encodeURIComponent(s) }).then(() => {
-    document.getElementById('m').textContent = f.startsWith('error=') ? 'Giriş başarısız. Kupalık penceresine dönebilirsin.' : 'Giriş tamam, bu sekmeyi kapatabilirsin.';
+    document.getElementById('m').textContent = f.startsWith('error=') ? '@FAIL' : '@DONE';
   });
 </script></body>"#;
+
+fn callback_page() -> String {
+    CALLBACK_PAGE
+        .replace("@WAIT", pick("Giriş tamamlanıyor…", "Signing you in…", "Iniciando sesión…"))
+        .replace("@FAIL", pick("Giriş başarısız. Kupalık penceresine dönebilirsin.", "Sign-in failed. You can go back to the Kupalık window.", "No se pudo iniciar sesión. Puedes volver a la ventana de Kupalık."))
+        .replace("@DONE", pick("Giriş tamam, bu sekmeyi kapatabilirsin.", "You are signed in. You can close this tab.", "Sesión iniciada. Ya puedes cerrar esta pestaña."))
+}
 
 pub const MAX_TOKEN_BODY: usize = 8 * 1024;
 
@@ -209,7 +217,7 @@ pub fn login_via_browser(open_url: impl FnOnce(&str)) -> Result<Session, AuthErr
         match (req.method(), path.as_str()) {
             (tiny_http::Method::Get, "/callback") => {
                 let header = tiny_http::Header::from_bytes("Content-Type", "text/html; charset=utf-8").expect("başlık");
-                let _ = req.respond(tiny_http::Response::from_string(CALLBACK_PAGE).with_header(header));
+                let _ = req.respond(tiny_http::Response::from_string(callback_page()).with_header(header));
             }
             (tiny_http::Method::Post, "/token") => {
                 let origin = req.headers().iter().find(|h| h.field.equiv("Origin")).map(|h| h.value.as_str().to_string());

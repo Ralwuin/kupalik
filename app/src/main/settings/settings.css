@@ -27,3 +27,4 @@ input[type="range"]:disabled { opacity: .4; cursor: default; }
 .confirm p { margin: 0 0 20px; }
 .confirm .warn { color: var(--tx); font-weight: 500; }
 @media (max-width: 1000px) { .group { grid-template-columns: 140px minmax(0, 1fr); } }
+.langs { display: flex; gap: 18px; margin-top: -8px; }

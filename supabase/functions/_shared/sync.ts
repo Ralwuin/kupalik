@@ -1,10 +1,10 @@
 // Steam kütüphanesini ve başarımları aktarır. Oyun oyun, küçük partiler hâlinde çalışır;
 // yarıda kesilirse kalan oyunlar 'pending' kalır ve bir sonraki çağrı kaldığı yerden devam eder.
 
-import type { Repo, UnlockRow } from './repo.ts';
+import type { GameRow, Repo, SchemaRow, UnlockRow } from './repo.ts';
 import { FORMULA_VERSION, platinumPoints, pointsFor, tierFor } from './scoring.ts';
 import { SteamApiError } from './steam-api.ts';
-import type { SteamApi } from './steam-api.ts';
+import type { SchemaAchievement, SteamApi } from './steam-api.ts';
 
 export const BATCH_SIZE = 10;
 export const RARITY_MAX_AGE_DAYS = 7;
@@ -54,6 +54,26 @@ export async function syncGamesBatch(
   return { processed, remaining: await repo.countPending(userId), rateLimited };
 }
 
+/** Başarım listesini Steam'den üç dilde alıp yüzdeleriyle yazar. Sonradan eklenen (DLC) başarımlar da böyle görünür. */
+export async function refreshSchema(deps: { steam: SteamApi; repo: Repo }, gameId: string, appId: number, now: Date): Promise<GameRow | null> {
+  const { steam, repo } = deps;
+  const schema = await steam.getSchema(appId);
+  let rows: SchemaRow[] = [];
+  let percents = new Map<string, number>();
+  if (schema.length) {
+    const [en, es, fresh] = await Promise.all([steam.getSchema(appId, 'english'), steam.getSchema(appId, 'spanish'), steam.getGlobalPercentages(appId)]);
+    const byName = (list: SchemaAchievement[]) => new Map(list.map((a) => [a.apiName, a]));
+    const [enBy, esBy] = [byName(en), byName(es)];
+    rows = schema.map((a) => {
+      const [e, s] = [enBy.get(a.apiName) ?? a, esBy.get(a.apiName) ?? a];
+      return { ...a, nameEn: e.name, descriptionEn: e.description, nameEs: s.name, descriptionEs: s.description };
+    });
+    percents = fresh;
+  }
+  await repo.saveSchema(gameId, rows, percents, now);
+  return await repo.getGame(gameId);
+}
+
 /** Tek bir oyunun başarımlarını Steam'den çekip puanlar ve kaydeder (toplu senkron ve record-unlock ortak kullanır). */
 export async function syncGame(
   deps: { steam: SteamApi; repo: Repo; now: () => Date },
@@ -65,20 +85,13 @@ export async function syncGame(
 ): Promise<void> {
   const { steam, repo } = deps;
   const now = deps.now();
-  const refreshSchema = async () => {
-    // Şema da yenilenir: sonradan eklenen (DLC) başarımlar böyle görünür.
-    const schema = await steam.getSchema(appId);
-    const fresh = schema.length ? await steam.getGlobalPercentages(appId) : new Map<string, number>();
-    await repo.saveSchema(gameId, schema, fresh, now);
-    return await repo.getGame(gameId);
-  };
 
   let game = await repo.getGame(gameId);
   const stale = !game?.schemaFetchedAt || !game.rarityFetchedAt ||
     now.getTime() - game.rarityFetchedAt.getTime() > RARITY_MAX_AGE_DAYS * DAY_MS;
   let refreshed = false;
   if (stale) {
-    game = await refreshSchema();
+    game = await refreshSchema(deps, gameId, appId, now);
     refreshed = true;
   }
   if (!game?.hasAchievements) {
@@ -91,7 +104,7 @@ export async function syncGame(
   let percents = await repo.getPercents(gameId);
   if (!refreshed && unlocked.some((a) => !percents.has(a.apiName))) {
     // Şemada olmayan bir başarım açılmış (yeni DLC): şemayı hemen yenile.
-    game = (await refreshSchema()) ?? game;
+    game = (await refreshSchema(deps, gameId, appId, now)) ?? game;
     percents = await repo.getPercents(gameId);
   }
 

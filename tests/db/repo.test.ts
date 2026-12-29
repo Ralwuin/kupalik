@@ -102,10 +102,12 @@ describe.skipIf(!ready)('supabase repo retry and rarity rules', () => {
 
   test('saveSchema keeps a known percent when a later response lacks it', async () => {
     const repo = createSupabaseRepo(admin);
-    const ach = { apiName: 'A', name: 'A', description: '', hidden: false, iconUrl: '', iconGrayUrl: '' };
+    const ach = { apiName: 'A', name: 'A', description: '', hidden: false, iconUrl: '', iconGrayUrl: '', nameEn: 'En', descriptionEn: 'Do it', nameEs: 'Es', descriptionEs: '' };
     await repo.saveSchema(gameId, [ach], new Map([['A', 12.5]]), new Date());
     await repo.saveSchema(gameId, [ach], new Map(), new Date());
     expect((await repo.getPercents(gameId)).get('A')).toBe(12.5);
+    const row = await admin.from('achievements').select('name,name_en,description_en,name_es,description_es').eq('game_id', gameId).single();
+    expect(row.data).toEqual({ name: 'A', name_en: 'En', description_en: 'Do it', name_es: 'Es', description_es: '' });
   });
 });
 
@@ -143,7 +145,7 @@ describe.skipIf(!ready)('supabase repo faz2a operations', () => {
 
   test('getUnlocks returns only the requested names and getProfileTotals sums them', async () => {
     const repo = createSupabaseRepo(admin);
-    const ach = (n: string) => ({ apiName: n, name: n, description: '', hidden: false, iconUrl: '', iconGrayUrl: '' });
+    const ach = (n: string) => ({ apiName: n, name: n, description: '', hidden: false, iconUrl: '', iconGrayUrl: '', nameEn: 'En', descriptionEn: 'Do it', nameEs: 'Es', descriptionEs: '' });
     await repo.saveSchema(gameId, [ach('A'), ach('B')], new Map([['A', 1], ['B', 50]]), new Date());
     await repo.insertUnlocks(userId, gameId, [
       { apiName: 'A', unlockedAt: new Date(), rarityAtUnlock: 1, tier: 'gold', points: 150, formulaVersion: 1 },

@@ -1,7 +1,8 @@
+import { getLang, locale, t } from "../../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MedalIcon } from "../../medal/Medal";
 import type { Extras, MonthCount } from "../api";
-import { fmtInt, monthsTr } from "../format";
+import { dayNames, fmtInt, months, shortDays } from "../format";
 import { StaleNote } from "../ui/States";
 import { buildYears, chartScale, sinceYear, firstYear } from "./timeline";
 
@@ -34,17 +35,17 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
     <div className="hist">
       <button className="hb" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span>
-          <b className="h3">Başarım geçmişin</b>
-          <span className="t3">{first ? `${sinceYear(first)} beri ` : ""}{fmtInt(props.total)} başarım</span>
+          <b className="h3">{t("Başarım geçmişin")}</b>
+          <span className="t3">{first ? t("{since} beri {n} başarım", { since: sinceYear(first), year: String(first), n: props.total }) : t("{n} başarım", { n: props.total })}</span>
         </span>
-        <span className="yb">{open ? "Gizle" : "Göster"}<Chevron up={open} /></span>
+        <span className="yb">{open ? t("Gizle") : t("Göster")}<Chevron up={open} /></span>
       </button>
       {open && (
         <div className="yp">
           {props.error ? (
             <div className="hist-err">
               <span>{props.error}</span>
-              <button className="btn" onClick={props.onRetry}>Yeniden dene</button>
+              <button className="btn" onClick={props.onRetry}>{t("Yeniden dene")}</button>
             </div>
           ) : !props.rows ? (
             <div className="chart skel" />
@@ -52,11 +53,11 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
             <>
               <StaleNote show={!!props.stale} onRetry={props.onRetry} />
               <div className="ypick" ref={pickRef}>
-                <button className="ysel" aria-label={`Yıl seç: ${year.year}`} aria-haspopup="listbox" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
-                  <b>{year.year}</b><span>{fmtInt(year.total)} başarım</span><Chevron up={picking} />
+                <button className="ysel" aria-label={`${t("Yıl seç")}: ${year.year}`} aria-haspopup="listbox" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
+                  <b>{year.year}</b><span>{t("{n} başarım", { n: year.total })}</span><Chevron up={picking} />
                 </button>
                 {picking && (
-                  <div className="ylist" role="listbox" aria-label="Yıllar">
+                  <div className="ylist" role="listbox" aria-label={t("Yıllar")}>
                     {years.map((y) => (
                       <button key={y.year} role="option" aria-selected={y.year === year.year} className={y.year === year.year ? "on" : ""}
                         onClick={() => { setSel(y.year); setPicking(false); }}>
@@ -72,14 +73,14 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
                   const h = n ? Math.max(3, (Math.min(n, scale.cap) / scale.cap) * 100) : 0;
                   const cur = isThisYear && i === now.getMonth();
                   return (
-                    <div key={i} className={`col ${big ? "big" : ""} ${cur ? "cur" : ""}`} title={`${monthsTr[i]} ${year.year}: ${fmtInt(n)} başarım${year.platinumMonths[i] ? " · platin" : ""}`}>
-                      <span className="top">{year.platinumMonths[i] && <MedalIcon kind="platinum" size={16} label="Platin" />}{n ? `${big ? "↑ " : ""}${fmtInt(n)}` : ""}</span>
+                    <div key={i} className={`col ${big ? "big" : ""} ${cur ? "cur" : ""}`} title={`${months()[i]} ${year.year}: ${t("{n} başarım", { n })}${year.platinumMonths[i] ? ` · ${t("Platin")}` : ""}`}>
+                      <span className="top">{year.platinumMonths[i] && <MedalIcon kind="platinum" size={16} label={t("Platin")} />}{n ? `${big ? "↑ " : ""}${fmtInt(n)}` : ""}</span>
                       <i style={{ height: `${h}%` }} />
                     </div>
                   );
                 })}
               </div>
-              <div className="mon">{monthsTr.map((m) => <span key={m}>{m}</span>)}</div>
+              <div className="mon">{months().map((m) => <span key={m}>{m}</span>)}</div>
               {props.habits && props.habits.weekdays.some((n) => n > 0) && <Habits {...props.habits} />}
             </>
           )}
@@ -89,8 +90,7 @@ export function History(props: { rows: MonthCount[] | null; error: string | null
   );
 }
 
-const DAYS = ["pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar"];
-const clock = (h: number) => `${String(h % 24).padStart(2, "0")}.00`;
+const clock = (h: number) => `${String(h % 24).padStart(2, "0")}${getLang() === "tr" ? "." : ":"}00`;
 
 /** Bütün yıllarda başarımların günlere ve saatlere dağılımı; en yoğun olan parlak. */
 function Habits({ hours, weekdays }: Pick<Extras, "hours" | "weekdays">) {
@@ -99,11 +99,11 @@ function Habits({ hours, weekdays }: Pick<Extras, "hours" | "weekdays">) {
   return (
     <div className="habits">
       <div>
-        <p>En çok {DAYS[day]} günü açıyorsun</p>
-        <Bars values={weekdays} name={(i) => DAYS[i]} mark={(i) => ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"][i]} />
+        <p>{t("En çok {day} günü açıyorsun", { day: getLang() === "en" ? dayNames()[day] : dayNames()[day].toLocaleLowerCase(locale()) })}</p>
+        <Bars values={weekdays} name={(i) => dayNames()[i]} mark={(i) => shortDays()[i]} />
       </div>
       <div>
-        <p>En çok {clock(hour)} ile {clock(hour + 1)} arasında açıyorsun</p>
+        <p>{t("En çok {from} ile {to} arasında açıyorsun", { from: clock(hour), to: clock(hour + 1) })}</p>
         <Bars values={hours} name={clock} mark={(i) => (i % 6 === 0 ? clock(i) : "")} />
       </div>
     </div>
@@ -115,7 +115,7 @@ function Bars({ values, name, mark }: { values: number[]; name: (i: number) => s
   return (
     <div className="bars" style={{ gridTemplateColumns: `repeat(${values.length}, minmax(0, 1fr))` }}>
       {values.map((n, i) => (
-        <div key={i} className={n === top ? "top" : ""} title={`${name(i)}: ${fmtInt(n)} başarım`}>
+        <div key={i} className={n === top ? "top" : ""} title={`${name(i)}: ${t("{n} başarım", { n })}`}>
           <i style={{ height: n ? `max(2px, calc((100% - 24px) * ${n / top}))` : 0 }} />
           <span>{mark(i)}</span>
         </div>

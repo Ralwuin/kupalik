@@ -239,6 +239,12 @@ impl Engine {
         watcher::read_progress(&dir, account, app_id_of(game_id))
     }
 
+    /// Dil değişti: başarım adları yeni dilde yeniden istenir, açık pencere de yenilenir.
+    pub async fn language_changed(&self) {
+        self.info.lock().await.clear();
+        self.data_changed();
+    }
+
     /// Pencere açıksa gösterdiği verileri yenilesin.
     fn data_changed(&self) {
         let _ = self.app.emit("data:changed", ());
@@ -660,7 +666,8 @@ impl Engine {
             Ok(h) => *watch = Some(h),
             Err(e) => {
                 drop(watch);
-                self.set_status(|s| s.error = Some(format!("Steam klasörü izlenemiyor: {e}")));
+                eprintln!("Steam klasörü izlenemiyor: {e}");
+                self.set_status(|s| s.error = Some("Steam klasörü izlenemiyor.".into()));
                 return;
             }
         }
@@ -682,11 +689,16 @@ impl Engine {
                 return Some(g.clone());
             }
         }
+        let lang = crate::i18n::lang();
         let game_id = format!("steam:{app_id}");
         let achs: HashMap<String, AchInfo> = api.game_achievements(&game_id).await.ok()?.into_iter().map(|a| (a.api_name.clone(), a)).collect();
         let name = api.game_name(&game_id).await.unwrap_or_default();
         let g = Arc::new(GameInfo { name, achs });
-        self.info.lock().await.insert(app_id, g.clone());
+        let mut info = self.info.lock().await;
+        // İstek sürerken dil değiştiyse eski dildeki adlar saklanmaz.
+        if lang == crate::i18n::lang() {
+            info.insert(app_id, g.clone());
+        }
         Some(g)
     }
 
@@ -818,8 +830,12 @@ impl Engine {
             kind: ToastKind::Platinum,
             app_id,
             tier: Some(ToastTier::Platinum),
-            title: if name.is_empty() { "Platin".into() } else { name.clone() },
-            description: if total > 0 { format!("Platin · {total}/{total} başarım") } else { "Platin · Tüm başarımlar".into() },
+            title: if name.is_empty() { crate::i18n::pick("Platin", "Platinum", "Platino").into() } else { name.clone() },
+            description: if total > 0 {
+                format!("{total}/{total} {}", if total == 1 { crate::i18n::pick("başarım", "achievement", "logro") } else { crate::i18n::pick("başarım", "achievements", "logros") })
+            } else {
+                crate::i18n::pick("Tüm başarımlar", "All achievements", "Todos los logros").into()
+            },
             icon_url: None,
             game_name: name,
             percent: None, // en nadir başarımın oranı, oyunu bitirenlerin oranı sanılıyordu

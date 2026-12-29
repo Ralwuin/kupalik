@@ -29,7 +29,7 @@ pub fn schema_bits(schema: &Kv, app_id: u32) -> HashMap<(String, u8), SchemaAch>
             }
             let names = b.get("display").and_then(|d| d.get("name"));
             let display = names
-                .and_then(|n| n.get("turkish").or_else(|| n.get("english")).and_then(Kv::as_str).or_else(|| n.as_str()))
+                .and_then(|n| n.get(crate::i18n::lang().steam()).or_else(|| n.get("english")).and_then(Kv::as_str).or_else(|| n.as_str()))
                 .unwrap_or(api);
             out.insert((stat_id.clone(), bit), SchemaAch { api_name: api.to_string(), display_name: display.to_string() });
         }
@@ -144,11 +144,15 @@ mod tests {
     }
 
     #[test]
-    fn schema_bits_prefers_turkish_display_name() {
+    fn schema_bits_reads_the_name_in_the_chosen_language() {
         let s = schema_bits(&schema(), 367520);
         assert_eq!(s.len(), 2);
         assert_eq!(s[&("1".to_string(), 0)], SchemaAch { api_name: "ACH_A".into(), display_name: "Saf Rüya".into() });
         assert_eq!(s[&("1".to_string(), 1)].display_name, "Silent");
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        assert_eq!(schema_bits(&schema(), 367520)[&("1".to_string(), 0)].display_name, "Pure Dream");
+        crate::i18n::set_lang(crate::i18n::Lang::Es);
+        assert_eq!(schema_bits(&schema(), 367520)[&("1".to_string(), 0)].display_name, "Pure Dream", "İspanyolcası yoksa İngilizcesi");
     }
 
     #[test]

@@ -1,5 +1,6 @@
-//! Yerel ayarlar (`settings.json`): bildirimler, ses, ses seviyesi. Bozuk ya da eksik dosya varsayılana döner.
+//! Yerel ayarlar (`settings.json`): bildirimler, ses, ses seviyesi, dil. Bozuk ya da eksik dosya varsayılana döner.
 
+use crate::i18n::Lang;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -12,11 +13,13 @@ pub struct Settings {
     pub volume: f32,
     /// "Windows ile başlat" ilk açılışta bir kez açıldı mı (kullanıcı kapatırsa yeniden açılmaz).
     pub autostart_initialized: bool,
+    /// Dosyada yazmıyorsa Türkçe (dil seçeneğinden önceki sürümler); ilk kurulumda Windows'un dili.
+    pub language: Lang,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { notifications: true, sound: true, volume: 0.7, autostart_initialized: false }
+        Self { notifications: true, sound: true, volume: 0.7, autostart_initialized: false, language: Lang::Tr }
     }
 }
 
@@ -61,7 +64,8 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn open(path: std::path::PathBuf) -> Self {
-        let current = std::sync::Mutex::new(Settings::load(&path));
+        let first = if path.exists() { Settings::load(&path) } else { Settings { language: Lang::of_windows(), ..Settings::default() } };
+        let current = std::sync::Mutex::new(first);
         Self { path, current }
     }
 
@@ -119,9 +123,20 @@ mod tests {
     fn settings_round_trip() {
         let tmp = tempfile::tempdir().unwrap();
         let p = tmp.path().join("sub").join("settings.json");
-        let s = Settings { notifications: false, sound: true, volume: 0.25, autostart_initialized: true };
+        let s = Settings { notifications: false, sound: true, volume: 0.25, autostart_initialized: true, language: Lang::Es };
         s.save(&p).unwrap();
         assert_eq!(Settings::load(&p), s);
+    }
+
+    #[test]
+    fn a_first_install_follows_windows_and_an_older_file_stays_turkish() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("settings.json");
+        assert_eq!(SettingsStore::open(p.clone()).get().language, Lang::of_windows());
+        std::fs::write(&p, r#"{"sound":false}"#).unwrap();
+        assert_eq!(SettingsStore::open(p.clone()).get().language, Lang::Tr);
+        std::fs::write(&p, r#"{"language":"es"}"#).unwrap();
+        assert_eq!(SettingsStore::open(p).get().language, Lang::Es);
     }
 
     #[test]

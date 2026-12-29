@@ -5,6 +5,7 @@
 //! - Ses, kutucuk ekrana gelirken çalar. Gerçek tam ekranda görsel kutucuk verilmez; sesler o an sırayla çalar
 //!   ve kutucuk sonradan görününce yeniden çalmaz.
 
+use crate::i18n::pick;
 use serde::Serialize;
 use std::collections::VecDeque;
 
@@ -65,7 +66,11 @@ impl ToastPayload {
             kind: ToastKind::Summary,
             app_id: 0,
             tier: None,
-            title: format!("+{extra} başarım daha"),
+            title: pick(
+                format!("+{extra} başarım daha"),
+                if extra == 1 { "+1 more achievement".into() } else { format!("+{extra} more achievements") },
+                if extra == 1 { "+1 logro más".into() } else { format!("+{extra} logros más") },
+            ),
             description: String::new(),
             icon_url: None,
             game_name: String::new(),
@@ -82,7 +87,12 @@ impl ToastPayload {
 impl ToastPayload {
     /// "Sen yokken N başarım kazandın" özeti (taşan bildirimlerin özetinden ayrıdır).
     pub fn away(n: u32) -> Self {
-        ToastPayload { title: format!("Sen yokken {n} başarım kazandın"), extra_count: None, ..ToastPayload::summary(n) }
+        let title = pick(
+            format!("Sen yokken {n} başarım kazandın"),
+            if n == 1 { "1 achievement unlocked while away".into() } else { format!("{n} achievements unlocked while away") },
+            if n == 1 { "1 logro en tu ausencia".into() } else { format!("{n} logros en tu ausencia") },
+        );
+        ToastPayload { title, extra_count: None, ..ToastPayload::summary(n) }
     }
 }
 

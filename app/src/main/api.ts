@@ -1,4 +1,5 @@
 // Rust komutlarının TypeScript karşılıkları (src-tauri/src/views.rs, commands.rs ile birebir).
+import { k, t, type Lang } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 
 export type Tier = "bronze" | "silver" | "gold";
@@ -18,6 +19,8 @@ export interface ProfileView {
   sections: SectionType[]; rarest: AchCard[];
   /** Vitrine konan platin kartları, son eklenen önce. */
   cards: PlatinumCardView[];
+  /** Platin rafına seçilen oyunlar, sırasıyla; boşsa raf en son platinleri gösterir. */
+  shelf: string[];
   /** Bu sürümün tanımadığı vitrinler (`store.ts`): gösterilmez, kaydederken korunur. */
   newerSections?: string[];
 }
@@ -44,9 +47,9 @@ export interface Progress { current: number; max: number }
 export interface Extras { stats: { games: number; completion: number; remaining: number; perDay: number }; hours: number[]; weekdays: number[] }
 export interface GameDetail { game: GameRow; tiers: Tiers; achievements: AchRow[] }
 export interface ShowcaseItem { gameId: string; apiName: string }
-export interface ProfileEdit { bio: string | null; showcase: ShowcaseItem[]; showInLeaderboard: boolean | null; sections?: string[] }
+export interface ProfileEdit { bio: string | null; showcase: ShowcaseItem[]; showInLeaderboard: boolean | null; sections?: string[]; shelf?: string[] }
 export type MediaKind = "cover" | "avatar";
-export interface SettingsView { notifications: boolean; sound: boolean; volume: number; autostart: boolean }
+export interface SettingsView { notifications: boolean; sound: boolean; volume: number; autostart: boolean; language: Lang }
 export type UpdateState = "checking" | "upToDate" | "downloading" | "readyAfterGame" | "failed" | "disabled";
 export interface AppInfo { version: string; update: UpdateState }
 
@@ -77,4 +80,5 @@ export const api = {
   previewSound: (tier: Tier) => invoke<void>("preview_sound", { tier }),
 };
 
-export const errorText = (e: unknown): string => (typeof e === "string" ? e : "Beklenmeyen bir hata oldu. Yeniden dene.");
+/** Çekirdek hataları Türkçe gönderir; sözlükte karşılıkları vardır. */
+export const errorText = (e: unknown): string => t(typeof e === "string" ? e : k("Beklenmeyen bir hata oldu. Yeniden dene."));

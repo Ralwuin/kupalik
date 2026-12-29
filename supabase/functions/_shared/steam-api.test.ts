@@ -113,12 +113,14 @@ test('getPlayerSummary maps name and full avatar', async () => {
   expect(await steam.getPlayerSummary('76561198000000000')).toEqual({ steamId: '76561198000000000', personaName: 'Elif', avatarUrl: 'https://a/full.jpg' });
 });
 
-test('sends key and l=turkish', async () => {
+test('sends key and the language, Turkish unless told', async () => {
   const { steam, calls } = api({ 'GetSchemaForGame': { body: { game: {} } } });
   await steam.getSchema(367520);
   expect(calls[0]).toContain('key=KEY');
   expect(calls[0]).toContain('l=turkish');
   expect(calls[0]).toContain('appid=367520');
+  await steam.getSchema(367520, 'spanish');
+  expect(calls[1]).toContain('l=spanish');
 });
 
 test('getPlayerAchievements throws GAME_DETAILS_PRIVATE when the profile is not public', async () => {

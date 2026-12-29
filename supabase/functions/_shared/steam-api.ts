@@ -3,6 +3,8 @@
 export interface PlayerSummary { steamId: string; personaName: string; avatarUrl: string }
 export interface OwnedGame { appId: number; name: string; playtimeMinutes: number; lastPlayed: Date | null; iconUrl: string | null }
 export interface SchemaAchievement { apiName: string; name: string; description: string; hidden: boolean; iconUrl: string; iconGrayUrl: string }
+/** Başarım metinlerinin istendiği diller. Çevirisi olmayan oyunda Steam kendisi İngilizcesini verir. */
+export type SteamLang = 'turkish' | 'english' | 'spanish';
 export interface PlayerAchievement { apiName: string; unlockedAt: Date }
 /** Steam mağazası bilgisi: oyunun mağazadaki adı, içerik etiketleri, başlık görseli. */
 export interface AppDetails { name: string; descriptors: number[]; headerUrl: string | null }
@@ -21,7 +23,7 @@ export class SteamApiError extends Error {
 export interface SteamApi {
   getPlayerSummary(steamId: string): Promise<PlayerSummary>;
   getOwnedGames(steamId: string): Promise<OwnedGame[]>;
-  getSchema(appId: number): Promise<SchemaAchievement[]>;
+  getSchema(appId: number, lang?: SteamLang): Promise<SchemaAchievement[]>;
   getGlobalPercentages(appId: number): Promise<Map<string, number>>;
   getPlayerAchievements(steamId: string, appId: number): Promise<PlayerAchievement[]>;
   getGameName(appId: number): Promise<string>;
@@ -35,9 +37,7 @@ const fromUnix = (s: number): Date | null => (s ? new Date(s * 1000) : null);
 // deno-lint-ignore no-explicit-any
 type Json = any;
 
-export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang?: string; storeTimeoutMs?: number }): SteamApi {
-  const lang = opts.lang ?? 'turkish';
-
+export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; storeTimeoutMs?: number }): SteamApi {
   async function call(path: string, params: Record<string, string | number>): Promise<{ status: number; body: Json }> {
     const url = new URL(`${BASE}/${path}`);
     url.searchParams.set('key', opts.apiKey);
@@ -94,7 +94,7 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
       }));
     },
 
-    async getSchema(appId) {
+    async getSchema(appId, lang = 'turkish') {
       const path = 'ISteamUserStats/GetSchemaForGame/v2/';
       const r = await call(path, { appid: appId, l: lang });
       okOrUpstream(r, path);
@@ -124,7 +124,7 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
 
     async getPlayerAchievements(steamId, appId) {
       const path = 'ISteamUserStats/GetPlayerAchievements/v1/';
-      const r = await call(path, { steamid: steamId, appid: appId, l: lang });
+      const r = await call(path, { steamid: steamId, appid: appId });
       if (r.status === 403 || /not public/i.test(String(r.body?.playerstats?.error ?? ''))) {
         throw new SteamApiError('GAME_DETAILS_PRIVATE', 'Steam profile or game details are private');
       }
@@ -167,7 +167,7 @@ export function createSteamApi(opts: { apiKey: string; fetch: typeof fetch; lang
 
     async getGameName(appId) {
       const path = 'ISteamUserStats/GetSchemaForGame/v2/';
-      const r = await call(path, { appid: appId, l: lang });
+      const r = await call(path, { appid: appId });
       okOrUpstream(r, path);
       return String(r.body?.game?.gameName ?? '');
     },

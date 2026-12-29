@@ -114,6 +114,14 @@ fn place(w: &WebviewWindow) {
     let _ = w.set_position(PhysicalPosition::new(to.x, to.y));
 }
 
+/// Bildirim penceresine giden kutucuk; pencere her seferinde o anki dilde yazar.
+#[derive(Clone, serde::Serialize)]
+struct Shown {
+    #[serde(flatten)]
+    toast: ToastPayload,
+    lang: crate::i18n::Lang,
+}
+
 /// Bildirim döngüsünü başlatır; denetleyiciyi uygulama durumuna da koyar.
 pub fn spawn(app: AppHandle) -> Arc<ToastController> {
     let ctl = Arc::new(ToastController::new());
@@ -139,7 +147,7 @@ pub fn spawn(app: AppHandle) -> Arc<ToastController> {
         let Some(w) = app.get_webview_window("toast") else { continue };
         place(&w);
         let _ = w.show();
-        let _ = app.emit_to("toast", "toast:show", &p);
+        let _ = app.emit_to("toast", "toast:show", Shown { toast: p.clone(), lang: crate::i18n::lang() });
         let mut rest = show_for(p.tier);
         if let Some(t) = p.sound().filter(|_| !p.rung) {
             std::thread::sleep(strike_after(t));

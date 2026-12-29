@@ -9,7 +9,7 @@ const ALL: [string, ToastPayload][] = [
   ["Bronz", mk({ tier: "bronze", title: "Deli Kurt", percent: 38.4, iconUrl: icon(2694490, "f4869303d8dadc2425844b54ed9609da35df18cf") })],
   ["Gümüş", mk({ tier: "silver", title: "Hazine Avcısı", percent: 10.9, iconUrl: icon(2694490, "3262dc7b924e408c631d5da2613cf0f1279902fd") })],
   ["Altın, seviye atlayınca", mk({ tier: "gold", title: "Saksı Değilim Ben", percent: 0.5, levelUp: 144, iconUrl: icon(2073850, "2a061aee264f7e12833b27c47284ec8c5ec33c0b") })],
-  ["Platin, oyun bitince", mk({ kind: "platinum", appId: 1245620, tier: "platinum", title: "ELDEN RING", description: "Platin · 42/42 başarım" })],
+  ["Platin, oyun bitince", mk({ kind: "platinum", appId: 1245620, tier: "platinum", title: "ELDEN RING", description: "42/42 başarım" })],
   ["Üst üste çok başarım gelince", mk({ kind: "summary", title: "+8 başarım daha", tiers: ["platinum", "gold", "silver", "silver", "bronze", "bronze", "bronze", "bronze"] })],
   ["Kupalık kapalıyken açılanlar", mk({ kind: "summary", title: "Sen yokken 5 başarım kazandın" })],
   ["Nadirliği henüz bilinmeyen", mk({ title: "Oranı bilinmeyen, adı da kutuya sığmayacak kadar uzun bir başarım" })],

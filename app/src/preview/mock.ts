@@ -25,7 +25,7 @@ const profile: ProfileView = {
   tiers: { bronze: 5607, silver: 5412, gold: 807 }, showcase, recent: cards,
   platinums: [plat(1, "How to Fish"), plat(288160, "The Room"), plat(2, "Gizli Oyun"), plat(1091500, "Cyberpunk 2077"), plat(730, "Counter-Strike 2"),
     plat(1245620, "ELDEN RING"), plat(1172470, "Apex Legends"), plat(40800, "Super Meat Boy"), ...Array.from({ length: 32 }, (_, i) => plat(1000 + i, `Oyun ${i}`))],
-  showInLeaderboard: true, sections: ["featured", "cards", "platinums", "recent"], cards: [], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
+  showInLeaderboard: true, sections: ["featured", "cards", "platinums", "recent"], shelf: [], cards: [], rarest: [showcase[0], showcase[1], showcase[2], cards[2]],
 };
 const emptyProfile: ProfileView = { ...profile, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100, totalPoints: 0, achievementCount: 0, platinumCount: 0,
   tiers: { bronze: 0, silver: 0, gold: 0 }, showcase: [], recent: [], platinums: [], sections: [], rarest: [], cards: [] };
@@ -62,7 +62,7 @@ const extras: Extras = {
   hours: [180, 96, 60, 31, 12, 4, 4, 6, 18, 55, 90, 120, 140, 162, 171, 190, 205, 214, 260, 301, 344, 392, 351, 232], weekdays: [410, 395, 402, 431, 560, 780, 660],
 };
 const noExtras: Extras = { stats: { games: 0, completion: 0, remaining: 0, perDay: 0 }, hours: Array(24).fill(0), weekdays: Array(7).fill(0) };
-let settings = { notifications: true, sound: true, volume: 0.7, autostart: true };
+let settings = { notifications: true, sound: true, volume: 0.7, autostart: true, language: "tr" };
 let status = { signedIn: true, steamFound: true, privacyOk: true, importing: null as number | null, lastSync: Math.floor(Date.now() / 1000) - 120, nowPlaying: 2694490, error: null };
 
 const SETUP: Record<string, Partial<typeof status>> = {
@@ -84,7 +84,7 @@ export function installMock(empty: boolean, setup: string | null) {
     get_progress: () => (Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`A${i}`, [{ current: 57, max: 100 }, { current: 0, max: 50 }, { current: 12345678, max: 20000000 }, null][i % 4]]).filter(([, p]) => p))),
     set_game_hidden: (a) => { const g = games.find((x) => x.gameId === a.gameId); if (g) g.hidden = Boolean(a.hidden); return null; },
     search_unlocked: (a) => [...cards, ...showcase].filter((c) => c.name.toLocaleLowerCase("tr").includes(String(a.query).toLocaleLowerCase("tr"))),
-    save_profile: () => null,
+    save_profile: (a) => { const e = a.edit as { sections?: ProfileView["sections"]; shelf?: string[] }; if (e.sections) profile.sections = e.sections; if (e.shelf) profile.shelf = e.shelf; return null; },
     upload_media: () => "https://example.invalid/cover.webp",
     remove_media: () => null,
     set_platinum_card: (a) => {

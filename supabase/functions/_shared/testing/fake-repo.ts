@@ -1,8 +1,8 @@
 // Bellekte çalışan Repo: aktarım mantığının testleri için.
 
-import type { GameMeta, GameRow, GameSource, PendingGame, ProfileTotals, Repo, SyncState, UnlockRow, UserGameInfo, UserGamePatch } from '../repo.ts';
+import type { GameMeta, GameRow, GameSource, PendingGame, ProfileTotals, Repo, SchemaRow, SyncState, UnlockRow, UserGameInfo, UserGamePatch } from '../repo.ts';
 import { gameIdFor } from '../repo.ts';
-import type { OwnedGame, SchemaAchievement } from '../steam-api.ts';
+import type { OwnedGame } from '../steam-api.ts';
 
 interface UserGame {
   appId: number;
@@ -19,6 +19,7 @@ interface UserGame {
 export class FakeRepo implements Repo {
   games = new Map<string, GameRow & { name: string }>();
   achievements = new Map<string, Map<string, number | null>>(); // gameId → apiName → percent
+  schemas = new Map<string, SchemaRow[]>(); // gameId → son yazılan liste
   userGames = new Map<string, UserGame>(); // `${userId}|${gameId}`
   unlocks = new Map<string, Map<string, UnlockRow>>(); // `${userId}|${gameId}`
   refreshCalls = 0;
@@ -77,11 +78,12 @@ export class FakeRepo implements Repo {
     return g ? { ...g } : null;
   }
 
-  async saveSchema(gameId: string, list: SchemaAchievement[], percents: Map<string, number>, now: Date) {
+  async saveSchema(gameId: string, list: SchemaRow[], percents: Map<string, number>, now: Date) {
     const g = this.games.get(gameId)!;
     const achs = this.achievements.get(gameId) ?? new Map<string, number | null>();
     for (const a of list) achs.set(a.apiName, percents.get(a.apiName) ?? achs.get(a.apiName) ?? null);
     this.achievements.set(gameId, achs);
+    this.schemas.set(gameId, list);
     Object.assign(g, { hasAchievements: achs.size > 0, achievementCount: achs.size, schemaFetchedAt: now, rarityFetchedAt: now });
   }
 

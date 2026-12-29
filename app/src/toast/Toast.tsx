@@ -1,6 +1,8 @@
+import { t, type Lang } from "../i18n";
 import "./toast.css";
 import { fmtInt, fmtPercent } from "../main/format";
 import { Img } from "../main/ui/Img";
+import { tierName } from "../main/ui/States";
 import { heroSources } from "../main/ui/steamImg";
 import { MedalDefs, MedalIcon } from "../medal/Medal";
 
@@ -20,10 +22,10 @@ export interface ToastPayload {
   extraCount: number | null;
   /** Özete katılan başarımların seviyeleri. */
   tiers?: ToastTier[];
+  lang?: Lang;
 }
 
 const TIERS: ToastTier[] = ["platinum", "gold", "silver", "bronze"];
-const LABEL: Record<ToastTier, string> = { bronze: "Bronz", silver: "Gümüş", gold: "Altın", platinum: "Platin" };
 const CUP: Record<ToastTier, number> = { bronze: 30, silver: 34, gold: 40, platinum: 52 };
 /** Kupanın üstüne düşen huzmeler. */
 const BEAMS: Partial<Record<ToastTier, string[]>> = { silver: ["tk-mid"], gold: ["tk-left", "tk-right"] };
@@ -31,15 +33,15 @@ const BEAMS: Partial<Record<ToastTier, string[]>> = { silver: ["tk-mid"], gold: 
 /** İkinci satır: seviye ve oran; platinde oyunun başarım sayısı, özette seviye başına sayı. */
 function Alt({ p }: { p: ToastPayload }) {
   if (p.kind === "summary") {
-    const counts = TIERS.map((t) => [t, p.tiers?.filter((x) => x === t).length ?? 0] as const).filter(([, n]) => n > 0);
-    if (!counts.length && p.levelUp == null) return <span>Hepsi profiline eklendi.</span>;
-    return counts.map(([t, n]) => <span key={t} className="tk-count"><MedalIcon kind={t} size={16} label={LABEL[t]} />{fmtInt(n)}</span>);
+    const counts = TIERS.map((x) => [x, p.tiers?.filter((y) => y === x).length ?? 0] as const).filter(([, n]) => n > 0);
+    if (!counts.length && p.levelUp == null) return <span>{t("Hepsi profiline eklendi.")}</span>;
+    return counts.map(([x, n]) => <span key={x} className="tk-count"><MedalIcon kind={x} size={16} label={tierName(x)} />{fmtInt(n)}</span>);
   }
   return (
     <>
-      <span>{p.tier ? LABEL[p.tier] : "Başarım açıldı"}</span>
+      <span>{p.tier ? tierName(p.tier) : t("Başarım açıldı")}</span>
       {/* Platinde oran gösterilmez: elimizdeki, oyunu bitirenlerin değil en nadir başarımın oranı. */}
-      {p.kind === "platinum" ? <span>{p.description.replace(/^Platin · /, "")}</span> : p.percent != null && <span className="tk-percent">{fmtPercent(p.percent)}</span>}
+      {p.kind === "platinum" ? <span>{p.description}</span> : p.percent != null && <span className="tk-percent">{fmtPercent(p.percent)}</span>}
     </>
   );
 }
@@ -55,7 +57,7 @@ export function Toast({ p, leaving }: { p: ToastPayload; leaving: boolean }) {
         <div className="tk-name">{p.title}</div>
         <div className="tk-alt">
           <Alt p={p} />
-          {p.levelUp != null && <span className="tk-level">Seviye {p.levelUp}</span>}
+          {p.levelUp != null && <span className="tk-level">{t("Seviye {n}", { n: p.levelUp })}</span>}
         </div>
       </div>
       {p.kind === "unlock" && p.iconUrl && <Img className="tk-icon" src={p.iconUrl} />}

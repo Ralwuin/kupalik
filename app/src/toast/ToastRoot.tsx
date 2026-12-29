@@ -1,3 +1,4 @@
+import { setLang } from "../i18n";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Toast, type ToastPayload } from "./Toast";
@@ -11,6 +12,7 @@ export function ToastRoot() {
   useEffect(() => {
     const offShow = listen<ToastPayload>("toast:show", (e) => {
       setLeaving(false);
+      setLang(e.payload.lang);
       setP(e.payload);
       setKey((k) => k + 1); // aynı tür üst üste gelse de animasyon baştan oynar
     });

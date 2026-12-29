@@ -61,6 +61,8 @@ pub struct ProfileView {
     pub rarest: Vec<AchCard>,
     /// Vitrine konan platin kartları (vitrin türü "cards").
     pub cards: Vec<PlatinumCard>,
+    /// Platin rafı için seçilen oyunlar, sırasıyla; boşsa raf en son platinleri gösterir.
+    pub shelf: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -174,6 +176,8 @@ pub struct GameEmbed {
 pub struct AchEmbed {
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
+    pub local_name: Option<String>,
     pub icon_url: Option<String>,
     pub global_percent: Option<f64>,
     pub games: Option<GameEmbed>,
@@ -206,6 +210,9 @@ pub struct UserGameDb {
     pub playtime_minutes: u32,
     #[serde(default)]
     pub hidden: bool,
+    /// Platin rafındaki yeri.
+    #[serde(default)]
+    pub shelf_pos: Option<u8>,
     pub games: Option<GameEmbed>,
 }
 
@@ -220,6 +227,10 @@ pub struct AchievementDb {
     pub icon_url: Option<String>,
     pub icon_gray_url: Option<String>,
     pub global_percent: Option<f64>,
+    #[serde(default)]
+    pub local_name: Option<String>,
+    #[serde(default)]
+    pub local_description: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -297,6 +308,18 @@ pub struct ProfileEdit {
     /// Profilde görünecek vitrinler (None = dokunma).
     #[serde(default)]
     pub sections: Option<Vec<String>>,
+    /// Platin rafına seçilen oyunlar (None = dokunma, boş = kendiliğinden son platinler).
+    #[serde(default)]
+    pub shelf: Option<Vec<String>>,
+}
+
+/// Başarımın geçerli dildeki Steam metni yazılmışsa Türkçesinin yerine geçer. Ad ve açıklama birlikte değişir:
+/// biri bir dilde, öbürü başka dilde görünmesin.
+pub fn localize(name: &mut String, description: &mut String, own_name: Option<String>, own_description: Option<String>) {
+    if let Some(n) = own_name.filter(|n| !n.is_empty()) {
+        *name = n;
+        *description = own_description.unwrap_or_default();
+    }
 }
 
 /// `steam:123` → 123 (başka biçim → 0).
@@ -309,7 +332,8 @@ fn icon(url: Option<&str>) -> Option<String> {
 }
 
 pub fn card_from(row: &UnlockRowDb) -> AchCard {
-    let a = row.achievements.clone().unwrap_or_default();
+    let mut a = row.achievements.clone().unwrap_or_default();
+    localize(&mut a.name, &mut String::new(), a.local_name.take(), None);
     AchCard {
         game_id: row.game_id.clone(),
         app_id: app_id_of(&row.game_id),
@@ -358,7 +382,8 @@ pub fn build_detail(game: GameRow, achs: Vec<AchievementDb>, own: Vec<OwnUnlockD
     let mut tiers = Tiers::default();
     let mut rows: Vec<AchRow> = achs
         .into_iter()
-        .map(|a| {
+        .map(|mut a| {
+            localize(&mut a.name, &mut a.description, a.local_name.take(), a.local_description.take());
             let mine = own.get(&a.api_name);
             let (tier, points) = match mine {
                 Some(u) => (u.tier, u.points),
@@ -422,6 +447,7 @@ pub fn build_profile(p: ProfileDb, tiers: Tiers, showcase: Vec<AchCard>, recent:
         show_in_leaderboard: p.show_in_leaderboard,
         sections: with_cards(p.sections, p.cards_pos),
         rarest,
+        shelf: Vec::new(),
         cards: cards.into_iter().map(|row| PlatinumCard { app_id: app_id_of(&row.game_id), row }).collect(),
     }
 }
@@ -438,7 +464,7 @@ mod tests {
             tier: Tier::Gold,
             points: 150,
             rarity_at_unlock: Some(2.0),
-            achievements: Some(AchEmbed {
+            achievements: Some(AchEmbed { local_name: None,
                 name: "Ad".into(),
                 icon_url: icon.map(Into::into),
                 global_percent: Some(1.5),
@@ -506,7 +532,7 @@ mod tests {
 
     #[test]
     fn game_row_treats_unknown_adult_as_false() {
-        let row = UserGameDb {
+        let row = UserGameDb { shelf_pos: None,
             game_id: "steam:5".into(),
             unlocked_count: 3,
             is_platinum: false,
@@ -522,7 +548,7 @@ mod tests {
 
     #[test]
     fn game_row_carries_the_store_header_image_and_ignores_empty_ones() {
-        let mk = |h: Option<&str>| UserGameDb {
+        let mk = |h: Option<&str>| UserGameDb { shelf_pos: None,
             game_id: "steam:7".into(), unlocked_count: 0, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, hidden: false,
             games: Some(GameEmbed { name: "G".into(), header_url: h.map(Into::into), ..Default::default() }),
         };
@@ -533,8 +559,8 @@ mod tests {
 
     #[test]
     fn game_detail_computes_tier_for_locked() {
-        let game = game_row_from(&UserGameDb { game_id: "steam:5".into(), unlocked_count: 1, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, hidden: false, games: None });
-        let ach = |n: &str, p: Option<f64>| AchievementDb { api_name: n.into(), name: n.into(), description: String::new(), hidden: false, icon_url: None, icon_gray_url: None, global_percent: p };
+        let game = game_row_from(&UserGameDb { shelf_pos: None, game_id: "steam:5".into(), unlocked_count: 1, is_platinum: false, platinum_at: None, last_played: None, playtime_minutes: 0, hidden: false, games: None });
+        let ach = |n: &str, p: Option<f64>| AchievementDb { api_name: n.into(), name: n.into(), description: String::new(), hidden: false, icon_url: None, icon_gray_url: None, global_percent: p, local_name: None, local_description: None };
         let d = build_detail(game, vec![ach("L1", Some(3.0)), ach("L2", Some(40.0)), ach("U", Some(12.0))], vec![OwnUnlockDb { api_name: "U".into(), unlocked_at: "2026-01-01T00:00:00+00:00".into(), tier: Tier::Silver, points: 44 }]);
         let names: Vec<&str> = d.achievements.iter().map(|a| a.api_name.as_str()).collect();
         assert_eq!(names, vec!["U", "L2", "L1"]);

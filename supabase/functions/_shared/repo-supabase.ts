@@ -1,9 +1,9 @@
 // Repo'nun Supabase (Postgres) uygulaması. Servis anahtarlı istemciyle kullanılır; tablolar migration 20261215144259_core.sql.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, UnlockRow, UserGameInfo, UserGamePatch, GameMeta } from './repo.ts';
+import type { GameRow, GameSource, PendingGame, ProfileTotals, Repo, SchemaRow, UnlockRow, UserGameInfo, UserGamePatch, GameMeta } from './repo.ts';
 import { gameIdFor } from './repo.ts';
-import type { OwnedGame, SchemaAchievement } from './steam-api.ts';
+import type { OwnedGame } from './steam-api.ts';
 
 const CHUNK = 500;
 const appIdOf = (gameId: string) => Number(gameId.split(':')[1]);
@@ -91,10 +91,11 @@ export function createSupabaseRepo(db: SupabaseClient): Repo {
       };
     },
 
-    async saveSchema(gameId: string, list: SchemaAchievement[], percents: Map<string, number>, now: Date) {
-      const base = (a: SchemaAchievement) => ({
+    async saveSchema(gameId: string, list: SchemaRow[], percents: Map<string, number>, now: Date) {
+      const base = (a: SchemaRow) => ({
         game_id: gameId, api_name: a.apiName, name: a.name, description: a.description, hidden: a.hidden,
         icon_url: a.iconUrl, icon_gray_url: a.iconGrayUrl,
+        name_en: a.nameEn, description_en: a.descriptionEn, name_es: a.nameEs, description_es: a.descriptionEs,
       });
       // Yüzdesi gelenler yazılır; gelmeyenlerde global_percent sütunu hiç gönderilmez, böylece bilinen değer silinmez.
       const withPercent = list.filter((a) => percents.has(a.apiName));

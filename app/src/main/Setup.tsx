@@ -1,7 +1,10 @@
+import { rich, t } from "../i18n";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useStatus } from "./status";
 import { MedalIcon } from "../medal/Medal";
+import { errorText } from "./api";
+import { timeAgo } from "./format";
 import "./setup.css";
 
 export interface Status {
@@ -13,13 +16,6 @@ export interface Status {
   nowPlaying: number | null;
   error: string | null;
 }
-
-const timeAgo = (ts: number) => {
-  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
-  if (s < 60) return "az önce";
-  if (s < 3600) return `${Math.round(s / 60)} dk önce`;
-  return `${Math.round(s / 3600)} sa önce`;
-};
 
 // Giriş, ilk kurulum ve durum; kurulum bitince pencere profil, oyunlar ve ayarlar ekranlarına geçer.
 export function Setup() {
@@ -33,7 +29,7 @@ export function Setup() {
     try {
       await invoke("start_login");
     } catch (e) {
-      setErr(String(e));
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -51,18 +47,17 @@ export function Setup() {
       <div className="spot" aria-hidden><i /><i /><MedalIcon kind="gold" size={132} /></div>
       <div className="setup-text">
         {!st.steamFound && (
-          <p className="warn">Bu bilgisayarda Steam bulunamadı. Başarımları anında yakalamak için Steam kurulu ve açık olmalı.</p>
+          <p className="warn">{t("Bu bilgisayarda Steam bulunamadı. Başarımları anında yakalamak için Steam kurulu ve açık olmalı.")}</p>
         )}
 
         {!st.signedIn && (
           <>
-            <h1 className="wide">Steam ile giriş yap</h1>
+            <h1 className="wide">{t("Steam ile giriş yap")}</h1>
             <p className="t2">
-              Tarayıcında Steam'in kendi giriş sayfası açılacak. Şifren bize hiç gelmez; adres çubuğunda
-              <b> steamcommunity.com</b> yazdığından emin ol.
+              {rich("Tarayıcında Steam'in kendi giriş sayfası açılacak. Şifren bize hiç gelmez; adres çubuğunda **steamcommunity.com** yazdığından emin ol.")}
             </p>
             <button className="btn accent big" onClick={login} disabled={busy}>
-              {busy ? "Tarayıcıda giriş bekleniyor…" : "Steam ile giriş yap"}
+              {busy ? t("Tarayıcıda giriş bekleniyor…") : t("Steam ile giriş yap")}
             </button>
             {err && <p className="error">{err}</p>}
           </>
@@ -70,39 +65,37 @@ export function Setup() {
 
         {st.signedIn && st.privacyOk === false && (
           <>
-            <h1 className="wide">Steam profilin gizli</h1>
+            <h1 className="wide">{t("Steam profilin gizli")}</h1>
             <p className="t2">
-              Başarımlarını okuyabilmemiz için Steam profilinde <b>Oyun ayrıntıları</b> herkese açık olmalı:
-              Steam → Profil → Profili düzenle → Gizlilik ayarları → Oyun ayrıntıları: <b>Herkese açık</b>.
+              {rich("Başarımlarını okuyabilmemiz için Steam profilinde **Oyun ayrıntıları** herkese açık olmalı: Steam → Profil → Profili düzenle → Gizlilik ayarları → Oyun ayrıntıları: **Herkese açık**.")}
             </p>
-            <button className="btn accent big" onClick={retry} disabled={busy}>Değiştirdim, tekrar dene</button>
+            <button className="btn accent big" onClick={retry} disabled={busy}>{t("Değiştirdim, tekrar dene")}</button>
           </>
         )}
 
         {st.signedIn && st.privacyOk !== false && st.importing != null && (
           <>
-            <h1 className="wide">Başarımların aktarılıyor</h1>
-            <p className="t2">İlk kurulumda bütün Steam geçmişin aktarılır. Büyük kütüphanelerde birkaç dakika sürebilir.</p>
+            <h1 className="wide">{t("Başarımların aktarılıyor")}</h1>
+            <p className="t2">{t("İlk kurulumda bütün Steam geçmişin aktarılır. Büyük kütüphanelerde birkaç dakika sürebilir.")}</p>
             <div className="sweep"><i /></div>
-            <p className="t2">{st.importing > 0 ? `Kalan oyun: ${st.importing}` : "Kütüphanen okunuyor…"}</p>
+            <p className="t2">{st.importing > 0 ? t("Kalan oyun: {n}", { n: st.importing }) : t("Kütüphanen okunuyor…")}</p>
           </>
         )}
 
         {st.signedIn && st.privacyOk !== false && st.importing == null && (
           <>
-            <h1 className="wide">Kupalık çalışıyor</h1>
+            <h1 className="wide">{t("Kupalık çalışıyor")}</h1>
             <p className="t2">
-              Pencereyi kapatabilirsin; Kupalık saatin yanındaki simgede çalışmaya devam eder ve bir başarım açtığın an
-              sana haber verir.
+              {t("Pencereyi kapatabilirsin; Kupalık saatin yanındaki simgede çalışmaya devam eder ve bir başarım açtığın an sana haber verir.")}
             </p>
             <ul className="facts">
-              <li><span>Son eşitleme</span><b>{st.lastSync ? timeAgo(st.lastSync) : "—"}</b></li>
-              <li><span>Şu an oyunda</span><b>{st.nowPlaying ? "Evet" : "Hayır"}</b></li>
+              <li><span>{t("Son eşitleme")}</span><b>{st.lastSync ? timeAgo(new Date(st.lastSync * 1000).toISOString()) : "—"}</b></li>
+              <li><span>{t("Şu an oyunda")}</span><b>{st.nowPlaying ? t("Evet") : t("Hayır")}</b></li>
             </ul>
           </>
         )}
 
-        {st.error && <p className="error">{st.error}</p>}
+        {st.error && <p className="error">{t(st.error)}</p>}
       </div>
     </div>
   );

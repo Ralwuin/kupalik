@@ -77,3 +77,13 @@
 .pick .pic.wide { width: 94px; height: 44px; padding: 5px; font-size: 11px; line-height: 1.05; letter-spacing: -.02em; }
 .pick.game .pc { color: var(--t3); font-size: 18px; }
 @media (max-width: 1000px) { .av-row h1 { font-size: 36px; } }
+/* Platin rafı seçimi */
+.pick.game.one { grid-template-columns: 94px minmax(0, 1fr) auto; grid-template-areas: "ic n c"; }
+.pick.game.one .pc { color: var(--tx); font-size: 13px; }
+.shelf-note { margin: 14px 0 -4px; }
+.slots.five { grid-template-columns: repeat(5, 96px); }
+.five .slot { min-height: 0; }
+.five .slot .cover-portrait { display: block; width: 96px; height: 144px; border-radius: 3px; object-fit: cover; overflow: hidden; }
+.five .slot .ph.cover-portrait, .five .slot .cover-box { display: flex; }
+.five .slot .x { left: auto; right: 4px; top: 4px; background: rgba(0, 0, 0, .75); color: #fff; }
+.five .slot.add, .five .slot.empty { height: 144px; }

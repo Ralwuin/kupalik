@@ -43,6 +43,13 @@ test('batch scores unlocks with tier, points and frozen rarity', async () => {
   expect(repo.userGame(U, 'steam:10')).toMatchObject({ syncState: 'done', unlockedCount: 2, isPlatinum: false });
 });
 
+test('the achievement texts are saved in English and Spanish as Steam has them', async () => {
+  const { deps, repo } = setup({ owned: [owned(10)], schemas: { 10: ['A'] }, player: { 10: {} } });
+  await syncLibrary(deps, U, SID);
+  await syncGamesBatch(deps, U, SID);
+  expect(repo.schemas.get('steam:10')).toMatchObject([{ name: 'A', nameEn: 'A (english)', nameEs: 'A (spanish)' }]);
+});
+
 test('missing global percent → 15 points bronze, rarity null; percent 0 → 500 gold', async () => {
   const { deps, repo } = setup({
     owned: [owned(11)],

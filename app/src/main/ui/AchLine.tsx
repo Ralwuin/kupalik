@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useState } from "react";
 import { MedalIcon } from "../../medal/Medal";
 import type { AchRow, Progress } from "../api";
@@ -24,28 +25,28 @@ export function AchLine({ a, progress: p, goal, onGoal, onGuide }: { a: AchRow; 
         {covered && <span className="veil" aria-hidden>?</span>}
       </span>
       <div className="amain">
-        <div className="aname">{secret ? "Gizli başarım" : a.name}</div>
+        <div className="aname">{secret ? t("Gizli başarım") : a.name}</div>
         {secret ? (
-          <div className="adesc">Hikâyeyi ele verebilir.<button className="secret" aria-label="Gizli başarımı göster" onClick={() => setReveal(true)}>Göster</button></div>
+          <div className="adesc">{t("Hikâyeyi ele verebilir.")}<button className="secret" aria-label={t("Gizli başarımı göster")} onClick={() => setReveal(true)}>{t("Göster")}</button></div>
         ) : (
-          <div className="adesc">{noText ? (a.hidden ? "Steam bu gizli başarımın açıklamasını paylaşmıyor." : "") : a.description}</div>
+          <div className="adesc">{noText ? (a.hidden ? t("Steam bu gizli başarımın açıklamasını paylaşmıyor.") : "") : a.description}</div>
         )}
         {locked && !secret && p && (
           <div className="aprog"><span aria-hidden><i style={{ width: `${(100 * p.current) / p.max}%` }} /></span><b>{`${fmtInt(p.current)}/${fmtInt(p.max)}`}</b></div>
         )}
       </div>
-      <span className="apct"><MedalIcon kind={a.tier} size={18} empty={locked} label={`${tierName[a.tier]}${locked ? ", açılmadı" : ""}`} />{fmtPercent(a.percent)}</span>
+      <span className="apct"><MedalIcon kind={a.tier} size={18} empty={locked} label={locked ? t("{tier}, açılmadı", { tier: tierName(a.tier) }) : tierName(a.tier)} />{fmtPercent(a.percent)}</span>
       {a.unlockedAt ? (
-        <span className="when">{hasRealDate(a.unlockedAt) ? fmtDate(a.unlockedAt) : "Tarihi bilinmiyor"}</span>
+        <span className="when">{hasRealDate(a.unlockedAt) ? fmtDate(a.unlockedAt) : t("Tarihi bilinmiyor")}</span>
       ) : (
         <span className="when todo">
           {/* Aramada başarımın adı geçer; gizli olan önce gösterilmeli. */}
-          {!secret && <button className="how" aria-label={`Nasıl açılır? ${a.name}`} onClick={onGuide}>Nasıl açılır?</button>}
+          {!secret && <button className="how" aria-label={`${t("Nasıl açılır?")} ${a.name}`} onClick={onGuide}>{t("Nasıl açılır?")}</button>}
           <button
             className="flag"
             aria-pressed={goal}
-            aria-label={`Hedefim: ${secret ? "Gizli başarım" : a.name}`}
-            title={goal ? "Hedeflerimden çıkar" : "Hedeflerime ekle"}
+            aria-label={`${t("Hedefim")}: ${secret ? t("Gizli başarım") : a.name}`}
+            title={goal ? t("Hedeflerimden çıkar") : t("Hedeflerime ekle")}
             onClick={(e) => {
               const b = e.currentTarget;
               onGoal(!goal);

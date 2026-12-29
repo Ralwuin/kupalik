@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import EasyCrop from "react-easy-crop";
 import { errorText, type MediaKind } from "../api";
@@ -36,8 +37,8 @@ export function Cropper(props: { kind: MediaKind; img: HTMLImageElement; src: st
   };
 
   return (
-    <Modal label={props.kind === "cover" ? "Kapak görselini kırp" : "Profil fotoğrafını kırp"} className="crop-sheet" onClose={props.onCancel}>
-        <h2 className="wide">{props.kind === "cover" ? "Kapak görselini ayarla" : "Profil fotoğrafını ayarla"}</h2>
+    <Modal label={props.kind === "cover" ? t("Kapak görselini kırp") : t("Profil fotoğrafını kırp")} className="crop-sheet" onClose={props.onCancel}>
+        <h2 className="wide">{props.kind === "cover" ? t("Kapak görselini ayarla") : t("Profil fotoğrafını ayarla")}</h2>
         <div className="crop-area">
           <EasyCrop
             image={props.src}
@@ -52,13 +53,13 @@ export function Cropper(props: { kind: MediaKind; img: HTMLImageElement; src: st
           />
         </div>
         <label className="zoom">
-          <span>Yakınlaştır</span>
+          <span>{t("Yakınlaştır")}</span>
           <input type="range" min={1} max={3} step={0.01} value={zoom} style={{ "--v": `${(zoom - 1) * 50}%` } as CSSProperties} onChange={(e) => setZoom(Number(e.target.value))} />
         </label>
         {err && <p className="err" role="alert">{err}</p>}
         <div className="actions">
-          <button className="btn" onClick={props.onCancel}>Vazgeç</button>
-          <button className="btn accent" onClick={done} disabled={!area || busy}>{busy ? "Hazırlanıyor…" : "Kırp ve kullan"}</button>
+          <button className="btn" onClick={props.onCancel}>{t("Vazgeç")}</button>
+          <button className="btn accent" onClick={done} disabled={!area || busy}>{busy ? t("Hazırlanıyor…") : t("Kırp ve kullan")}</button>
         </div>
     </Modal>
   );

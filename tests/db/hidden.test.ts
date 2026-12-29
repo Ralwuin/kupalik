@@ -96,6 +96,47 @@ describe.skipIf(!ready)('hidden games', () => {
     expect(await cards()).toEqual([]);
   });
 
+  test('the platinum shelf holds the games you chose, in your order', async () => {
+    const extra = `steam:hs${tag}`;
+    must(await admin.from('games').insert({ id: extra, external_id: extra.slice(6), name: 'İkinci platin', achievement_count: 1 }));
+    must(await admin.from('user_games').insert({ user_id: ids[0], game_id: extra, unlocked_count: 1, is_platinum: true }));
+    const put = (c: SupabaseClient, games: string[]) => c.rpc('set_platinum_shelf', { p_games: games });
+    const shelf = async () => must(await mine.from('user_games').select('game_id,shelf_pos').eq('user_id', ids[0]).not('shelf_pos', 'is', null).order('shelf_pos')).data;
+    try {
+      must(await put(mine, [extra, plat]));
+      expect(await shelf()).toEqual([{ game_id: extra, shelf_pos: 0 }, { game_id: plat, shelf_pos: 1 }]);
+      for (const bad of [[keep], [plat, plat], [plat, 'steam:yok'], Array.from({ length: 6 }, (_, i) => `x${i}`)]) {
+        expect((await put(mine, bad)).error?.message).toContain('SHELF_INVALID');
+      }
+      expect((await put(other, [plat])).error?.message).toContain('SHELF_INVALID');
+      expect((await put(anon, [])).error).not.toBeNull();
+      must(await hide(mine, plat, true));
+      expect((await put(mine, [plat])).error?.message).toContain('SHELF_INVALID');
+      must(await hide(mine, plat, false));
+      expect((await mine.from('user_games').update({ shelf_pos: 3 }).eq('user_id', ids[0]).eq('game_id', plat)).error).not.toBeNull();
+      must(await put(mine, [plat]));
+      expect(await shelf()).toEqual([{ game_id: plat, shelf_pos: 0 }]);
+      must(await put(mine, []));
+      expect(await shelf()).toEqual([]);
+    } finally {
+      must(await admin.from('games').delete().eq('id', extra));
+    }
+  });
+
+  test('achievements are found by their name in the chosen language too', async () => {
+    must(await admin.from('achievements').update({ name_en: 'Fire, "ice" (100%)' }).eq('game_id', keep).eq('api_name', 'A'));
+    const { data } = must(await mine.auth.getSession());
+    // Uygulamanın kurduğu adresin aynısı (queries.rs `search_filter`).
+    const find = async (q: string) => {
+      const or = `(name.ilike."*${q}*",name_en.ilike."*${q}*")`;
+      const url = `${env.SUPABASE_URL}/rest/v1/shown_achievements?user_id=eq.${ids[0]}&select=api_name,achievements!inner(name,local_name:name_en)&achievements.or=${encodeURIComponent(or)}`;
+      return (await fetch(url, { headers: { apikey: env.SUPABASE_ANON_KEY, Authorization: `Bearer ${data.session!.access_token}` } })).json();
+    };
+    expect(await find('fire, \\"ICE\\" (100\\\\%')).toEqual([{ api_name: 'A', achievements: { name: 'A', local_name: 'Fire, "ice" (100%)' } }]);
+    expect(await find('100\\\\%x')).toEqual([]);
+    expect(await find('a')).toHaveLength(1);
+  });
+
   test('at most six cards, but the note of an existing one can always change', async () => {
     const more = Array.from({ length: 6 }, (_, i) => `steam:hc${i}${tag}`);
     must(await admin.from('games').insert(more.map((id) => ({ id, external_id: id.slice(6), name: id, achievement_count: 1 }))));

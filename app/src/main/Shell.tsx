@@ -1,10 +1,11 @@
+import { k, t } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { screenKey, useNav, type Screen } from "./nav";
 import type { Status } from "./Setup";
 import { loadGames, loadProfile, invalidate } from "./store";
-import { fmtInt, timeAgoTr } from "./format";
+import { timeAgo } from "./format";
 import { RevContext } from "./rev";
 import { Modal } from "./ui/Modal";
 import { TitleBar } from "./ui/TitleBar";
@@ -16,9 +17,9 @@ import { SettingsScreen } from "./settings/SettingsScreen";
 import "./shell.css";
 
 const MENU: { key: "profile" | "games" | "settings"; label: string }[] = [
-  { key: "profile", label: "Profilim" },
-  { key: "games", label: "Oyunlar" },
-  { key: "settings", label: "Ayarlar" },
+  { key: "profile", label: k("Profilim") },
+  { key: "games", label: k("Oyunlar") },
+  { key: "settings", label: k("Ayarlar") },
 ];
 
 const section = (s: Screen) => (s.name === "game" ? "games" : s.name === "edit" ? "profile" : s.name);
@@ -92,18 +93,18 @@ export function Shell(props: { status: Status }) {
   return (
     <div className={`app ${scrolled ? "scrolled" : ""}`}>
       <TitleBar status={st} playing={playing} onClose={edit === "clean" ? undefined : () => setLeaving("close")} />
-      <nav className="side" aria-label="Menü">
+      <nav className="side" aria-label={t("Menü")}>
         {MENU.map((m) => (
           <button key={m.key} className="nv" aria-current={section(s) === m.key ? "page" : undefined} disabled={edit === "saving"} onClick={() => leaveTo({ name: m.key })}>
-            {m.label}
+            {t(m.label)}
           </button>
         ))}
         <div className="sync">
-          Son eşitleme: {st.lastSync ? timeAgoTr(new Date(st.lastSync * 1000).toISOString()) : "—"}
+          {t("Son eşitleme")}: {st.lastSync ? timeAgo(new Date(st.lastSync * 1000).toISOString()) : "—"}
           {counts && (
             <>
               <br />
-              {fmtInt(counts.achievements)} başarım · {fmtInt(counts.games)} oyun
+              <span>{t("{n} başarım", { n: counts.achievements })} ·</span> <span>{t("{n} oyun", { n: counts.games })}</span>
             </>
           )}
         </div>
@@ -118,12 +119,12 @@ export function Shell(props: { status: Status }) {
         </RevContext.Provider>
       </main>
       {leaving && (
-        <Modal label="Kaydedilmemiş değişiklikler" className="confirm" onClose={() => setLeaving(null)}>
-          <h2 className="wide">Değişikliklerin kaydedilmedi</h2>
-          <p className="t2">Şimdi çıkarsan profilinde yaptığın değişiklikler kaybolur.</p>
+        <Modal label={t("Kaydedilmemiş değişiklikler")} className="confirm" onClose={() => setLeaving(null)}>
+          <h2 className="wide">{t("Değişikliklerin kaydedilmedi")}</h2>
+          <p className="t2">{t("Şimdi çıkarsan profilinde yaptığın değişiklikler kaybolur.")}</p>
           <div className="actions">
-            <button className="btn" onClick={() => { setLeaving(null); if (leaving === "close") getCurrentWindow().close(); else nav.go(leaving); }}>Kaydetmeden çık</button>
-            <button className="btn accent" autoFocus onClick={() => setLeaving(null)}>Düzenlemeye dön</button>
+            <button className="btn" onClick={() => { setLeaving(null); if (leaving === "close") getCurrentWindow().close(); else nav.go(leaving); }}>{t("Kaydetmeden çık")}</button>
+            <button className="btn accent" autoFocus onClick={() => setLeaving(null)}>{t("Düzenlemeye dön")}</button>
           </div>
         </Modal>
       )}

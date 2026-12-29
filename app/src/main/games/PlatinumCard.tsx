@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, type GameRow, type PlatinumCardView } from "../api";
 import { invalidate, loadGames, loadProfile } from "../store";
@@ -34,11 +35,11 @@ export function PlatinumCard({ game, onChanged, onClose }: { game: Omit<Platinum
           setShown(mine ? mine.note : null);
           if (mine && !typed.current) setText(mine.note);
         } else {
-          setErr("Vitrin bilgisi alınamadı. Vitrine eklemek için kartı kapatıp yeniden aç.");
+          setErr(t("Vitrin bilgisi alınamadı. Vitrine eklemek için kartı kapatıp yeniden aç."));
         }
         setBase({ name: p?.personaName ?? "", no: platinumNo(game.gameId, games), art });
       })
-      .catch(() => alive && setErr("Kart hazırlanamadı. Yeniden dene."));
+      .catch(() => alive && setErr(t("Kart hazırlanamadı. Yeniden dene.")));
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -46,19 +47,19 @@ export function PlatinumCard({ game, onChanged, onClose }: { game: Omit<Platinum
     setCopied(false);
     if (!base) return;
     let alive = true;
-    const t = window.setTimeout(async () => {
+    const timer = window.setTimeout(async () => {
       try {
         const facts = cardFacts({ ...game, no: base.no });
         const blob = await drawCard(game, base.art, facts, base.name, note);
         if (!alive) return;
-        setCard({ blob, url: URL.createObjectURL(blob), note, alt: [`${game.name} platin kartı`, note, ...facts.map((f) => f.join(": "))].filter(Boolean).join(", ") });
+        setCard({ blob, url: URL.createObjectURL(blob), note, alt: [t("{game} platin kartı", { game: game.name }), note, ...facts.map((f) => f.join(": "))].filter(Boolean).join(", ") });
       } catch {
-        if (alive) setErr("Kart hazırlanamadı. Yeniden dene.");
+        if (alive) setErr(t("Kart hazırlanamadı. Yeniden dene."));
       }
     }, card ? 250 : 0); // yazarken her harfte çizilmez
     return () => {
       alive = false;
-      window.clearTimeout(t);
+      window.clearTimeout(timer);
     };
   }, [note, base]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -72,7 +73,7 @@ export function PlatinumCard({ game, onChanged, onClose }: { game: Omit<Platinum
       setCopied(true);
     } catch {
       setCopied(false);
-      setErr("Kart kopyalanamadı. İndir düğmesini kullanabilirsin.");
+      setErr(t("Kart kopyalanamadı. İndir düğmesini kullanabilirsin."));
     }
   };
   const run = async (work: () => Promise<void>) => {
@@ -103,17 +104,17 @@ export function PlatinumCard({ game, onChanged, onClose }: { game: Omit<Platinum
   });
 
   return (
-    <Modal label="Platin kartı" className="pcard" onClose={() => { if (!busy) onClose(); }}>
-      <div className="shot">{card ? <img src={card.url} alt={card.alt} /> : !err && "Hazırlanıyor…"}</div>
-      <input className="note" value={text} maxLength={NOTE_MAX} onChange={(e) => { typed.current = true; setErr(null); setText(e.target.value); }} placeholder="Karta notunu yaz (istersen)" aria-label="Karttaki notun" />
+    <Modal label={t("Platin kartı")} className="pcard" onClose={() => { if (!busy) onClose(); }}>
+      <div className="shot">{card ? <img src={card.url} alt={card.alt} /> : !err && t("Hazırlanıyor…")}</div>
+      <input className="note" value={text} maxLength={NOTE_MAX} onChange={(e) => { typed.current = true; setErr(null); setText(e.target.value); }} placeholder={t("Karta notunu yaz (istersen)")} aria-label={t("Karttaki notun")} />
       {err && <p className="err" role="alert">{err}</p>}
       <div className="actions">
-        <button className="btn" onClick={onClose} disabled={busy}>Kapat</button>
-        <button className="btn" onClick={save} disabled={!ready || busy}>İndir</button>
+        <button className="btn" onClick={onClose} disabled={busy}>{t("Kapat")}</button>
+        <button className="btn" onClick={save} disabled={!ready || busy}>{t("İndir")}</button>
         {shown !== undefined && (
-          <button className="btn" onClick={() => put(shown === note ? null : note)} disabled={busy}>{shown === null ? "Vitrine ekle" : shown === note ? "Vitrinden çıkar" : "Vitrini güncelle"}</button>
+          <button className="btn" onClick={() => put(shown === note ? null : note)} disabled={busy}>{shown === null ? t("Vitrine ekle") : shown === note ? t("Vitrinden çıkar") : t("Vitrini güncelle")}</button>
         )}
-        <button className="btn accent" onClick={copy} disabled={!ready}><span role="status">{copied ? "Kopyalandı" : "Kopyala"}</span></button>
+        <button className="btn accent" onClick={copy} disabled={!ready}><span role="status">{copied ? t("Kopyalandı") : t("Kopyala")}</span></button>
       </div>
     </Modal>
   );

@@ -1,6 +1,8 @@
+import { k, LANGS, setLang, t } from "../../i18n";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, errorText, type AppInfo, type SettingsView, type UpdateState } from "../api";
 import type { Nav } from "../nav";
+import { fmtWhole } from "../format";
 import { loadProfile } from "../store";
 import { useLoad } from "../useLoad";
 import { Modal } from "../ui/Modal";
@@ -8,12 +10,12 @@ import { ErrorState, Loading } from "../ui/States";
 import "./settings.css";
 
 const UPDATE_TEXT: Record<UpdateState, string> = {
-  checking: "Denetleniyor…",
-  upToDate: "Güncel",
-  downloading: "Yeni sürüm indiriliyor",
-  readyAfterGame: "Oyunu kapatınca kurulacak",
-  failed: "Güncelleme denetlenemedi",
-  disabled: "Geliştirici sürümü — güncelleme kapalı",
+  checking: k("Denetleniyor…"),
+  upToDate: k("Güncel"),
+  downloading: k("Yeni sürüm indiriliyor"),
+  readyAfterGame: k("Oyunu kapatınca kurulacak"),
+  failed: k("Güncelleme denetlenemedi"),
+  disabled: k("Geliştirici sürümü — güncelleme kapalı"),
 };
 
 // Kayıtlar sırayla gider. Sıra ekranlar arasında ortaktır: ekran yeniden açılınca ayarlar önceki kayıt bitmeden okunmaz.
@@ -52,8 +54,10 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
   // Değişiklik ekranda anında görünür ve sırayla kaydedilir. Başarısız kayıt yalnızca kendi alanını geri alır.
   const shown = useRef(s);
   const saved = useRef(s);
+  const last = useRef<Partial<Record<keyof SettingsView, object>>>({}); // her alanın en son istenen değişikliği
   const show = (patch: Partial<SettingsView>) => {
     shown.current = { ...shown.current, ...patch };
+    setLang(shown.current.language);
     onChange(shown.current);
   };
   const commit = async (patch: Partial<SettingsView>): Promise<boolean> => {
@@ -62,7 +66,7 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
       saved.current = { ...saved.current, ...patch };
       return true;
     } catch (e) {
-      const mine = (Object.keys(patch) as (keyof SettingsView)[]).filter((k) => shown.current[k] === patch[k]);
+      const mine = (Object.keys(patch) as (keyof SettingsView)[]).filter((k) => last.current[k] === patch);
       show(Object.fromEntries(mine.map((k) => [k, saved.current[k]])));
       // Sürgü o sırada yeniden oynatıldıysa yerinde kalır; yeni değer birazdan kaydedilecek.
       if (mine.includes("volume") && volTimer.current === undefined) setVolume(Math.round(saved.current.volume * 100));
@@ -72,6 +76,7 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
   };
   const save = (patch: Partial<SettingsView>) => {
     show(patch);
+    for (const key of Object.keys(patch) as (keyof SettingsView)[]) last.current[key] = patch;
     setErr(null);
     const done = queue.then(() => commit(patch));
     queue = done;
@@ -114,62 +119,67 @@ function SettingsForm({ s, info, name, onChange }: { s: SettingsView; info: AppI
 
   return (
     <div className="settings pad">
-      <h1 className="wide">Ayarlar</h1>
+      <h1 className="wide">{t("Ayarlar")}</h1>
       {err && <p className="err" role="alert">{err}</p>}
 
       <section className="group">
-        <h2 className="h3">Genel</h2>
+        <h2 className="h3">{t("Genel")}</h2>
         <div>
-          <Row title="Windows ile başlat" hint="Bilgisayar açılınca Kupalık tepside sessizce başlar; başarımları kaçırmazsın.">
-            <Switch label="Windows ile başlat" on={s.autostart} onToggle={() => save({ autostart: !s.autostart })} />
+          <Row title={t("Windows ile başlat")} hint={t("Bilgisayar açılınca Kupalık tepside sessizce başlar; başarımları kaçırmazsın.")}>
+            <Switch label={t("Windows ile başlat")} on={s.autostart} onToggle={() => save({ autostart: !s.autostart })} />
           </Row>
-        </div>
-      </section>
-
-      <section className="group">
-        <h2 className="h3">Bildirimler</h2>
-        <div>
-          <Row title="Başarım bildirimleri" hint="Başarım açtığın an ekranın sağ üstünde küçük bir kutucuk.">
-            <Switch label="Başarım bildirimleri" on={s.notifications} onToggle={() => save({ notifications: !s.notifications })} />
-          </Row>
-          <Row title="Ses" hint="Kupa seviyesine göre kısa bir ses.">
-            <Switch label="Ses" on={s.sound} disabled={!s.notifications} onToggle={() => save({ sound: !s.sound })} />
-          </Row>
-          <Row title="Ses seviyesi">
-            <div className="vol">
-              <input type="range" min={0} max={100} step={1} value={volume} style={{ "--v": `${volume}%` } as CSSProperties} disabled={!s.notifications || !s.sound} aria-label="Ses seviyesi" onChange={(e) => onVolume(Number(e.target.value))} />
-              <span>%{volume}</span>
+          <Row title={t("Dil")} hint={t("Başarım adları ve açıklamaları da oyunun Steam'deki kendi metinleriyle bu dilde gelir.")}>
+            <div className="langs" role="group" aria-label={t("Dil")}>
+              {LANGS.map((l) => <button key={l.key} lang={l.key} className="pickable" aria-pressed={s.language === l.key} onClick={() => save({ language: l.key })}>{l.name}</button>)}
             </div>
           </Row>
         </div>
       </section>
 
       <section className="group">
-        <h2 className="h3">Hesap</h2>
+        <h2 className="h3">{t("Bildirimler")}</h2>
         <div>
-          <Row title={name ? `Steam: ${name}` : "Steam hesabı"} hint="Bu bilgisayarda bağlı Steam hesabın.">
-            <button className="btn" onClick={askSignOut}>Çıkış yap</button>
+          <Row title={t("Başarım bildirimleri")} hint={t("Başarım açtığın an ekranın sağ üstünde küçük bir kutucuk.")}>
+            <Switch label={t("Başarım bildirimleri")} on={s.notifications} onToggle={() => save({ notifications: !s.notifications })} />
+          </Row>
+          <Row title={t("Ses")} hint={t("Kupa seviyesine göre kısa bir ses.")}>
+            <Switch label={t("Ses")} on={s.sound} disabled={!s.notifications} onToggle={() => save({ sound: !s.sound })} />
+          </Row>
+          <Row title={t("Ses seviyesi")}>
+            <div className="vol">
+              <input type="range" min={0} max={100} step={1} value={volume} style={{ "--v": `${volume}%` } as CSSProperties} disabled={!s.notifications || !s.sound} aria-label={t("Ses seviyesi")} onChange={(e) => onVolume(Number(e.target.value))} />
+              <span>{fmtWhole(volume)}</span>
+            </div>
           </Row>
         </div>
       </section>
 
       <section className="group">
-        <h2 className="h3">Hakkında</h2>
+        <h2 className="h3">{t("Hesap")}</h2>
         <div>
-          <Row title={`Kupalık ${info.version}`} hint={UPDATE_TEXT[info.update]}>
+          <Row title={name ? `Steam: ${name}` : t("Steam hesabı")} hint={t("Bu bilgisayarda bağlı Steam hesabın.")}>
+            <button className="btn" onClick={askSignOut}>{t("Çıkış yap")}</button>
+          </Row>
+        </div>
+      </section>
+
+      <section className="group">
+        <h2 className="h3">{t("Hakkında")}</h2>
+        <div>
+          <Row title={`Kupalık ${info.version}`} hint={t(UPDATE_TEXT[info.update])}>
             <span />
           </Row>
         </div>
       </section>
 
       {confirm && (
-        <Modal label="Çıkış yap" className="confirm" onClose={() => !leaving && setConfirm(false)}>
-            <h2 className="wide">Çıkış yap</h2>
-            <p className="t2">Çıkış yaparsan bu bilgisayarda başarımların yakalanmaz. Emin misin?</p>
-            {!!unsent && <p className="warn" role="status">{unsent} başarım henüz gönderilmedi. Çıkarken bir kez daha denenir; olmazsa yeniden giriş yaptığında Steam’den alınır.</p>}
+        <Modal label={t("Çıkış yap")} className="confirm" onClose={() => !leaving && setConfirm(false)}>
+            <h2 className="wide">{t("Çıkış yap")}</h2>
+            <p className="t2">{t("Çıkış yaparsan bu bilgisayarda başarımların yakalanmaz. Emin misin?")}</p>
+            {!!unsent && <p className="warn" role="status">{t("{n} başarım henüz gönderilmedi. Çıkarken bir kez daha denenir; olmazsa yeniden giriş yaptığında Steam’den alınır.", { n: unsent })}</p>}
             <div className="actions">
-              <button className="btn" onClick={() => setConfirm(false)} disabled={leaving} autoFocus>Vazgeç</button>
-              <button className="btn accent" onClick={signOut} disabled={leaving || unsent == null}>{leaving ? "Çıkış yapılıyor…" : "Evet, çıkış yap"}</button>
+              <button className="btn" onClick={() => setConfirm(false)} disabled={leaving} autoFocus>{t("Vazgeç")}</button>
+              <button className="btn accent" onClick={signOut} disabled={leaving || unsent == null}>{leaving ? t("Çıkış yapılıyor…") : t("Evet, çıkış yap")}</button>
             </div>
         </Modal>
       )}

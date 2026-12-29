@@ -32,7 +32,7 @@ const GROUPS: { tier: ToastTier; label: string; strike: number; toast: Partial<T
     fs("A4", "Yumuşak çanlar", "Daha sakin", 833635, 18136826, "Nomagician"),
     fs("A5", "Nadir ganimet", "Kısa ve parlak", 659677, 6142149, "LilMati"),
   ] },
-  { tier: "platinum", label: "Platin", strike: 280, toast: { kind: "platinum", appId: 1245620, title: "ELDEN RING", description: "Platin · 42/42 başarım" }, list: [now("P0", "platinum"),
+  { tier: "platinum", label: "Platin", strike: 280, toast: { kind: "platinum", appId: 1245620, title: "ELDEN RING", description: "42/42 başarım" }, list: [now("P0", "platinum"),
     fs("P1", "Eşya kazandın", "Kısa melodi", 878616, 19512113, "Qvantor"),
     fs("P2", "Başarı melodisi", "1,6 saniye, dijital", 619840, 7614679, "CogFireStudios"),
     fs("P3", "Kazandın", "Eski oyun konsolu havası", 495005, 6299573, "EVRetro"),

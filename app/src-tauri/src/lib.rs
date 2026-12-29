@@ -10,6 +10,7 @@ pub mod engine;
 pub mod engine_logic;
 pub mod fullscreen;
 pub mod game_window;
+pub mod i18n;
 pub mod kv;
 pub mod pending;
 pub mod presence;
@@ -43,6 +44,8 @@ pub fn open_main(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html#main".into()))
         .title("Kupalık")
+        // Arayüz ilk çizimde doğru dilde açılsın.
+        .initialization_script(format!("window.__KUPALIK_LANG__='{}'", i18n::lang().code()))
         .decorations(false)
         .inner_size(1100.0, 720.0)
         .min_inner_size(900.0, 640.0)
@@ -67,7 +70,7 @@ pub fn demo_toasts(app: &AppHandle) {
     let mut gold = mk(Some(ToastTier::Gold), "Saksı Değilim Ben", "Saksıyla bir rakibi alt et", "THE FINALS", Some(0.5), Some(212), icon(2073850, "2a061aee264f7e12833b27c47284ec8c5ec33c0b"));
     gold.level_up = Some(144);
     ctl.push(gold);
-    let mut plat = mk(Some(ToastTier::Platinum), "ELDEN RING", "Platin · 42/42 başarım", "ELDEN RING", Some(4.1), Some(374), None);
+    let mut plat = mk(Some(ToastTier::Platinum), "ELDEN RING", "42/42 başarım", "ELDEN RING", Some(4.1), Some(374), None);
     plat.kind = ToastKind::Platinum;
     plat.app_id = 1245620;
     ctl.push(plat);
@@ -116,6 +119,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("kupalik"));
             let store = std::sync::Arc::new(settings::SettingsStore::open(data_dir.join("settings.json")));
             ctl.apply(&store.get());
+            i18n::set_lang(store.get().language);
             // "Windows ile başlat" ilk açılışta bir kez açılır; kullanıcı kapatırsa öyle kalır. Açıksa kayıt bu exe'nin
             // yoluyla yenilenir. Geliştirme derlemesi kayıt defterine hiç yazmaz.
             {

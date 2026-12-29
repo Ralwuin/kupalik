@@ -1,3 +1,4 @@
+import { k, t } from "../../i18n";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { api, errorText, type AchRow, type Progress } from "../api";
 import type { Nav } from "../nav";
@@ -37,10 +38,10 @@ function useProgress(gameId: string): Record<string, Progress> {
 }
 
 const FILTERS: { key: AchFilter; label: string }[] = [
-  { key: "all", label: "Tümü" },
-  { key: "unlocked", label: "Açtıklarım" },
-  { key: "locked", label: "Kalanlar" },
-  { key: "rarest", label: "En nadir" },
+  { key: "all", label: k("Tümü") },
+  { key: "unlocked", label: k("Açtıklarım") },
+  { key: "locked", label: k("Kalanlar") },
+  { key: "rarest", label: k("En nadir") },
 ];
 
 export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
@@ -100,50 +101,50 @@ export function GameScreen({ nav, gameId }: { nav: Nav; gameId?: string }) {
     <div className="game">
       <header className="scene">
         <div className="curtain"><LitArt src={heroSources(g.appId, g.headerUrl)} name="" lit={g.total > 0 ? completionPct(g.unlocked, g.total) : 100} className="enter" /></div>
-        <button className="back" onClick={() => nav.back()} aria-label="Geri">
-          <svg viewBox="0 0 8 14" aria-hidden><path d="M7 1 1 7l6 6" /></svg>Geri
+        <button className="back" onClick={() => nav.back()} aria-label={t("Geri")}>
+          <svg viewBox="0 0 8 14" aria-hidden><path d="M7 1 1 7l6 6" /></svg>{t("Geri")}
         </button>
         <h1 className={`wide ${size}`}>{g.name}</h1>
         {(g.total > 0 || g.playtimeMinutes > 0) && (
           <p className="gsum">
-            {g.total > 0 && <span>{fmtInt(g.unlocked)}/{fmtInt(g.total)} başarım</span>}
-            {g.playtimeMinutes > 0 && <span className="played">{fmtPlaytime(g.playtimeMinutes)} oynandı</span>}
+            {g.total > 0 && <span>{t("{done}/{n} başarım", { done: g.unlocked, n: g.total })}</span>}
+            {g.playtimeMinutes > 0 && <span className="played">{t("{time} oynandı", { time: fmtPlaytime(g.playtimeMinutes) })}</span>}
           </p>
         )}
         {span && (
           <p className="gspan">
-            <span>İlk başarım {fmtDate(span.first)}, son başarım {fmtDate(span.last)}</span>
+            <span>{t("İlk başarım {first}, son başarım {last}", { first: fmtDate(span.first), last: fmtDate(span.last) })}</span>
             {/* Hepsi birden açılan oyunlarda süre bir şey anlatmaz. */}
-            {span.toPlatinum != null && span.toPlatinum >= 60 && <span>İlk başarımdan platine {fmtSpan(span.toPlatinum)}</span>}
+            {span.toPlatinum != null && span.toPlatinum >= 60 && <span>{t("İlk başarımdan platine")} {fmtSpan(span.toPlatinum)}</span>}
           </p>
         )}
         {data.achievements.length > 0 && <Counts done={tiers(data.achievements.filter((a) => a.unlockedAt), g.isPlatinum ? 1 : 0)} total={tiers(data.achievements, 1)} />}
-        <div className="corner">{g.isPlatinum && <button onClick={() => setCard(true)}>Platin kartı</button>}<button disabled={saving} onClick={toggleHidden}>{hidden ? "Profilde göster" : "Profilden gizle"}</button></div>
+        <div className="corner">{g.isPlatinum && <button onClick={() => setCard(true)}>{t("Platin kartı")}</button>}<button disabled={saving} onClick={toggleHidden}>{hidden ? t("Profilde göster") : t("Profilden gizle")}</button></div>
       </header>
       <div className="under">
         {err && <p className="err" role="alert">{err}</p>}
-        {hidden && <p className="ghidden">Bu oyun profilinde gizli. Başarımları ve yüzdesi sayılarına katılmıyor.</p>}
+        {hidden && <p className="ghidden">{t("Bu oyun profilinde gizli. Başarımları ve yüzdesi sayılarına katılmıyor.")}</p>}
         <StaleNote show={stale} onRetry={reload} />
         {data.achievements.length === 0 ? (
-          <EmptyState>Bu oyunun Steam başarımı yok.</EmptyState>
+          <EmptyState>{t("Bu oyunun Steam başarımı yok.")}</EmptyState>
         ) : (
           <>
-            <div className="tabs" role="group" aria-label="Başarımları süz">
+            <div className="tabs" role="group" aria-label={t("Başarımları süz")}>
               {FILTERS.map((f) => (
                 <button key={f.key} className="pickable" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
-                  {f.label}{count(f.key) != null && <small>{fmtInt(count(f.key)!)}</small>}
+                  {t(f.label)}{count(f.key) != null && <small>{fmtInt(count(f.key)!)}</small>}
                 </button>
               ))}
             </div>
             {list.length === 0 ? (
-              <EmptyState>{filter === "unlocked" ? "Bu oyunda henüz başarım açmadın." : `Kalan başarım yok, ${g.name} tamam.`}</EmptyState>
+              <EmptyState>{filter === "unlocked" ? t("Bu oyunda henüz başarım açmadın.") : t("Kalan başarım yok, {game} tamam.", { game: g.name })}</EmptyState>
             ) : (
               <div className="alist">
                 {/* Tek dizi: hedeflenen satır yeniden kurulmaz, yalnızca yer değiştirir. */}
                 {[
-                  mine.length > 0 && <h2 key="#hedefler" className="h3">Hedeflerim</h2>,
+                  mine.length > 0 && <h2 key="#hedefler" className="h3">{t("Hedeflerim")}</h2>,
                   ...mine.map(line),
-                  mine.length > 0 && rest.length > 0 && <h2 key="#digerleri" className="h3">Diğerleri</h2>,
+                  mine.length > 0 && rest.length > 0 && <h2 key="#digerleri" className="h3">{t("Diğerleri")}</h2>,
                   ...rest.map(line),
                 ]}
               </div>

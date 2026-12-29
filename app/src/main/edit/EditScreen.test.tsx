@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { AchCard, ProfileView } from "../api";
 
 const card = (n: string): AchCard => ({ gameId: "steam:1", appId: 1, gameName: "Oyun", apiName: n, name: n, iconUrl: null, percent: 5, tier: "silver", points: 30, unlockedAt: null });
-const profile: ProfileView = {
+let profile: ProfileView = {
   personaName: "Oyuncu", avatarUrl: null, coverUrl: null, bio: "Merhaba", level: 2, levelInto: 10, levelNext: 140,
   totalPoints: 110, achievementCount: 6, platinumCount: 0, tiers: { bronze: 6, silver: 0, gold: 0 },
-  showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], showInLeaderboard: true, sections: ["featured"], rarest: [], cards: [],
+  showcase: [card("A"), card("B"), card("C")], recent: [], platinums: [], shelf: [], showInLeaderboard: true, sections: ["featured"], rarest: [], cards: [],
 };
 const saveProfile = vi.fn();
 const removeMedia = vi.fn();
@@ -147,5 +147,47 @@ describe("EditScreen showcases", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
     await waitFor(() => expect(saveProfile).toHaveBeenCalledWith(expect.objectContaining({ sections: ["featured", "recent", "yeni-tur"] })));
     delete profile.newerSections;
+  });
+});
+
+describe("EditScreen platinum shelf", () => {
+  const game = (n: number) => ({ gameId: `steam:${n}`, appId: n, name: `Oyun ${n}`, adult: false, headerUrl: null });
+  const before = profile;
+  afterEach(() => { profile = before; });
+
+  test("games are picked for the shelf, at most 5, and saved in the picked order", async () => {
+    saveProfile.mockReset().mockResolvedValue(undefined);
+    profile = { ...before, sections: ["platinums"], platinums: [1, 2, 3, 4, 5, 6, 7].map(game) };
+    render(<EditScreen nav={nav} />);
+    expect(await screen.findByText(/Oyun seçmedin/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Rafa oyun ekle" }));
+    const pick = (n: number) => screen.getByRole("button", { name: new RegExp(`^Oyun ${n}(?! raftan)`) }) as HTMLButtonElement;
+    for (const n of [7, 2, 3, 4, 1]) fireEvent.click(pick(n));
+    expect(pick(5).disabled).toBe(true);
+    fireEvent.click(pick(3));
+    fireEvent.change(screen.getByLabelText("Ara"), { target: { value: "oyun 6" } });
+    expect(screen.queryByRole("button", { name: /^Oyun 5/ })).toBeNull();
+    fireEvent.click(pick(6));
+    fireEvent.click(screen.getByRole("button", { name: "Tamam" }));
+    fireEvent.click(screen.getByRole("button", { name: "Oyun 2 raftan çıkar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalled());
+    expect(saveProfile.mock.calls[0][0].shelf).toEqual(["steam:7", "steam:4", "steam:1", "steam:6"]);
+  });
+
+  test("an untouched shelf is not sent; an emptied one is", async () => {
+    saveProfile.mockReset().mockResolvedValue(undefined);
+    profile = { ...before, sections: ["platinums"], platinums: [1, 2].map(game), shelf: ["steam:2", "steam:99"] };
+    const first = render(<EditScreen nav={nav} />);
+    fireEvent.change(await screen.findByLabelText("Tanıtım"), { target: { value: "Yeni" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
+    expect(saveProfile.mock.calls[0][0].shelf).toBeUndefined();
+    first.unmount();
+    render(<EditScreen nav={nav} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Oyun 2 raftan çıkar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(2));
+    expect(saveProfile.mock.calls[1][0].shelf).toEqual([]);
   });
 });

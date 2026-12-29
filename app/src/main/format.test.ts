@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fmtInt, fmtPercent, fmtPlaytime, fmtSpan, monthsTr, timeAgoTr } from "./format";
+import { fmtInt, fmtPercent, fmtPlaytime, fmtSpan, months, timeAgo } from "./format";
 
 describe("format", () => {
   test("numbers use Turkish grouping", () => {
@@ -19,17 +19,17 @@ describe("format", () => {
 
   test("time ago in Turkish", () => {
     const now = new Date("2026-12-16T12:00:00Z").getTime();
-    const ago = (s: number) => timeAgoTr(new Date(now - s * 1000).toISOString(), now);
+    const ago = (s: number) => timeAgo(new Date(now - s * 1000).toISOString(), now);
     expect(ago(20)).toBe("az önce");
     expect(ago(5 * 60)).toBe("5 dk önce");
     expect(ago(3 * 3600)).toBe("3 sa önce");
     expect(ago(30 * 3600)).toBe("dün");
     expect(ago(4 * 86400)).toBe("4 gün önce");
-    expect(timeAgoTr("2025-03-12T10:00:00Z", now)).toBe("12 Mart 2025");
+    expect(timeAgo("2025-03-12T10:00:00Z", now)).toBe("12 Mart 2025");
   });
 
   test("short month names", () => {
-    expect(monthsTr).toEqual(["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]);
+    expect(months()).toEqual(["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]);
   });
 
   test("play time under an hour is shown in minutes, never as 0 hours", () => {

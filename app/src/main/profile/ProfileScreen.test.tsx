@@ -5,7 +5,7 @@ import type { Extras, GameRow, ProfileView } from "../api";
 let empty: ProfileView = {
   personaName: "Yeni Oyuncu", avatarUrl: null, coverUrl: null, bio: null, level: 1, levelInto: 0, levelNext: 100,
   totalPoints: 0, achievementCount: 0, platinumCount: 0, tiers: { bronze: 0, silver: 0, gold: 0 },
-  showcase: [], recent: [], platinums: [], showInLeaderboard: true, sections: [], rarest: [], cards: [],
+  showcase: [], recent: [], platinums: [], shelf: [], showInLeaderboard: true, sections: [], rarest: [], cards: [],
 };
 const timeline = vi.fn().mockResolvedValue([]);
 const full: Extras = {
@@ -189,4 +189,20 @@ describe("ProfileScreen", () => {
     expect(await screen.findByText(/En çok cumartesi günü/)).toBeTruthy();
     expect(screen.getByText(/En çok 21.00 ile 22.00 arasında/)).toBeTruthy();
   });
+});
+
+test("the platinum shelf shows the chosen games in order, or the latest ones", async () => {
+  const saved = empty;
+  const platinums = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ gameId: `steam:${n}`, appId: n, name: `Raf ${n}`, adult: false, headerUrl: null }));
+  const names = () => [...document.querySelectorAll(".shelf button[aria-label]")].map((b) => b.getAttribute("aria-label")!.split(",")[0]);
+  empty = { ...empty, sections: ["platinums"], platinumCount: 7, platinums, shelf: ["steam:6", "steam:2", "steam:99"] };
+  const first = render(<ProfileScreen nav={nav} />);
+  await screen.findByText("5 platin daha");
+  expect(names()).toEqual(["Raf 6", "Raf 2"]);
+  first.unmount();
+  empty = { ...empty, shelf: [] };
+  render(<ProfileScreen nav={nav} />);
+  await screen.findByText("2 platin daha");
+  expect(names()).toEqual(["Raf 1", "Raf 2", "Raf 3", "Raf 4", "Raf 5"]);
+  empty = saved;
 });

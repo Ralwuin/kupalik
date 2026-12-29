@@ -1,6 +1,7 @@
 //! Motorun saf parçaları (Tauri'siz, test edilebilir): "Sen yokken" özeti, bekleyen kayıtların gönderimi,
 //! bildirim içeriğinin hazırlanması.
 
+use crate::i18n::{lang, Lang};
 use crate::api::{AchInfo, ApiError, RecordResult, SyncBatch, Totals};
 use crate::pending::PendingUnlock;
 use crate::scoring::{level_for, points_for, tier_for};
@@ -181,7 +182,9 @@ pub fn steam_id_required(state: &LocalState, user_id: &str) -> bool {
 
 /// Bildirim içeriği. Sunucudaki başarım bilgisi yoksa (`info = None`) yerel şemadaki adla, nötr çerçeveyle.
 pub fn unlock_toast(app_id: u32, api_name: &str, local_name: Option<&str>, info: Option<&AchInfo>, game_name: &str) -> ToastPayload {
-    let title = info.map(|i| i.name.clone()).or_else(|| local_name.map(str::to_string)).unwrap_or_else(|| api_name.to_string());
+    // Sunucuda o dilin metni henüz yoksa bilgisayardaki Steam dosyasının adı, Türkçesinden önce gelir.
+    let own = info.filter(|i| lang() == Lang::Tr || i.local_name.as_ref().is_some_and(|n| !n.is_empty())).map(|i| i.name.as_str());
+    let title = own.or(local_name).or(info.map(|i| i.name.as_str())).unwrap_or(api_name).to_string();
     let p = info.and_then(|i| i.global_percent);
     ToastPayload {
         kind: ToastKind::Unlock,
@@ -349,6 +352,8 @@ mod tests {
             description: "Rüyayı tamamla.".into(),
             icon_url: Some("https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/10/x.jpg".into()),
             global_percent: Some(1.0),
+            local_name: None,
+            local_description: None,
         };
         let t = unlock_toast(10, "A", Some("Pure Dream"), Some(&info), "Hollow Knight");
         assert_eq!(t.kind, ToastKind::Unlock);
@@ -366,11 +371,18 @@ mod tests {
         assert_eq!(t.title, "Pure Dream");
         let bare = unlock_toast(10, "ACH_A", None, None, "");
         assert_eq!(bare.title, "ACH_A");
+        crate::i18n::set_lang(Lang::En);
+        let mut info = AchInfo { api_name: "A".into(), name: "Saf Rüya".into(), description: String::new(), icon_url: None, global_percent: None, local_name: None, local_description: None };
+        assert_eq!(unlock_toast(10, "A", Some("Pure Dream"), Some(&info), "").title, "Pure Dream");
+        assert_eq!(unlock_toast(10, "A", None, Some(&info), "").title, "Saf Rüya");
+        info.local_name = Some("Pure Dream!".into());
+        info.name = "Pure Dream!".into();
+        assert_eq!(unlock_toast(10, "A", Some("Pure Dream"), Some(&info), "").title, "Pure Dream!");
     }
 
     #[test]
     fn unknown_percent_is_bronze_15() {
-        let info = AchInfo { api_name: "A".into(), name: "A".into(), description: String::new(), icon_url: None, global_percent: None };
+        let info = AchInfo { api_name: "A".into(), name: "A".into(), description: String::new(), icon_url: None, global_percent: None, local_name: None, local_description: None };
         let t = unlock_toast(10, "A", None, Some(&info), "");
         assert_eq!(t.points, Some(15));
         let _ = BTreeMap::<u8, u8>::new();

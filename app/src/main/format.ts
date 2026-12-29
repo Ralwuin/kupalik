@@ -1,52 +1,85 @@
-// Türkçe biçimlendirme: sayılar, yüzdeler, "ne zaman" metinleri.
+// Geçerli dilde biçimlendirme: sayılar, yüzdeler, tarihler, "ne zaman" metinleri.
+import { getLang, locale, t } from "../i18n";
 
-const ints = new Intl.NumberFormat("tr-TR");
-const oneDecimal = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const longDate = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric" });
+/** Biçimleyici kurmak yavaştır: dil başına bir kez kurulur. */
+function perLang<T>(make: (locale: string) => T): () => T {
+  const made = new Map<string, T>();
+  return () => {
+    const l = locale();
+    if (!made.has(l)) made.set(l, make(l));
+    return made.get(l)!;
+  };
+}
+const digits = (n: number) => perLang((l) => new Intl.NumberFormat(l, { minimumFractionDigits: n, maximumFractionDigits: n }));
 
-export const monthsTr = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+const ints = perLang((l) => new Intl.NumberFormat(l));
+const oneDecimal = digits(1);
+const twoDecimals = digits(2);
+// İspanyolcada uzun ay adı ("29 de diciembre de 2026") listelerde satıra sığmaz; kısası yazılır: "29 dic 2026".
+const longDate = perLang((l) => new Intl.DateTimeFormat(l, { day: "numeric", month: l === "es-ES" ? "short" : "long", year: "numeric" }));
 
-export const fmtInt = (n: number): string => ints.format(n);
+/** Ocaktan aralığa kısa ay adları. */
+export const months = perLang((l) => {
+  const f = new Intl.DateTimeFormat(l, { month: "short" });
+  return Array.from({ length: 12 }, (_, i) => f.format(new Date(2026, i, 1)));
+});
+const days = (weekday: "long" | "short") => perLang((l) => {
+  const f = new Intl.DateTimeFormat(l, { weekday });
+  return Array.from({ length: 7 }, (_, i) => f.format(new Date(2026, 5, 1 + i))); // 1 Haziran 2026 pazartesi
+});
+/** Pazartesiden pazara gün adları. */
+export const dayNames = days("long");
+export const shortDays = days("short");
 
-const twoDecimals = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const fmtInt = (n: number): string => ints().format(n);
+
+const percent = (n: string) => ({ tr: `%${n}`, en: `${n}%`, es: `${n} %` })[getLang()];
+
+/** Tam sayı yüzde. */
+export const fmtWhole = (n: number): string => percent(fmtInt(n));
 
 /** Nadirlik yüzdesi: tek ondalık; çok nadirlerde (%0,1'in altı) iki ondalık, en az %0,01 — "%0,0" görünmez. */
 export function fmtPercent(p: number | null | undefined): string {
   if (p == null) return "—";
-  if (p <= 0) return "%0";
-  if (p < 0.1) return `%${twoDecimals.format(Math.max(0.01, p))}`;
-  return `%${oneDecimal.format(p)}`;
+  if (p <= 0) return percent("0");
+  if (p < 0.1) return percent(twoDecimals().format(Math.max(0.01, p)));
+  return percent(oneDecimal().format(p));
 }
 
 /** Oynama süresi: bir saatin altında dakika, üstünde yuvarlanmış saat ("0 saat" görünmez). */
 export function fmtPlaytime(minutes: number): string {
-  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} dk`;
-  return `${fmtInt(Math.round(minutes / 60))} saat`;
+  if (minutes < 60) return t("{n} dk", { n: Math.max(1, Math.round(minutes)) });
+  return t("{n} saat", { n: Math.round(minutes / 60) });
 }
 
 /** Süre, en büyük iki birimiyle: "2 yıl 2 ay", "3 gün 5 saat", "45 dk". */
 export function fmtSpan(minutes: number): string {
-  const days = Math.floor(minutes / 1440);
-  const two = (a: number, an: string, b: number, bn: string) => `${fmtInt(a)} ${an}${b > 0 ? ` ${b} ${bn}` : ""}`;
+  const all = Math.floor(minutes / 1440);
+  const two = (a: string, b: string, n: number) => (n > 0 ? `${a} ${b}` : a);
   const MONTH = 30.44;
-  if (days >= 365) return two(Math.floor(days / 365), "yıl", Math.floor((days % 365) / MONTH), "ay");
-  if (days >= 31) return two(Math.floor(days / MONTH), "ay", Math.floor(days % MONTH), "gün");
-  if (days >= 1) return two(days, "gün", Math.floor((minutes % 1440) / 60), "saat");
-  if (minutes >= 60) return two(Math.floor(minutes / 60), "saat", Math.floor(minutes % 60), "dk");
-  return `${Math.max(1, Math.floor(minutes))} dk`;
+  const year = (n: number) => t("{n} yıl", { n });
+  const month = (n: number) => t("{n} ay", { n });
+  const day = (n: number) => t("{n} gün", { n });
+  const hour = (n: number) => t("{n} saat", { n });
+  const minute = (n: number) => t("{n} dk", { n });
+  if (all >= 365) return two(year(Math.floor(all / 365)), month(Math.floor((all % 365) / MONTH)), Math.floor((all % 365) / MONTH));
+  if (all >= 31) return two(month(Math.floor(all / MONTH)), day(Math.floor(all % MONTH)), Math.floor(all % MONTH));
+  if (all >= 1) return two(day(all), hour(Math.floor((minutes % 1440) / 60)), Math.floor((minutes % 1440) / 60));
+  if (minutes >= 60) return two(hour(Math.floor(minutes / 60)), minute(Math.floor(minutes % 60)), Math.floor(minutes % 60));
+  return minute(Math.max(1, Math.floor(minutes)));
 }
 
 /** Tek ondalıklı sayı; sıfırdan büyük ama çok küçükse "0,1". */
-export const fmtDecimal = (n: number): string => oneDecimal.format(n > 0 ? Math.max(0.1, n) : 0);
+export const fmtDecimal = (n: number): string => oneDecimal().format(n > 0 ? Math.max(0.1, n) : 0);
 
-export const fmtDate = (iso: string): string => longDate.format(new Date(iso));
+export const fmtDate = (iso: string): string => longDate().format(new Date(iso));
 
-export function timeAgoTr(iso: string, now: number = Date.now()): string {
+export function timeAgo(iso: string, now: number = Date.now()): string {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
-  if (s < 60) return "az önce";
-  if (s < 3600) return `${Math.floor(s / 60)} dk önce`;
-  if (s < 86400) return `${Math.floor(s / 3600)} sa önce`;
-  if (s < 2 * 86400) return "dün";
-  if (s < 30 * 86400) return `${Math.floor(s / 86400)} gün önce`;
+  if (s < 60) return t("az önce");
+  if (s < 3600) return t("{n} dk önce", { n: Math.floor(s / 60) });
+  if (s < 86400) return t("{n} sa önce", { n: Math.floor(s / 3600) });
+  if (s < 2 * 86400) return t("dün");
+  if (s < 30 * 86400) return t("{n} gün önce", { n: Math.floor(s / 86400) });
   return fmtDate(iso);
 }

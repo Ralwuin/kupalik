@@ -1,11 +1,14 @@
+import { locale, t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
-import { api, errorText, type AchCard, type MediaKind, type ProfileView, type SectionType } from "../api";
+import { api, errorText, type AchCard, type GameCard, type MediaKind, type ProfileView, type SectionType } from "../api";
 import { SECTION_INFO, SECTION_TYPES } from "../sections";
 import type { Nav } from "../nav";
 import { invalidate, loadProfile } from "../store";
 import { useLoad } from "../useLoad";
 import { MedalIcon } from "../../medal/Medal";
 import { fmtPercent } from "../format";
+import { chosenShelf, SHELF } from "../profile/shelf";
+import { GameCover } from "../ui/GameCover";
 import { Img } from "../ui/Img";
 import { LitArt } from "../ui/LitArt";
 import { steamAlternates } from "../ui/steamImg";
@@ -14,6 +17,7 @@ import { Cropper } from "./Cropper";
 import { openImage } from "./image";
 import { useBlobUrl } from "./useBlobUrl";
 import { cardKey, SHOWCASE_MAX, ShowcasePicker } from "./ShowcasePicker";
+import { ShelfPicker } from "./ShelfPicker";
 import "../profile/profile.css";
 import "./edit.css";
 
@@ -73,6 +77,8 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
   useBlobUrl(media.avatar.kind === "set" ? media.avatar.url : null);
   const [crop, setCrop] = useState<{ kind: MediaKind; img: HTMLImageElement; src: string } | null>(null);
   const [picker, setPicker] = useState(false);
+  const [shelf, setShelf] = useState<GameCard[]>(() => chosenShelf(p));
+  const [shelfPicker, setShelfPicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const files = { cover: useRef<HTMLInputElement>(null), avatar: useRef<HTMLInputElement>(null) };
@@ -93,6 +99,11 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
   const toggle = (a: AchCard) =>
     setShowcase((s) => (s.some((x) => cardKey(x) === cardKey(a)) ? s.filter((x) => cardKey(x) !== cardKey(a)) : s.length >= SHOWCASE_MAX ? s : [...s, a]));
 
+  const toggleShelf = (g: GameCard) =>
+    setShelf((s) => (s.some((x) => x.gameId === g.gameId) ? s.filter((x) => x.gameId !== g.gameId) : s.length >= SHELF ? s : [...s, g]));
+  const shelfIds = shelf.map((g) => g.gameId);
+  const shelfChanged = shelfIds.join() !== chosenShelf(p).map((g) => g.gameId).join();
+
   const sectionsChanged = sections.join() !== p.sections.join();
   const save = async () => {
     setBusy(true);
@@ -109,7 +120,8 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
       }
       await api.saveProfile({ bio, showcase: showcase.map((a) => ({ gameId: a.gameId, apiName: a.apiName })), showInLeaderboard: null,
         // Dokunulmadıysa gönderilmez: bu arada eklenen kart vitrininin üstüne eski liste yazılmasın.
-        sections: sectionsChanged ? [...sections, ...(p.newerSections ?? [])] : undefined });
+        sections: sectionsChanged ? [...sections, ...(p.newerSections ?? [])] : undefined,
+        shelf: shelfChanged ? shelfIds : undefined });
       invalidate();
       if (open.current) nav.go({ name: "profile" });
     } catch (e) {
@@ -120,7 +132,7 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
   };
 
   const dirty =
-    bio !== (p.bio ?? "") || keys(showcase) !== keys(p.showcase) || sectionsChanged || KINDS.some((k) => media[k].kind !== "keep" && !media[k].saved);
+    bio !== (p.bio ?? "") || keys(showcase) !== keys(p.showcase) || sectionsChanged || shelfChanged || KINDS.some((k) => media[k].kind !== "keep" && !media[k].saved);
   const state: EditState = busy ? "saving" : dirty ? "dirty" : "clean";
   useEffect(() => onState?.(state), [state, onState]);
   // Ekrandan çıkıldıysa geç biten kayıt kullanıcıyı başka ekrandan profile çekmez.
@@ -140,47 +152,47 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
       <header className={`scene ehead ${cover ? "" : "bare"}`}>
         {cover && <div className="curtain"><LitArt key={cover} src={steamAlternates(cover)} name="" lit={100} /></div>}
         <div className="cover-tools">
-          <button className="btn" onClick={() => files.cover.current?.click()}>{cover ? "Kapağı değiştir" : "Kapak yükle"}</button>
-          {cover && <button className="btn" onClick={() => setMedia((m) => ({ ...m, cover: { kind: "remove" } }))}>Kaldır</button>}
+          <button className="btn" onClick={() => files.cover.current?.click()}>{cover ? t("Kapağı değiştir") : t("Kapak yükle")}</button>
+          {cover && <button className="btn" onClick={() => setMedia((m) => ({ ...m, cover: { kind: "remove" } }))}>{t("Kaldır")}</button>}
         </div>
         <div className="av-row">
-          <Img className="av" src={avatar} fallback={p.personaName.slice(0, 1).toLocaleUpperCase("tr")} />
+          <Img className="av" src={avatar} fallback={p.personaName.slice(0, 1).toLocaleUpperCase(locale())} />
           <div>
             <h1 className="wide">{p.personaName}</h1>
             <div className="row-btns">
-              <button className="btn" onClick={() => files.avatar.current?.click()}>{avatar ? "Fotoğrafı değiştir" : "Fotoğraf yükle"}</button>
+              <button className="btn" onClick={() => files.avatar.current?.click()}>{avatar ? t("Fotoğrafı değiştir") : t("Fotoğraf yükle")}</button>
               {media.avatar.kind !== "remove" && (isOwnMedia(p.avatarUrl) || media.avatar.kind === "set") && (
-                <button className="btn" onClick={() => setMedia((m) => ({ ...m, avatar: { kind: "remove" } }))}>Steam fotoğrafına dön</button>
+                <button className="btn" onClick={() => setMedia((m) => ({ ...m, avatar: { kind: "remove" } }))}>{t("Steam fotoğrafına dön")}</button>
               )}
             </div>
           </div>
         </div>
       </header>
       <div className="under edit-body">
-        <p className="t3 hint">Görseller JPEG, PNG ya da WebP olabilir; en fazla 5 MB. Kapak en az 1200×400.</p>
+        <p className="t3 hint">{t("Görseller JPEG, PNG ya da WebP olabilir; en fazla 5 MB. Kapak en az 1200×400.")}</p>
 
         <label className="field">
-          <span className="lbl">Tanıtım</span>
-          <textarea aria-label="Tanıtım" rows={3} value={bio} placeholder="Kendinden kısaca bahset" onChange={(e) => setBio([...e.target.value].slice(0, BIO_MAX).join(""))} />
+          <span className="lbl">{t("Tanıtım")}</span>
+          <textarea aria-label={t("Tanıtım")} rows={3} value={bio} placeholder={t("Kendinden kısaca bahset")} onChange={(e) => setBio([...e.target.value].slice(0, BIO_MAX).join(""))} />
           <span className={`count ${bioLen >= BIO_MAX ? "max" : ""}`}>{bioLen} / {BIO_MAX}</span>
         </label>
 
         <div className="field">
-          <span className="lbl">Vitrinler</span>
-          <p className="t3 sect-note">Eklediklerin profilinde bu sırayla, oyunlarının üstünde görünür.</p>
-          {sections.length === 0 && <p className="t3 sect-none">Henüz vitrin eklemedin.</p>}
+          <span className="lbl">{t("Vitrinler")}</span>
+          <p className="t3 sect-note">{t("Eklediklerin profilinde bu sırayla, oyunlarının üstünde görünür.")}</p>
+          {sections.length === 0 && <p className="t3 sect-none">{t("Henüz vitrin eklemedin.")}</p>}
           <div className="sect-list">
             {sections.map((s, i) => (
               <div className="sect-row" key={s}>
                 <div className="sect-head">
                   <div>
-                    <b>{SECTION_INFO[s].title}</b>
-                    <span className="t3">{SECTION_INFO[s].hint}</span>
+                    <b>{t(SECTION_INFO[s].title)}</b>
+                    <span className="t3">{t(SECTION_INFO[s].hint)}</span>
                   </div>
                   <div className="sect-tools">
-                    <button className="icon-btn" aria-label={`${SECTION_INFO[s].title} yukarı taşı`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-                    <button className="icon-btn" aria-label={`${SECTION_INFO[s].title} aşağı taşı`} disabled={i === sections.length - 1} onClick={() => move(i, 1)}>↓</button>
-                    <button className="icon-btn" aria-label={`${SECTION_INFO[s].title} vitrinini kaldır`} onClick={() => setSections((x) => x.filter((y) => y !== s))}>×</button>
+                    <button className="icon-btn" aria-label={t("{name} yukarı taşı", { name: t(SECTION_INFO[s].title) })} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                    <button className="icon-btn" aria-label={t("{name} aşağı taşı", { name: t(SECTION_INFO[s].title) })} disabled={i === sections.length - 1} onClick={() => move(i, 1)}>↓</button>
+                    <button className="icon-btn" aria-label={t("{name} vitrinini kaldır", { name: t(SECTION_INFO[s].title) })} onClick={() => setSections((x) => x.filter((y) => y !== s))}>×</button>
                   </div>
                 </div>
                 {s === "featured" && (
@@ -191,32 +203,55 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
                       return (
                         <div className="slot" key={cardKey(a)}>
                           <Img src={a.iconUrl} className="vic" />
-                          <span className="vpct wide"><MedalIcon kind={a.tier} size={18} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
+                          <span className="vpct wide"><MedalIcon kind={a.tier} size={18} label={tierName(a.tier)} />{fmtPercent(a.percent)}</span>
                           <b>{a.name}</b>
-                          <button className="x" aria-label={`${a.name} vitrinden çıkar`} onClick={() => toggle(a)}>×</button>
+                          <button className="x" aria-label={t("{name} vitrinden çıkar", { name: a.name })} onClick={() => toggle(a)}>×</button>
                         </div>
                       );
                     }
                     return i === showcase.length ? (
-                      <button className="slot add" key={`e${i}`} aria-label="Vitrine başarım ekle" onClick={() => setPicker(true)}>+<span>Ekle</span></button>
+                      <button className="slot add" key={`e${i}`} aria-label={t("Vitrine başarım ekle")} onClick={() => setPicker(true)}>+<span>{t("Ekle")}</span></button>
                     ) : (
                       <div className="slot empty" key={`e${i}`} />
                     );
                   })}
                 </div>
                 )}
+                {s === "platinums" && p.platinums.length > 0 && (
+                  <>
+                    {shelf.length === 0 && <p className="t3 shelf-note">{t("Oyun seçmedin; en son platinlerin görünüyor.")}</p>}
+                    <div className="slots five">
+                      {Array.from({ length: SHELF }, (_, i) => {
+                        const g = shelf[i];
+                        if (g) {
+                          return (
+                            <div className="slot" key={g.gameId} title={g.name}>
+                              <GameCover appId={g.appId} name={g.name} headerUrl={g.headerUrl} />
+                              <button className="x" aria-label={t("{name} raftan çıkar", { name: g.name })} onClick={() => toggleShelf(g)}>×</button>
+                            </div>
+                          );
+                        }
+                        return i === shelf.length ? (
+                          <button className="slot add" key={`e${i}`} aria-label={t("Rafa oyun ekle")} onClick={() => setShelfPicker(true)}>+<span>{t("Ekle")}</span></button>
+                        ) : (
+                          <div className="slot empty" key={`e${i}`} />
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
             ))}
           </div>
           {sections.length < SECTION_TYPES.length && (
             <div className="add-wrap" ref={addWrap}>
-              <button className="btn" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>Vitrin ekle</button>
+              <button className="btn" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>{t("Vitrin ekle")}</button>
               {adding && (
                 <div className="add-menu" role="menu">
-                  {SECTION_TYPES.filter((t) => !sections.includes(t)).map((t) => (
-                    <button key={t} role="menuitem" onClick={() => { setSections((x) => [...x, t]); setAdding(false); }}>
-                      <b>{SECTION_INFO[t].title}</b>
-                      <span>{SECTION_INFO[t].hint}</span>
+                  {SECTION_TYPES.filter((x) => !sections.includes(x)).map((x) => (
+                    <button key={x} role="menuitem" onClick={() => { setSections((all) => [...all, x]); setAdding(false); }}>
+                      <b>{t(SECTION_INFO[x].title)}</b>
+                      <span>{t(SECTION_INFO[x].hint)}</span>
                     </button>
                   ))}
                 </div>
@@ -227,8 +262,8 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
 
         {err && <p className="err" role="alert">{err}</p>}
         <div className="actions">
-          <button className="btn" onClick={() => nav.back()} disabled={busy}>Vazgeç</button>
-          <button className="btn accent" onClick={save} disabled={busy}>{busy ? "Kaydediliyor…" : "Kaydet"}</button>
+          <button className="btn" onClick={() => nav.back()} disabled={busy}>{t("Vazgeç")}</button>
+          <button className="btn accent" onClick={save} disabled={busy}>{busy ? t("Kaydediliyor…") : t("Kaydet")}</button>
         </div>
       </div>
 
@@ -250,6 +285,7 @@ function EditForm({ p, nav, onState }: { p: ProfileView; nav: Nav; onState?: OnS
         />
       )}
       {picker && <ShowcasePicker selected={showcase} onToggle={toggle} onClose={() => setPicker(false)} />}
+      {shelfPicker && <ShelfPicker games={p.platinums} selected={shelf} onToggle={toggleShelf} onClose={() => setShelfPicker(false)} />}
     </fieldset>
   );
 }

@@ -29,7 +29,7 @@ describe("Toast", () => {
   });
 
   test("platinum shows the count, not a percentage: it would be the rarest achievement's, not the share of players who finished", () => {
-    const c = show({ kind: "platinum", tier: "platinum", title: "ELDEN RING", description: "Platin · 42/42 başarım", percent: 4.1 });
+    const c = show({ kind: "platinum", tier: "platinum", title: "ELDEN RING", description: "42/42 başarım", percent: 4.1 });
     expect(c.querySelector(".tk-percent")).toBeNull();
     expect(c.querySelector(".tk-alt")?.textContent).toBe("Platin42/42 başarım");
   });

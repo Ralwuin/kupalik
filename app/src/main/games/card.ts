@@ -1,6 +1,7 @@
 // Platin kartı: 1080×1080 PNG. Tamamen bu bilgisayarda çizilir, hiçbir yere gönderilmez.
+import { k, t } from "../../i18n";
 import type { AchRow, GameRow, PlatinumCardView } from "../api";
-import { fmtDate, fmtInt, fmtPlaytime, fmtSpan } from "../format";
+import { fmtDate, fmtPlaytime, fmtSpan } from "../format";
 import { hasRealDate } from "../profile/timeline";
 import { boost, lightOf } from "../ui/LitArt";
 import { heroSources } from "../ui/steamImg";
@@ -30,11 +31,11 @@ export function cardFacts(c: Omit<PlatinumCardView, "note">): [string, string][]
   const at = c.platinumAt && hasRealDate(c.platinumAt) ? c.platinumAt : null;
   const mins = at && c.startedAt ? Math.floor((new Date(at).getTime() - new Date(c.startedAt).getTime()) / 60000) : 0;
   const out: [string, string | false | null][] = [
-    ["Platin tarihi", at && fmtDate(at)],
+    [t("Platin tarihi"), at && fmtDate(at)],
     // Hepsi birden açılan oyunlarda süre bir şey anlatmaz.
-    ["İlk başarımdan platine", mins >= 60 && fmtSpan(mins)],
-    ["Oynama süresi", c.playtimeMinutes > 0 && fmtPlaytime(c.playtimeMinutes)],
-    ["Kaçıncı platinim", c.no != null && `${fmtInt(c.no)}. platin`],
+    [t("İlk başarımdan platine"), mins >= 60 && fmtSpan(mins)],
+    [t("Oynama süresi"), c.playtimeMinutes > 0 && fmtPlaytime(c.playtimeMinutes)],
+    [t("Kaçıncı platinim"), c.no != null && t("{n}. platin", { n: c.no })],
   ];
   return out.filter((f): f is [string, string] => !!f[1]);
 }
@@ -62,10 +63,10 @@ export function wrap(text: string, width: number, max: number, measure: (s: stri
 const loadOne = (src: string) =>
   new Promise<HTMLImageElement>((ok, no) => {
     const img = new Image();
-    const t = setTimeout(no, 6000);
+    const timer = setTimeout(no, 6000);
     img.crossOrigin = "anonymous";
-    img.onload = () => { clearTimeout(t); ok(img); };
-    img.onerror = () => { clearTimeout(t); no(); };
+    img.onload = () => { clearTimeout(timer); ok(img); };
+    img.onerror = () => { clearTimeout(timer); no(); };
     img.src = src;
   });
 
@@ -101,7 +102,7 @@ type Game = Pick<PlatinumCardView, "appId" | "name" | "headerUrl">;
 
 /** Oyunun görseli ve yazı tipi; not değiştikçe kart yeniden çizilir ama bunlar bir kez yüklenir. */
 export async function loadArt(g: Game): Promise<HTMLImageElement | null> {
-  const fonts = ["300", "400", "500"].map((w) => document.fonts.load(`${w} 40px ${face}`, "ağışİ").catch(() => []));
+  const fonts = ["300", "400", "500"].map((w) => document.fonts.load(`${w} 40px ${face}`, "ağışİñ¿").catch(() => []));
   const [art] = await Promise.all([loadFirst(heroSources(g.appId, g.headerUrl)), ...fonts]);
   return art as HTMLImageElement | null;
 }
@@ -169,6 +170,6 @@ export async function drawCard(g: Game, art: HTMLImageElement | null, facts: [st
   cup(c, "platinum", PAD, y - (name.length - 1) * size * 1.06 - size * 0.8 - 114, 84);
 
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
-  if (!blob) throw "Kart hazırlanamadı. Yeniden dene.";
+  if (!blob) throw k("Kart hazırlanamadı. Yeniden dene.");
   return blob;
 }

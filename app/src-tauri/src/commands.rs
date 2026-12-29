@@ -2,6 +2,7 @@
 
 use crate::api::{Api, ApiError};
 use crate::engine::Engine;
+use crate::i18n::{self, Lang};
 use crate::settings::{Settings, SettingsStore};
 use crate::stats::Progress;
 use crate::toast::ToastController;
@@ -131,7 +132,7 @@ pub fn open_guide(game: String, achievement: String) -> Res<()> {
 /// Windows'un dosya adında kabul etmediği işaretler çıkar; "Platin" başta olduğu için "CON." gibi ayrılmış adlar oluşmaz.
 fn card_file_name(game: &str) -> String {
     let clean: String = game.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).take(80).collect();
-    format!("{}.png", format!("Platin {}", clean.trim()).trim())
+    format!("{}.png", format!("{} {}", i18n::pick("Platin", "Platinum", "Platino"), clean.trim()).trim())
 }
 
 fn write_card(dir: &std::path::Path, game: &str, bytes: &[u8]) -> Res<std::path::PathBuf> {
@@ -159,6 +160,7 @@ pub struct SettingsView {
     pub sound: bool,
     pub volume: f32,
     pub autostart: bool,
+    pub language: Lang,
 }
 
 #[tauri::command]
@@ -169,19 +171,26 @@ pub fn get_settings(app: AppHandle, store: State<'_, Arc<SettingsStore>>) -> Set
         sound: s.sound,
         volume: s.volume,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        language: s.language,
     }
 }
 
-/// Yerel ayarlar ve "Windows ile başlat".
+/// Yerel ayarlar, dil ve "Windows ile başlat".
 #[tauri::command]
-pub fn set_settings(app: AppHandle, store: State<'_, Arc<SettingsStore>>, toasts: State<'_, Arc<ToastController>>, view: SettingsView) -> Res<()> {
-    let s = store.set(Settings { notifications: view.notifications, sound: view.sound, volume: view.volume, ..store.get() }).map_err(|_| "Ayar kaydedilemedi.".to_string())?;
-    toasts.apply(&s);
+pub async fn set_settings(app: AppHandle, engine: State<'_, Arc<Engine>>, store: State<'_, Arc<SettingsStore>>, toasts: State<'_, Arc<ToastController>>, view: SettingsView) -> Res<()> {
+    // Önce olmayabilecek olan: hata dönerse hiçbir ayar değişmemiş olur.
     let al = app.autolaunch();
     let now = al.is_enabled().unwrap_or(false);
     if view.autostart != now {
         let r = if view.autostart { al.enable() } else { al.disable() };
         r.map_err(|_| "Windows ile başlatma ayarı değiştirilemedi.".to_string())?;
+    }
+    let s = store.set(Settings { notifications: view.notifications, sound: view.sound, volume: view.volume, language: view.language, ..store.get() }).map_err(|_| "Ayar kaydedilemedi.".to_string())?;
+    toasts.apply(&s);
+    if s.language != i18n::lang() {
+        i18n::set_lang(s.language);
+        crate::tray::relabel(&app);
+        engine.language_changed().await;
     }
     Ok(())
 }

@@ -1,7 +1,8 @@
+import { t } from "../../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type AchCard, type GameRow } from "../api";
 import { MedalIcon } from "../../medal/Medal";
-import { fmtInt, fmtPercent } from "../format";
+import { fmtPercent } from "../format";
 import { fold, sortGames } from "../games/games";
 import { loadGames } from "../store";
 import { GameCover } from "../ui/GameCover";
@@ -60,13 +61,13 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
     if (!game) setErr(null);
     if (game || !q.trim()) return;
     let live = true; // yazı değiştiyse eski aramanın geç gelen sonucu yok sayılır
-    const t = setTimeout(
+    const timer = setTimeout(
       () => api.searchUnlocked(q).then((r) => live && setFound(r)).catch((e) => live && setErr(errorText(e))),
       300,
     );
     return () => {
       live = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [q, game]);
 
@@ -94,47 +95,47 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
         <span className="pn">{a.name}</span>
         <span className="pg">{a.gameName}</span>
         <Img src={a.iconUrl} className="pic" />
-        <span className="pp"><MedalIcon kind={a.tier} size={18} label={tierName[a.tier]} />{fmtPercent(a.percent)}</span>
-        <span className="pc">{on ? "Seçili" : ""}</span>
+        <span className="pp"><MedalIcon kind={a.tier} size={18} label={tierName(a.tier)} />{fmtPercent(a.percent)}</span>
+        <span className="pc">{on ? t("Seçili") : ""}</span>
       </button>
     );
   };
 
   return (
-    <Modal label="Vitrine başarım seç" className="pick-sheet" onClose={game ? backToGames : props.onClose}>
+    <Modal label={t("Vitrine başarım seç")} className="pick-sheet" onClose={game ? backToGames : props.onClose}>
         <div className="pick-head">
-          <h2 className="wide">Vitrine başarım seç</h2>
-          <span className="t3">{full ? `Vitrin dolu (${SHOWCASE_MAX}/${SHOWCASE_MAX})` : `${props.selected.length}/${SHOWCASE_MAX} seçili`}</span>
+          <h2 className="wide">{t("Vitrine başarım seç")}</h2>
+          <span className="t3">{full ? t("Vitrin dolu ({n}/{max})", { n: SHOWCASE_MAX, max: SHOWCASE_MAX }) : t("{n}/{max} seçili", { n: props.selected.length, max: SHOWCASE_MAX })}</span>
         </div>
         {game && (
           <div className="pick-crumb">
-            <button className="link" onClick={backToGames}>← Oyunlar</button>
+            <button className="link" onClick={backToGames}>← {t("Oyunlar")}</button>
             <b>{game.name}</b>
           </div>
         )}
-        <input className="search" type="search" placeholder={game ? "Bu oyundaki başarımlarda ara" : "Oyun ya da başarım ara"} value={q} ref={search} onChange={(e) => setQ(e.target.value)} aria-label="Ara" />
+        <input className="search" type="search" placeholder={game ? t("Bu oyundaki başarımlarda ara") : t("Oyun ya da başarım ara")} value={q} ref={search} onChange={(e) => setQ(e.target.value)} aria-label={t("Ara")} />
         <div className="pick-list">
           {err && <p className="err">{err}</p>}
           {!game && gamesErr && <p className="err">{gamesErr}</p>}
           {game ? (
-            gameAchs === null ? err ? null : <p className="t3 pick-empty">Yükleniyor…</p> : shownAchs.length === 0 ? <p className="t3 pick-empty">Eşleşen başarım yok.</p> : shownAchs.map(pickButton)
+            gameAchs === null ? err ? null : <p className="t3 pick-empty">{t("Yükleniyor…")}</p> : shownAchs.length === 0 ? <p className="t3 pick-empty">{t("Eşleşen başarım yok.")}</p> : shownAchs.map(pickButton)
           ) : (
             <>
               {found && found.length > 0 && (
                 <>
-                  <div className="pick-sec">Başarımlar</div>
+                  <div className="pick-sec">{t("Başarımlar")}</div>
                   {found.map(pickButton)}
-                  <div className="pick-sec">Oyunlar</div>
+                  <div className="pick-sec">{t("Oyunlar")}</div>
                 </>
               )}
-              {games === null && !gamesErr && <p className="t3 pick-empty">Yükleniyor…</p>}
+              {games === null && !gamesErr && <p className="t3 pick-empty">{t("Yükleniyor…")}</p>}
               {games !== null && shownGames.length === 0 && !found?.length && (
-                <p className="t3 pick-empty">{q.trim() && found === null && !err ? "Aranıyor…" : "Eşleşen oyun ya da başarım yok."}</p>
+                <p className="t3 pick-empty">{q.trim() && found === null && !err ? t("Aranıyor…") : t("Eşleşen oyun ya da başarım yok.")}</p>
               )}
               {shownGames.map((g) => (
                 <button key={g.gameId} className="pick game" onClick={() => { setGame(g); setQ(""); }}>
                   <span className="pn">{g.name}</span>
-                  <span className="pg">{fmtInt(g.unlocked)} başarım açtın</span>
+                  <span className="pg">{t("{n} başarım açtın", { n: g.unlocked })}</span>
                   <GameCover appId={g.appId} name={g.name} kind="header" headerUrl={g.headerUrl} className="pic wide" />
                   <span className="pp" />
                   <span className="pc">›</span>
@@ -144,7 +145,7 @@ export function ShowcasePicker(props: { selected: AchCard[]; onToggle: (a: AchCa
           )}
         </div>
         <div className="actions">
-          <button className="btn accent" onClick={props.onClose}>Tamam</button>
+          <button className="btn accent" onClick={props.onClose}>{t("Tamam")}</button>
         </div>
     </Modal>
   );

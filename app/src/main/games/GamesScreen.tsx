@@ -1,3 +1,4 @@
+import { k, t } from "../../i18n";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MedalIcon } from "../../medal/Medal";
 import { api, errorText, type GameRow } from "../api";
@@ -5,7 +6,7 @@ import type { Nav } from "../nav";
 import { loadGames } from "../store";
 import { useRev } from "../rev";
 import { useLoad } from "../useLoad";
-import { fmtInt, timeAgoTr } from "../format";
+import { fmtInt, timeAgo } from "../format";
 import { LitArt } from "../ui/LitArt";
 import { heroSources } from "../ui/steamImg";
 import { EmptyState, ErrorState, Loading, StaleNote } from "../ui/States";
@@ -14,9 +15,9 @@ import { completionPct, searchGames, sortGames, type SortMode } from "./games";
 import "./games.css";
 
 const SORTS: { key: SortMode; label: string }[] = [
-  { key: "recent", label: "Son oynanan" },
-  { key: "completion", label: "Tamamlanma" },
-  { key: "name", label: "Ad" },
+  { key: "recent", label: k("Son oynanan") },
+  { key: "completion", label: k("Tamamlanma") },
+  { key: "name", label: k("Ad") },
 ];
 
 export function GamesScreen({ nav }: { nav: Nav }) {
@@ -81,8 +82,8 @@ export function GamesScreen({ nav }: { nav: Nav }) {
   const ready = !!data;
   useEffect(() => {
     if (!ready || wasLit) return;
-    const t = window.setTimeout(() => setWasLit(true), 1700);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setWasLit(true), 1700);
+    return () => window.clearTimeout(timer);
   }, [ready, wasLit, setWasLit]);
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
@@ -90,24 +91,24 @@ export function GamesScreen({ nav }: { nav: Nav }) {
   return (
     <div className="games" ref={root}>
       <div className="games-head">
-        <h1 className="wide">Oyunlar</h1>
+        <h1 className="wide">{t("Oyunlar")}</h1>
         <StaleNote show={stale} onRetry={reload} />
         <div className="games-tools">
-          <input className="search" type="search" placeholder={`${fmtInt(onlyHidden ? hiddenCount : data.length - hiddenCount)} oyunda ara`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Oyun ara" />
-          <div className="sorts" role="group" aria-label="Sıralama">
+          <input className="search" type="search" placeholder={t("{n} oyunda ara", { n: onlyHidden ? hiddenCount : data.length - hiddenCount })} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("Oyun ara")} />
+          <div className="sorts" role="group" aria-label={t("Sıralama")}>
             {SORTS.map((s) => (
-              <button key={s.key} className="pickable" aria-pressed={sort === s.key} onClick={() => setSort(s.key)}>{s.label}</button>
+              <button key={s.key} className="pickable" aria-pressed={sort === s.key} onClick={() => setSort(s.key)}>{t(s.label)}</button>
             ))}
           </div>
-          <button className="pickable" aria-pressed={onlyPlat} onClick={() => setOnlyPlat((v) => !v)}><MedalIcon kind="platinum" size={16} />Platinler</button>
+          <button className="pickable" aria-pressed={onlyPlat} onClick={() => setOnlyPlat((v) => !v)}><MedalIcon kind="platinum" size={16} />{t("Platinler")}</button>
           {(hiddenCount > 0 || onlyHidden) && (
-            <button className="pickable" aria-pressed={onlyHidden} onClick={() => setOnlyHidden((v) => !v)}>Gizlenenler<small>{fmtInt(hiddenCount)}</small></button>
+            <button className="pickable" aria-pressed={onlyHidden} onClick={() => setOnlyHidden((v) => !v)}>{t("Gizlenenler")}<small>{fmtInt(hiddenCount)}</small></button>
           )}
         </div>
         {err && <p className="err" role="alert">{err}</p>}
       </div>
       {list.length === 0 ? (
-        <div className="games-none"><EmptyState>{data.length === 0 ? "Kütüphanende henüz oyun yok." : onlyHidden && hiddenCount === 0 ? "Gizlediğin oyun yok." : "Bu aramaya uyan oyun yok. Adın bir kısmını yazman yeterli."}</EmptyState></div>
+        <div className="games-none"><EmptyState>{data.length === 0 ? t("Kütüphanende henüz oyun yok.") : onlyHidden && hiddenCount === 0 ? t("Gizlediğin oyun yok.") : t("Bu aramaya uyan oyun yok. Adın bir kısmını yazman yeterli.")}</EmptyState></div>
       ) : (
         <div className={`wall ${wasLit ? "" : "first"}`}>
           {list.map((g, i) => <GameLine key={g.gameId} g={g} i={i} hidden={onlyHidden} waiting={waiting.has(g.gameId)} onOpen={() => nav.go({ name: "game", gameId: g.gameId })} onHide={() => setHidden(g, !onlyHidden)} />)}
@@ -118,24 +119,24 @@ export function GamesScreen({ nav }: { nav: Nav }) {
 }
 
 function GameLine({ g, i, hidden, waiting, onOpen, onHide }: { g: GameRow; i: number; hidden: boolean; waiting: boolean; onOpen: () => void; onHide: () => void }) {
-  const when = g.lastPlayed ? timeAgoTr(g.lastPlayed) : "Oynanmadı";
+  const when = g.lastPlayed ? timeAgo(g.lastPlayed) : t("Oynanmadı");
   return (
     <div className="gitem">
       <button className="gline" onClick={onOpen} title={g.name} style={{ "--i": Math.min(i, 12) } as CSSProperties}>
         <span className="ginfo">
-          <span className="gname"><span>{g.name}</span>{g.isPlatinum && <MedalIcon kind="platinum" size={18} label="Platin alındı" />}</span>
+          <span className="gname"><span>{g.name}</span>{g.isPlatinum && <MedalIcon kind="platinum" size={18} label={t("Platin alındı")} />}</span>
           {g.total > 0 ? (
             <span className="gsub">
               <span className="gwhen"><strong>{fmtInt(g.unlocked)}/{fmtInt(g.total)}</strong> {when}</span>
-              <span className="gleft">{g.unlocked >= g.total ? "Hepsi tamam" : `${fmtInt(g.total - g.unlocked)} başarım kaldı`}</span>
+              <span className="gleft">{g.unlocked >= g.total ? t("Hepsi tamam") : t("{n} başarım kaldı", { n: g.total - g.unlocked })}</span>
             </span>
           ) : (
-            <span className="gsub">Başarımı yok</span>
+            <span className="gsub">{t("Başarımı yok")}</span>
           )}
         </span>
         <span className="gart"><LitArt src={heroSources(g.appId, g.headerUrl)} name={g.name} lit={completionPct(g.unlocked, g.total)} lazy /></span>
       </button>
-      <button className="ghide" disabled={waiting} onClick={onHide} aria-label={`${g.name}, ${hidden ? "profilde göster" : "profilden gizle"}`}>{hidden ? "Göster" : "Gizle"}</button>
+      <button className="ghide" disabled={waiting} onClick={onHide} aria-label={hidden ? t("{game}, profilde göster", { game: g.name }) : t("{game}, profilden gizle", { game: g.name })}>{hidden ? t("Göster") : t("Gizle")}</button>
     </div>
   );
 }

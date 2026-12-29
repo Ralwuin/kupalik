@@ -1,11 +1,12 @@
 // Oyun listesi sıralama/arama ve başarım filtreleri (saf işlevler).
+import { locale } from "../../i18n";
 import type { AchRow, GameRow } from "../api";
 import { hasRealDate } from "../profile/timeline";
 
 export type SortMode = "recent" | "completion" | "name";
 export type AchFilter = "all" | "unlocked" | "locked" | "rarest";
 
-const byName = (a: GameRow, b: GameRow) => a.name.localeCompare(b.name, "tr");
+const byName = (a: GameRow, b: GameRow) => a.name.localeCompare(b.name, locale());
 const ratio = (g: GameRow) => (g.total > 0 ? g.unlocked / g.total : -1);
 
 /** Tamamlanma yüzdesi: %100 yalnızca bitmiş oyunda, %0 yalnızca hiç başlanmamış oyunda görünür. */
