@@ -174,6 +174,29 @@ impl Api {
         }
     }
 
+    pub async fn room(&self) -> Result<RoomData, ApiError> {
+        let uid = self.user_id().await;
+        self.rpc("profile_room", serde_json::json!({ "p_user": uid })).await
+    }
+
+    /// Platin kitabının içindeki not; boş not siler.
+    pub async fn set_room_note(&self, game_id: &str, note: &str) -> Result<(), ApiError> {
+        self.room_write("set_room_note", serde_json::json!({ "p_game": game_id, "p_note": note }), "Not kaydedilemedi: yalnızca platin aldığın oyuna, en fazla 240 karakter yazabilirsin.").await
+    }
+
+    /// Şöminenin üstündeki oyun; `None`: en yeni platin.
+    pub async fn set_room_hero(&self, game_id: Option<&str>) -> Result<(), ApiError> {
+        self.room_write("set_room_hero", serde_json::json!({ "p_game": game_id }), "Baş köşeye yalnızca platin aldığın ve profilinden gizlemediğin bir oyun konur.").await
+    }
+
+    async fn room_write(&self, name: &str, body: serde_json::Value, refusal: &str) -> Result<(), ApiError> {
+        match self.rpc::<bool>(name, body).await {
+            Ok(_) => Ok(()),
+            Err(ApiError::Invalid(m)) if m.contains("ROOM_INVALID") => Err(ApiError::Rejected(refusal.into())),
+            Err(e) => Err(e),
+        }
+    }
+
     pub async fn timeline(&self, tz: &str) -> Result<Vec<MonthCount>, ApiError> {
         let uid = self.user_id().await;
         self.rpc("profile_timeline", serde_json::json!({ "p_user": uid, "p_tz": tz })).await
@@ -455,6 +478,24 @@ mod tests {
         srv.mock("POST", "/rest/v1/rpc/set_game_review").with_status(400).with_body(r#"{"message":"REVIEW_INVALID"}"#).create_async().await;
         assert!(matches!(api.set_achievement_note("steam:1", "A", "x").await, Err(ApiError::Rejected(m)) if m.contains("140")));
         assert!(matches!(api.set_game_review("steam:1", None, "x").await, Err(ApiError::Rejected(m)) if m.contains("500")));
+    }
+
+    #[tokio::test]
+    async fn the_room_is_read_and_written_and_refusals_are_explained() {
+        let mut srv = mockito::Server::new_async().await;
+        let api = Api::new(&srv.url(), session());
+        srv.mock("POST", "/rest/v1/rpc/profile_room").with_body(r#"{"hero":"steam:1","notes":{"steam:2":"Uzun gece"}}"#).create_async().await;
+        let r = api.room().await.unwrap();
+        assert_eq!((r.hero.as_deref(), r.notes["steam:2"].as_str()), (Some("steam:1"), "Uzun gece"));
+        let note = srv.mock("POST", "/rest/v1/rpc/set_room_note").match_body(Matcher::Json(serde_json::json!({ "p_game": "steam:1", "p_note": "Selam" }))).with_body("true").create_async().await;
+        api.set_room_note("steam:1", "Selam").await.unwrap();
+        note.assert_async().await;
+        let hero = srv.mock("POST", "/rest/v1/rpc/set_room_hero").match_body(Matcher::Json(serde_json::json!({ "p_game": null }))).with_body("true").create_async().await;
+        api.set_room_hero(None).await.unwrap();
+        hero.assert_async().await;
+        srv.mock("POST", Matcher::Regex("set_room_".into())).with_status(400).with_body(r#"{"message":"ROOM_INVALID"}"#).create_async().await;
+        assert!(matches!(api.set_room_note("steam:1", "x").await, Err(ApiError::Rejected(m)) if m.contains("240")));
+        assert!(matches!(api.set_room_hero(Some("steam:9")).await, Err(ApiError::Rejected(m)) if m.starts_with("Baş köşeye")));
     }
 
     #[tokio::test]

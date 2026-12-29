@@ -91,6 +91,13 @@ pub struct PlatinumCardDb {
     pub note: String,
 }
 
+/// Kupa odasının kayıtları: baş köşedeki oyun ve platin kitaplarının içindeki notlar (oyun → not).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoomData {
+    pub hero: Option<String>,
+    pub notes: std::collections::HashMap<String, String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MonthCount {
     pub year: i32,

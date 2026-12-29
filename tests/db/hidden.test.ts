@@ -96,6 +96,34 @@ describe.skipIf(!ready)('hidden games', () => {
     expect(await cards()).toEqual([]);
   });
 
+  test('the trophy room keeps a note per platinum and one game above the fireplace; hidden games leave the room', async () => {
+    const note = (c: SupabaseClient, game: string, text: string) => c.rpc('set_room_note', { p_game: game, p_note: text });
+    const hero = (c: SupabaseClient, game: string | null) => c.rpc('set_room_hero', { p_game: game });
+    const room = async (c = mine) => must(await c.rpc('profile_room', { p_user: ids[0] })).data;
+    expect(await room()).toEqual({ hero: null, notes: {} });
+    must(await note(mine, plat, ' Üç kış sürdü '));
+    must(await hero(mine, plat));
+    expect(await room()).toEqual({ hero: plat, notes: { [plat]: 'Üç kış sürdü' } });
+    // Site açılana kadar başkası okuyamaz.
+    expect(await room(other)).toEqual({ hero: null, notes: {} });
+    expect((await anon.rpc('profile_room', { p_user: ids[0] })).error).not.toBeNull();
+    must(await hide(mine, plat, true));
+    expect(await room()).toEqual({ hero: null, notes: {} });
+    expect((await note(mine, plat, 'x')).error?.message).toContain('ROOM_INVALID');
+    expect((await hero(mine, plat)).error?.message).toContain('ROOM_INVALID');
+    must(await hide(mine, plat, false));
+    expect(await room()).toEqual({ hero: plat, notes: { [plat]: 'Üç kış sürdü' } });
+    for (const [c, game, text] of [[mine, keep, 'x'], [other, plat, 'x'], [mine, plat, 'ğ'.repeat(241)]] as const) expect((await note(c, game, text)).error?.message).toContain('ROOM_INVALID');
+    expect((await hero(mine, keep)).error?.message).toContain('ROOM_INVALID');
+    expect((await hero(other, plat)).error?.message).toContain('ROOM_INVALID');
+    expect((await note(anon, plat, 'x')).error).not.toBeNull();
+    expect((await mine.from('user_games').update({ room_note: 'x' }).eq('user_id', ids[0]).eq('game_id', plat)).error).not.toBeNull();
+    expect((await mine.from('profiles').update({ room_hero: null }).eq('id', ids[0])).error).not.toBeNull();
+    must(await note(mine, plat, ''));
+    must(await hero(mine, null));
+    expect(await room()).toEqual({ hero: null, notes: {} });
+  });
+
   test('a note goes on your own unlocked achievement only, and an empty one clears it', async () => {
     const put = (c: SupabaseClient, api: string, note: string) => c.rpc('set_achievement_note', { p_game: keep, p_api: api, p_note: note });
     const note = async () => must(await mine.from('shown_achievements').select('note').eq('user_id', ids[0]).eq('game_id', keep).eq('api_name', 'A').single()).data!.note;
